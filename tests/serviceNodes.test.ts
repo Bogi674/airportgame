@@ -1,10 +1,11 @@
 import { grid, paint, put } from './zoningGrid';
 import { describe, expect, it } from 'vitest';
-import { ARRIVALS, BUSINESS } from '@data/index';
+import { ARRIVALS, BUSINESS, PROFILES } from '@data/index';
 import { FIXTURE_KEYS, WALL, ZONE, fixtureKey, type FixtureKey, type TerminalGrid } from '../src/shared/business';
 import { cellIndex, ensureCells, hEdgeIndex, newGrid, vEdgeIndex } from '../src/shared/terminalOps';
 import { buildServiceNodes, expSeries, lnSeries, lognormalFactor, type ServiceNodes } from '../src/sim/terminal/serviceNodes';
 import { buildWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
+import { propSpec } from '../src/shared/props';
 import { Rng } from '../src/sim/rng';
 
 /** A grid with logical cells from (x0, y0) to (x0 + w, y0 + h), rounded to whole chunks by ensureCells. */
@@ -179,6 +180,52 @@ describe('service nodes', () => {
       seen.add(key);
       if (i > 0) expect(Math.abs(nodes.qLineX[i]! - nodes.qLineX[i - 1]!) + Math.abs(nodes.qLineY[i]! - nodes.qLineY[i - 1]!)).toBe(1);
     }
+  });
+
+  it('carries the line along queue belts placed in front of the desk (PX4)', () => {
+    const g = grid(20, 20);
+    paint(g, 11, 0, 20, 20, ZONE.Secure);
+    put(g, 'security', 10, 10, 1);
+    expect(propSpec(PROFILES.walkSample.beltAsset)?.size).toEqual([3.9, 2.4]);
+    g.props.push({ asset: PROFILES.walkSample.beltAsset, x: 0, y: 22, rot: 0 });
+    const { nodes } = nodesOf(g);
+    const first = nodes.qCellOffset[0]!;
+    expect([nodes.qLineX[0], nodes.qLineY[0]]).toEqual([nodes.qCellX[first], nodes.qCellY[first]]);
+    // Lanes of 3 m, a 1.1 m turn and 3 m back, a spot every 1.2 m: six spots after the front cell.
+    expect(nodes.qLineLen[0]).toBe(7);
+    // The line enters the belts at the open end nearer the desk, the upper lane.
+    expect(nodes.qLineX[1]).toBeCloseTo(0.2 / 2 - 0.5, 5);
+    expect(nodes.qLineY[1]).toBeCloseTo(22.75 / 2 - 0.5, 5);
+    for (let i = 1; i < nodes.qLineLen[0]!; i++) {
+      const xm = (nodes.qLineX[i]! + 0.5) * 2;
+      const ym = (nodes.qLineY[i]! + 0.5) * 2;
+      expect(xm).toBeGreaterThanOrEqual(0);
+      expect(xm).toBeLessThanOrEqual(4);
+      expect(ym).toBeGreaterThanOrEqual(22);
+      expect(ym).toBeLessThanOrEqual(24.5);
+      if (i > 1) expect(Math.hypot(nodes.qLineX[i]! - nodes.qLineX[i - 1]!, nodes.qLineY[i]! - nodes.qLineY[i - 1]!) * 2).toBeLessThanOrEqual(1.2 + 1e-5);
+    }
+  });
+
+  it('turns the belt lanes with the prop and ignores belts too far from any desk (PX4)', () => {
+    const g = grid(20, 20);
+    paint(g, 11, 0, 20, 20, ZONE.Secure);
+    put(g, 'security', 10, 10, 1);
+    g.props.push({ asset: PROFILES.walkSample.beltAsset, x: 1, y: 22, rot: 1 });
+    const turned = nodesOf(g).nodes;
+    expect(turned.qLineLen[0]).toBe(7);
+    for (let i = 1; i < 7; i++) {
+      const xm = (turned.qLineX[i]! + 0.5) * 2;
+      const ym = (turned.qLineY[i]! + 0.5) * 2;
+      expect(xm).toBeGreaterThanOrEqual(1);
+      expect(xm).toBeLessThanOrEqual(3.5);
+      expect(ym).toBeGreaterThanOrEqual(22);
+      expect(ym).toBeLessThanOrEqual(26);
+    }
+    g.props[0] = { asset: PROFILES.walkSample.beltAsset, x: 0, y: 32, rot: 0 };
+    const far = nodesOf(g).nodes;
+    expect(far.qLineLen[0]).toBe(far.qLineX.length / far.count);
+    expect(far.qLineX[1]).toBe(1);
   });
 
   it('a fixture boxed in by walls has no queue', () => {

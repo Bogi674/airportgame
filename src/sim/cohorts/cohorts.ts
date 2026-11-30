@@ -393,7 +393,7 @@ export class Cohorts {
   /** Per service node: walkers already waiting at the end of its line in this sample. Scratch, grown with the table. */
   private tailExtra = new Int32Array(0);
   /** Scratch for lineFront and spareCell. */
-  private readonly front = new Int32Array(2);
+  private readonly front = new Float32Array(2);
   private readonly spare = new Int32Array(2);
   /** Scratch route for a walker trailing behind its own position. */
   private readonly behind = new Float64Array(ROUTE_OUT);
@@ -969,7 +969,7 @@ export class Cohorts {
           frontX = parent < 0 ? t.lx[k]! : t.qCellX[off + parent]!;
           frontY = parent < 0 ? t.ly[k]! : t.qCellY[off + parent]!;
         }
-        const mark = (ly - grid.y0) * grid.w + (lx - grid.x0);
+        const mark = (Math.floor(ly) - grid.y0) * grid.w + (Math.floor(lx) - grid.x0);
         if (!line && this.occupied[mark] !== 0) continue;
         const c = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
         // The step from this cell toward the cell ahead, snapped to its dominant grid axis.
@@ -1001,8 +1001,8 @@ export class Cohorts {
     }
     const last = k * t.slots + t.qLineLen[k]! - 1;
     for (let i = 0; i < DWELL_TRIES; i++) {
-      const x = t.qLineX[last]! + SPIRAL[2 * i]!;
-      const y = t.qLineY[last]! + SPIRAL[2 * i + 1]!;
+      const x = Math.floor(t.qLineX[last]!) + SPIRAL[2 * i]!;
+      const y = Math.floor(t.qLineY[last]!) + SPIRAL[2 * i + 1]!;
       const cell = cellAt(wg, x, y);
       if (cell < 0 || this.occupied[cell] !== 0 || wg.cellMain[cell]! < 0 || grid.fixture[cell] !== 0) continue;
       this.spare[0] = x;
@@ -1013,7 +1013,7 @@ export class Cohorts {
   }
 
   /** Logical cell ahead of line cell j of node k, left in out: the cell before it, or the desk or fixture entry for the first. */
-  private lineFront(t: ServiceNodes, k: number, j: number, out: Int32Array): void {
+  private lineFront(t: ServiceNodes, k: number, j: number, out: Float32Array): void {
     const lb = k * t.slots;
     if (j > 0) {
       out[0] = t.qLineX[lb + j - 1]!;
@@ -1090,7 +1090,7 @@ export class Cohorts {
       const free = k >= 0 && rank > tail && this.spareCell(grid, wg, t, k);
       const tailX = free ? this.spare[0]! : tail >= 0 ? t.qLineX[k * t.slots + tail]! : 0;
       const tailY = free ? this.spare[1]! : tail >= 0 ? t.qLineY[k * t.slots + tail]! : 0;
-      const to = nearestNode(wg, k >= 0 ? cellAt(wg, tailX, tailY) : cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
+      const to = nearestNode(wg, k >= 0 ? cellAt(wg, Math.floor(tailX), Math.floor(tailY)) : cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
       if (from < 0 || to < 0) continue;
       const s = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
       const resume = this.trailNode[c]! >= 0 && this.trailAt[c]! <= s && this.trailTo[c] === to;
@@ -1106,7 +1106,7 @@ export class Cohorts {
         const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
         const sy = sx === 0 ? Math.sign(dy) : 0;
         this.toWorld(grid, tailX + 0.5, tailY + 0.5);
-        this.put(views, n, c, sx, sy, PEOPLE_MODE.Queued, cellAt(wg, tailX, tailY));
+        this.put(views, n, c, sx, sy, PEOPLE_MODE.Queued, cellAt(wg, Math.floor(tailX), Math.floor(tailY)));
         n++;
         continue;
       }

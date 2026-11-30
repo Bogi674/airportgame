@@ -5,7 +5,7 @@ import { isLeveled, levelServiceSeconds } from '@shared/fixtureLevels';
 import { CLOCK_SCALE, gameSecondsToTicks } from '@shared/time';
 import { fixtureCells } from '@shared/terminalOps';
 import { AUD, flowStep, stepAud, transitionOf, type ZoneAccess } from '@shared/terminalZones';
-import { washrooms, type Washroom } from '@shared/props';
+import { PROP_STEP_M, propRect, propSpec, washrooms, type Washroom } from '@shared/props';
 import { labelRooms } from '@shared/terminalRooms';
 import { nearestNode } from './walkDistance';
 import type { Rng } from '../rng';
@@ -64,11 +64,12 @@ export interface ServiceNodes {
   /** Local index of the cell each queue cell was reached from, -1 for the node cell. Rank order is BFS order. */
   qCellParent: Int32Array;
   /**
-   * Single file line of each node for the people sample (PX1): `slots` logical cells per node at k * slots, rank 0 at
-   * the desk front, running straight back and folding where blocked. qLineLen holds how many are set. Derived, not saved.
+   * Single file line of each node for the people sample (PX1): `slots` points per node at k * slots, as the corners of
+   * logical cells (add half a cell for the spot), rank 0 at the desk front, running straight back and folding where
+   * blocked, or along the lanes of linked queue belts (PX4). qLineLen holds how many are set. Derived, not saved.
    */
-  qLineX: Int32Array;
-  qLineY: Int32Array;
+  qLineX: Float32Array;
+  qLineY: Float32Array;
   qLineLen: Int32Array;
   /**
    * Where the group being served is drawn, in logical cell units (cell centres): it moves from (passX0, passY0) to
@@ -302,6 +303,92 @@ function queueLine(
   nodes.qLineLen[k] = len;
 }
 
+/** Centre of array cell c of grid g in logical meters. */
+function cellCentreM(g: TerminalGrid, c: number): [number, number] {
+  const x = c % g.w;
+  return [(g.x0 + x + 0.5) * TERMINAL_CELL_M, (g.y0 + (c - x) / g.w + 0.5) * TERMINAL_CELL_M];
+}
+
+/**
+ * Links queue belt props to the nodes they carry the line of (PX4): in placement order, each belt takes the nearest
+ * node without belts whose front cell centre lies within beltLinkM of the belt's footprint, the lower node on a tie.
+ * Returns the prop index per node, -1 for a node without belts.
+ */
+function linkBelts(g: TerminalGrid, fronts: Int32Array): Int32Array {
+  const out = new Int32Array(fronts.length).fill(-1);
+  const ws = PROFILES.walkSample;
+  g.props.forEach((p, i) => {
+    if (p.asset !== ws.beltAsset) return;
+    const r = propRect(p);
+    if (!r) return;
+    const x0 = r.sx0 * PROP_STEP_M;
+    const y0 = r.sy0 * PROP_STEP_M;
+    const x1 = r.sx1 * PROP_STEP_M;
+    const y1 = r.sy1 * PROP_STEP_M;
+    let best = -1;
+    let bestD = ws.beltLinkM;
+    for (let k = 0; k < fronts.length; k++) {
+      if (fronts[k]! < 0 || out[k]! >= 0) continue;
+      const [fx, fy] = cellCentreM(g, fronts[k]!);
+      const d = Math.hypot(Math.max(x0 - fx, 0, fx - x1), Math.max(y0 - fy, 0, fy - y1));
+      if (d < bestD || (best < 0 && d === bestD)) {
+        best = k;
+        bestD = d;
+      }
+    }
+    if (best >= 0) out[best] = i;
+  });
+  return out;
+}
+
+/**
+ * Fills the line of node k along its queue belts (PX4): rank 0 on the front cell, then one spot every beltSlotM along
+ * the belt lanes from the open end nearer that cell, as far as the lanes and the slots go.
+ */
+function beltLine(g: TerminalGrid, nodes: ServiceNodes, k: number, front: number, prop: number): void {
+  const ws = PROFILES.walkSample;
+  const p = g.props[prop]!;
+  const spec = propSpec(p.asset)!;
+  const r = propRect(p)!;
+  const cx = ((r.sx0 + r.sx1) / 2) * PROP_STEP_M;
+  const cy = ((r.sy0 + r.sy1) / 2) * PROP_STEP_M;
+  // The sprite is centred in its footprint and turned clockwise by quarter turns, as the props layer draws it.
+  const pts = ws.beltPathM.map(([lx, ly]): [number, number] => {
+    const dx = lx - spec.size[0] / 2;
+    const dy = ly - spec.size[1] / 2;
+    const q = p.rot;
+    const rx = q === 0 ? dx : q === 1 ? -dy : q === 2 ? -dx : dy;
+    const ry = q === 0 ? dy : q === 1 ? dx : q === 2 ? -dy : -dx;
+    return [cx + rx, cy + ry];
+  });
+  const [fx, fy] = cellCentreM(g, front);
+  const head = pts[0]!;
+  const tail = pts[pts.length - 1]!;
+  if (Math.hypot(tail[0] - fx, tail[1] - fy) < Math.hypot(head[0] - fx, head[1] - fy)) pts.reverse();
+  const base = k * nodes.slots;
+  const x = front % g.w;
+  nodes.qLineX[base] = g.x0 + x;
+  nodes.qLineY[base] = g.y0 + (front - x) / g.w;
+  let len = 1;
+  // Distance along the current segment where the next spot falls.
+  let at = 0;
+  for (let i = 0; i + 1 < pts.length && len < nodes.slots; i++) {
+    const [ax, ay] = pts[i]!;
+    const [bx, by] = pts[i + 1]!;
+    const seg = Math.hypot(bx - ax, by - ay);
+    // A spot on a corner belongs to the next segment, except at the far end of the lanes.
+    while ((at < seg - 1e-6 || (i + 2 === pts.length && at <= seg + 1e-6)) && len < nodes.slots) {
+      const f = seg > 0 ? at / seg : 0;
+      nodes.qLineX[base + len] = (ax + (bx - ax) * f) / TERMINAL_CELL_M - 0.5;
+      nodes.qLineY[base + len] = (ay + (by - ay) * f) / TERMINAL_CELL_M - 0.5;
+      len++;
+      at += ws.beltSlotM;
+    }
+    at -= seg;
+  }
+  nodes.qLineLen[k] = len;
+}
+
 /**
  * Sets where node k draws the group it serves (PX1): through a transition fixture from the centre of its entry cells
  * to the centre of its exit cells, otherwise at the first cell of its line, or on the anchor without a line.
@@ -384,12 +471,15 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
   // The straight run in front of each node belongs to that node's line, so no other line folds over it.
   const owner = new Int32Array(n);
   const run = PROFILES.walkSample.queueRunCells;
+  // The array cell in front of each node where its line starts, -1 for a washroom or a node with no queue cells.
+  const fronts = new Int32Array(count).fill(-1);
   anchors.forEach((c, k) => {
     if (wash.has(c)) return;
     const { counted, seeds } = queueCells(g, wg.access, wg.effective, c, run, seen, dist, queue, parent);
     if (counted === 0) return;
     for (let i = seeds; i < seeds + counted; i++) allow[queue[i]!] = 1;
     const first = queue[seeds]!;
+    fronts[k] = first;
     const from = queue[parent[seeds]!]!;
     const bx = (first % g.w) - (from % g.w);
     const by = Math.floor(first / g.w) - Math.floor(from / g.w);
@@ -401,6 +491,7 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     }
     for (let i = seeds; i < seeds + counted; i++) allow[queue[i]!] = 0;
   });
+  const belts = linkBelts(g, fronts);
 
   const nodes: ServiceNodes = {
     count,
@@ -416,8 +507,8 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     qCellX: new Int32Array(0),
     qCellY: new Int32Array(0),
     qCellParent: new Int32Array(0),
-    qLineX: new Int32Array(count * slots),
-    qLineY: new Int32Array(count * slots),
+    qLineX: new Float32Array(count * slots),
+    qLineY: new Float32Array(count * slots),
     qLineLen: new Int32Array(count),
     passX0: new Float32Array(count),
     passY0: new Float32Array(count),
@@ -472,7 +563,10 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
       // A queue cell reached from position p stores p - seeds, and one reached from a start cell stores -1.
       cellParent.push(parent[i]! < seeds ? -1 : parent[i]! - seeds);
     }
-    if (!w) queueLine(g, wg, c, slots, seen, dist, queue, parent, allow, owner, nodes, k);
+    if (belts[k]! >= 0) {
+      beltLine(g, nodes, k, fronts[k]!, belts[k]!);
+      allow[fronts[k]!] = 3;
+    } else if (!w) queueLine(g, wg, c, slots, seen, dist, queue, parent, allow, owner, nodes, k);
     passPoints(g, nodes, k, slots);
     // A washroom node stands on plain floor, which is a walk node only when it holds its lattice node.
     nodes.walkNode[k] = w ? nearestNode(wg, c) : wg.cellNode[c]!;
