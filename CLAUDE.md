@@ -54,6 +54,22 @@ When the user asks to run the crew, load the `crew` skill (`.claude/skills/crew/
 
 Terse mode is always on for code work: no narration between tool calls, no recap of files read, no restating the request, and reports in a few lines. It covers talk only. Code, comments, commit messages, docs and UI strings keep full quality.
 
+## Required skills
+
+Every session needs these skills. The repo ships the first group in `.claude/skills/`; the environment setup script installs the second group at user scope.
+
+| Skill | Source | Use |
+| --- | --- | --- |
+| `antislop`, `antislop-ui`, `antislop-code`, `antislop-copywriting` | repo | Workflow step 0 |
+| `antislop-human`, `antislop-layoutmobile` | repo | Optional, with the core |
+| `grill-me` | repo | Workflow step 0, every code request |
+| `crew` | repo | Only when the user asks to run the crew |
+| `frontend-design` | Anthropic skills, user scope | UI work, together with `antislop-ui` |
+| `andrej-karpathy-skills` plugin | user scope | Coding guidelines for every code task |
+| caveman | user scope | Turned on with `/caveman`; it changes talk only, like terse mode |
+
+If one of the user scope skills is missing, tell the user that the environment setup script did not run. Where a skill disagrees with this file, this file wins.
+
 ## Precedence
 
 When sources disagree: the user's latest message wins, then `docs/DESIGN_REVISION_6_UI.md` for its subjects (UI look, layout and tokens), then `docs/DESIGN_REVISION_6.md` for the check in desk footprint, security level 1 art, doors and windows, then `docs/DESIGN_REVISION_5.md` for its subjects (terminal assets, zoning, baggage), then `docs/DESIGN_REVISION_4.md`, then `docs/DESIGN_REVISION_3.md`, then `docs/DESIGN_REVISION_2.md`, then the older docs. Hard rules below still need the user's explicit approval to relax.
