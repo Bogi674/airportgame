@@ -66,7 +66,7 @@ Every session needs these skills. The repo ships the first group in `.claude/ski
 | `crew` | repo | Only when the user asks to run the crew |
 | `frontend-design` | Anthropic skills, user scope | UI work, together with `antislop-ui` |
 | `andrej-karpathy-skills` plugin | user scope | Coding guidelines for every code task |
-| caveman | user scope | Turned on with `/caveman`; it changes talk only, like terse mode |
+| caveman plugin | user scope | Turned on with `/caveman:caveman` or by saying "caveman mode"; it changes talk only, like terse mode |
 
 If one of the user scope skills is missing, tell the user that the environment setup script did not run. Where a skill disagrees with this file, this file wins.
 
