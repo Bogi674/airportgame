@@ -680,3 +680,14 @@ Context: the owner sent two clips where passengers jump around, show no queue, n
 | Scope | Render sample fixes plus a sim change: after security, passengers walk to their gate lounge and sit, then line up at the desk once boarding opens (PX1 to PX3) |
 | Queue shape | Player placed queue belts carry the queue, as in Airport CEO. Without belts the queue falls back to an automatic single file line (PX4, PX1) |
 | Seated look | A new seated pose in the people atlas (PX2) |
+
+## 2026-11-30 PX4 queue belts
+
+Context: the owner asked to continue the build and merge on green without a question round, so these were chosen as recommended and may be redirected.
+
+| Question | Answer (assumed, 2026-11-30) |
+| --- | --- |
+| Which desk a belt serves | The nearest desk whose front cell is within 2 m of the belt, one belt per desk |
+| Where the served group stands | On the front cell of the desk, as without belts; the queue starts in the belt lane nearer the desk |
+| Queue longer than the belts | Spare queue cells near the desk, as for a full automatic line |
+| Walking through belts | Belts keep blocking walking like other floor props |
