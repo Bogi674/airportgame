@@ -64,6 +64,8 @@ export function App() {
   const [autosave, setAutosave] = useState(readAutosave);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  /** Game tick of the latest autosave of the running game, for the pause menu footer. */
+  const [lastAutoTick, setLastAutoTick] = useState<number | null>(null);
   const pending = useRef(new Map<number, Pending>());
   const saveId = useRef(1);
   /** The manual slot the game was loaded from or last saved to, which Save overwrites (T35). */
@@ -142,6 +144,7 @@ export function App() {
           const slotId = auto ? `auto-${career.current}-${day % 3}` : (keep?.id ?? `manual-${Date.now()}`);
           const name = auto ? tFormat('save.autoName', { n: day }) : (keep?.name ?? p.name ?? tFormat('save.manualName', { seed: s.game.airport.name, n: day }));
           if (!auto) slot.current = { id: slotId, name };
+          else setLastAutoTick(tick);
           const header = {
             id: slotId,
             name,
@@ -186,6 +189,7 @@ export function App() {
       s.setSpeed(1);
       useToolStore.getState().set({ tool: 'select', selection: null, hint: null, problem: null, buy: null });
       lastAutoDay.current = -1;
+      setLastAutoTick(null);
       setMenuError(null);
       const options: GameOptions = { preset, mode, airport };
       client.init(seed, options, saveData);
@@ -516,6 +520,7 @@ export function App() {
           )}
           <PauseMenu
             saved={savedFlash}
+            lastAutoTick={lastAutoTick}
             defaultName={tFormat('save.manualName', { seed: store.game.airport.name, n: day })}
             autosave={autosave}
             onAutosave={changeAutosave}

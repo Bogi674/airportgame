@@ -4,7 +4,7 @@ export type IconName =
   | 'select' | 'runway' | 'taxiway' | 'taxilane' | 'rapidExit' | 'parallel' | 'apron' | 'stands' | 'gaBlock' | 'terminal' | 'tower' | 'demolish'
   | 'undo' | 'redo' | 'airlines' | 'finance' | 'flights' | 'site' | 'parcels' | 'menu' | 'pause' | 'play' | 'sun' | 'moon' | 'close' | 'handling' | 'flightops' | 'infra' | 'staff' | 'zoning' | 'lock' | 'overlay' | 'settings' | 'options' | 'bell' | 'skip'
   | 'foundation' | 'floor' | 'wall' | 'door' | 'fixture' | 'erase' | 'zone'
-  | 'navaids' | 'stations' | 'commercial' | 'bulldoze' | 'area' | 'build' | 'land' | 'tenants' | 'reports' | 'map' | 'plane' | 'stand' | 'star' | 'cloud' | 'rain' | 'check' | 'warning';
+  | 'navaids' | 'stations' | 'commercial' | 'bulldoze' | 'area' | 'build' | 'land' | 'tenants' | 'reports' | 'map' | 'plane' | 'stand' | 'star' | 'cloud' | 'rain' | 'check' | 'warning' | 'save' | 'folder' | 'exit';
 
 const P: Record<IconName, ComponentChildren> = {
   select: <path d="M6 4l12 7-5.5 1.5L10 18z" />,
@@ -67,6 +67,9 @@ const P: Record<IconName, ComponentChildren> = {
   rain: (<><path d="M7 15h10a4 4 0 00.5-8 6 6 0 00-11.500 1.500A3.300 3.300 0 007 15z" /><path d="M9 18l-1 3M13 18l-1 3M17 18l-1 3" /></>),
   check: <path d="M5 12.500l4.500 4.500L19 7" />,
   warning: (<><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></>),
+  save: (<><path d="M5 3h11l3 3v15H5z" /><path d="M8 3v5h7V3M8 21v-7h8v7" /></>),
+  folder: <path d="M3 6h6l2 2h10v11H3z" />,
+  exit: <path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4" />,
 };
 
 /** Outline icon on a 24 unit grid, stroked with currentColor. */
