@@ -658,9 +658,9 @@ def opening_card(oid, px=80):
     cw = int((fw + 2 * ox) * px)
     if info["walkable"]:
         detail = f"swing radius {info['swingRadiusM']:g} m" if info["swingRadiusM"] else "sliding leaves, no swing"
+        lines = [f"Opening {info['nominalOpeningM']:g} m, clear width {info['clearM']:g} m", detail]
     else:
-        detail = "glass, not walkable"
-    lines = [f"Opening {info['nominalOpeningM']:g} m, clear width {info['clearM']:g} m", detail]
+        lines = [f"Opening {info['nominalOpeningM']:g} m", "glass, not walkable"]
 
     def draw(x, y):
         wall = rect(-ox, 0, ox, 0.6, C["wall"]) + rect(fw, 0, ox, 0.6, C["wall"])
