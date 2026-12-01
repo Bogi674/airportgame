@@ -181,7 +181,7 @@ export function Menu({ initialView, onStart, onLoad, onImport, onPreview, previe
                     <Stat label={t('menu.passCash')} value={formatMoneyShort(latest.cash)} />
                     {latest.paxYear !== undefined && <Stat label={t('menu.passPax')} value={formatInt(latest.paxYear)} />}
                   </div>
-                  {latest.thumb ? <img class="mm-thumb" src={latest.thumb} alt="" /> : <Thumb w="100%" h={110} />}
+                  {latest.thumb ? <div class="mm-thumb-crop"><img class="mm-thumb" src={latest.thumb} alt="" /></div> : <Thumb w="100%" h={110} />}
                 </div>
                 <div class="mm-perf" aria-hidden="true" />
                 <div class="mm-bars" aria-hidden="true" />

@@ -20,7 +20,9 @@ button.mb.pri, button.mb.pri:hover:not(:disabled) { background: var(--accent); c
 .mm-pass-row > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mm-pass-time { font: 800 calc(16px * var(--ui)) var(--font-ui); font-variant-numeric: tabular-nums; }
 .mm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding-top: 10px; border-top: 1.5px solid var(--line-soft); }
-.mm-thumb { width: 100%; aspect-ratio: 8 / 5; border-radius: var(--r-card); object-fit: cover; display: block; }
+/* The saved map image can carry an unrendered strip along its right edge; the crop pushes it out of the frame. */
+.mm-thumb-crop { width: 100%; aspect-ratio: 8 / 5; border-radius: var(--r-card); overflow: hidden; }
+.mm-thumb { width: 112%; height: 100%; object-fit: cover; object-position: left center; display: block; }
 .mm-perf { position: relative; margin: 14px 0 0; border-top: 2px dotted var(--line); }
 .mm-perf::before, .mm-perf::after { content: ''; position: absolute; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--line); }
 .mm-perf::before { left: -9px; }

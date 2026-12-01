@@ -4,12 +4,12 @@
  "actions": [
   { "tool": "menu-new" },
   { "tool": "menu-start" },
-  { "wait": 1500 },
+  { "wait": 5000 },
   { "tool": "open-pause" },
   { "tool": "pause-save" },
   { "wait": 500 },
   { "tool": "pause-exit" },
-  { "wait": 1200 },
+  { "wait": 3000 },
   { "shot": "main" }
  ]
 }
