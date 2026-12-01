@@ -8,8 +8,7 @@ import fixture_ops as FO
 import air2
 import specs2
 import surfaces
-from terminal_sheets import section, header, wrap, MUTED, WHITE, BG, OUT
-import subprocess
+from terminal_sheets import section, header, wrap, MUTED, WHITE, BG, OUT, rasterize
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "data", "fixtures")
 
@@ -56,8 +55,7 @@ def main():
     defs = floor_defs() + fc.defs() + FO.defs() + air2.defs() + surfaces.surface_defs()
     doc = svg_doc(W, int(y + 10), rect(0, 0, W, int(y + 10), BG) + "".join(body), defs)
     open("/tmp/fixture_catalog.svg", "w").write(doc)
-    subprocess.run(["rsvg-convert", "/tmp/fixture_catalog.svg", "-o", os.path.join(OUT, "fixture_catalog.png")],
-                   check=True)
+    rasterize("/tmp/fixture_catalog.svg", os.path.join(OUT, "fixture_catalog.png"))
     print("wrote fixture_catalog.png")
 
 
