@@ -41,13 +41,17 @@ async function expectApart(page: Page, label: string): Promise<void> {
   }
 }
 
-for (const [w, h] of [
-  [1280, 720],
-  [1440, 900],
-  [1920, 1080],
+/** Viewport sizes and UI scale percents (0 keeps Auto). Scaled cases check the zones still stay apart (UI revision 6 section 4.3). */
+for (const [w, h, scale] of [
+  [1280, 720, 0],
+  [1440, 900, 0],
+  [1920, 1080, 0],
+  [1440, 900, 150],
+  [1280, 720, 125],
 ] as const) {
-  test(`HUD zones never overlap at ${w} by ${h}`, async ({ page }) => {
+  test(`HUD zones never overlap at ${w} by ${h}${scale ? ` with UI scale ${scale}` : ''}`, async ({ page }) => {
     const errors = watchErrors(page);
+    if (scale) await page.addInitScript((pct: number) => localStorage.setItem('airfield.uiScale', String(pct)), scale);
     await page.setViewportSize({ width: w, height: h });
     await startNewGame(page);
     await expectApart(page, 'start');

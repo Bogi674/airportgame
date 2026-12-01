@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { useGameStore } from './stores/gameStore';
 import { t, tDynamic } from './strings';
 import { currentTheme, reducedMotion, setReducedMotion, setTheme, type Theme } from './theme';
+import { currentUiScale, setUiScale, UI_SCALE_OPTIONS, type UiScaleChoice } from './uiScale';
 
 const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 const THEMES: Theme[] = ['dark', 'light'];
@@ -18,6 +19,7 @@ export function Settings({ autosave, onAutosave, onBack }: Props) {
   const setQuality = useGameStore((s) => s.setQuality);
   const [theme, setThemeState] = useState<Theme>(currentTheme());
   const [motion, setMotion] = useState(reducedMotion());
+  const [scale, setScaleState] = useState<UiScaleChoice>(currentUiScale());
   const group = 'display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px';
   const seg = (on: boolean): string => `flex:1;padding:6px 8px;${on ? 'outline:2px solid var(--accent)' : ''}`;
   return (
@@ -46,6 +48,23 @@ export function Settings({ autosave, onAutosave, onBack }: Props) {
               }}
             >
               {tDynamic(`settings.theme.${th}`)}
+            </button>
+          ))}
+        </div>
+        <span style="color:var(--ink-2);font-size:12px">{t('settings.uiScale')}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          {UI_SCALE_OPTIONS.map((opt) => (
+            <button
+              key={String(opt)}
+              data-testid={`opt-uiscale-${opt}`}
+              aria-pressed={scale === opt}
+              style={seg(scale === opt)}
+              onClick={() => {
+                setUiScale(opt);
+                setScaleState(opt);
+              }}
+            >
+              {opt === 'auto' ? t('settings.uiScale.auto') : `${opt}%`}
             </button>
           ))}
         </div>

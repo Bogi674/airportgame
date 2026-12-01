@@ -1,0 +1,9 @@
+{
+  "note": "UI scale choices in percent of the 10 px type baseline, and the viewport width tiers that Auto follows (docs/DESIGN_REVISION_6_UI.md section 4.3). Tiers rise by minWidth in CSS pixels.",
+  "percents": [80, 90, 100, 115, 125, 140, 150],
+  "auto": [
+    { "minWidth": 0, "percent": 100 },
+    { "minWidth": 1920, "percent": 115 },
+    { "minWidth": 2560, "percent": 140 }
+  ]
+}
