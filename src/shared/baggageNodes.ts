@@ -2,6 +2,7 @@
 
 import { BAGGAGE } from '@data/index';
 import { FIXTURE_ZONES, TERMINAL_CELL_M, WALL, ZONE, type FixtureKey, type TerminalGrid } from './business';
+import { chuteCell } from './openings';
 import { cellIndex, cornerWorld, hEdgeIndex, vEdgeIndex } from './terminalOps';
 import { labelRooms } from './terminalRooms';
 
@@ -82,7 +83,7 @@ export function rampCell(spec: BagNodeSpec, dir: 'in' | 'out'): Cell | null {
 
 /** Cell where a drop point sends bags: local (0, -1) of the anchor in the frame of its rotation. */
 export function dropOutCell(anchorX: number, anchorY: number, rot: 0 | 1 | 2 | 3): Cell {
-  return toLogical({ kind: 'machine', cx: anchorX, cy: anchorY, rot, widthCells: 0 }, 0, -1);
+  return chuteCell(anchorX, anchorY, rot);
 }
 
 /** The truck side of a bay: the cells of row v = d - 1 and the outward step B. */

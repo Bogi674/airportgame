@@ -23,10 +23,10 @@ import {
 import { distToSegment, type Pt } from './geom';
 import { isLeveled, levelCost } from './fixtureLevels';
 import { cellsOfRect, janitorRooms, propRect } from './props';
-import { fixtureUseCells, fixtureUseProblem, useMask } from './useArea';
+import { fixtureUseCells, fixtureUseProblem, propRectM, useMask } from './useArea';
 import { labelRooms } from './terminalRooms';
 import { paintTransitionPads, transitionPads } from './transitionPads';
-import { OPENING_IDS, OPENING_WALL, insertOpening, openingAt, openingCost, openingEdges, openingSpan } from './openings';
+import { OPENING_IDS, OPENING_WALL, cellRectM, chuteCell, insertOpening, openingAt, openingCost, openingEdges, openingSpan, swingBlocksRect, swingRect, type MeterRect } from './openings';
 import { cosLut, sinLut } from './trig';
 import { travelatorCost } from './travelator';
 import { checkPoint, type BuildContext, type Problem } from './validate';
@@ -138,6 +138,39 @@ export function gridAxes(headingDeg: number): { ux: number; uy: number; vx: numb
 /** An empty building. Its grid is allocated as edits reach into it. */
 export function newGrid(id: number, ox: number, oy: number, headingDeg: number): TerminalGrid {
   return { id, building: id, level: 0, ox, oy, headingDeg, x0: 0, y0: 0, w: 0, h: 0, floor: new Uint8Array(0), zone: new Uint8Array(0), fixture: new Uint8Array(0), fixtureRot: new Uint8Array(0), fixtureOff: new Uint8Array(0), fixtureLevel: new Uint8Array(0), fixtureNo: new Uint16Array(0), fixtureMode: new Uint8Array(0), hWall: new Uint8Array(0), vWall: new Uint8Array(0), leased: new Uint8Array(0), cost: 0, props: [], queueLines: [], openings: [] };
+}
+
+/** Fixtures with a bag chute on the cell behind them. */
+const hasChute = (id: number): boolean => id === FIXTURE_KEYS.indexOf('checkIn') + 1 || id === FIXTURE_KEYS.indexOf('bagDrop') + 1;
+
+/** True when a fixture footprint cell, a bag chute cell or a prop lies under a rectangle in grid meters. */
+function rectOccupied(g: TerminalGrid, r: MeterRect): boolean {
+  const cx0 = Math.floor(r.x0 / CELL);
+  const cx1 = Math.ceil(r.x1 / CELL) - 1;
+  const cy0 = Math.floor(r.y0 / CELL);
+  const cy1 = Math.ceil(r.y1 / CELL) - 1;
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const i = cellIndex(g, cx, cy);
+      if (i >= 0 && g.fixture[i] !== 0) return true;
+      for (const [dx, dy] of ROT_STEP) {
+        const j = cellIndex(g, cx + dx, cy + dy);
+        if (j < 0 || g.fixture[j] === 0 || g.fixtureRot[j]! > 4 || !hasChute(g.fixture[j]!)) continue;
+        const code = g.fixtureRot[j]!;
+        // A check in desk saved before T85 has code 0 and faces rot 0, as the baggage network reads it. A bag drop needs a direction.
+        if (code === 0 && g.fixture[j] !== FIXTURE_KEYS.indexOf('checkIn') + 1) continue;
+        const [ux, uy] = chuteCell(cx + dx, cy + dy, code === 0 ? 0 : code - 1);
+        if (ux === cx && uy === cy) return true;
+      }
+    }
+  }
+  for (const p of g.props) {
+    const pr = propRect(p);
+    if (!pr) continue;
+    const m = propRectM(pr);
+    if (m.x0 < r.x1 && r.x0 < m.x1 && m.y0 < r.y1 && r.y0 < m.y1) return true;
+  }
+  return false;
 }
 
 /** Removes the opening covering a logical edge and clears every edge it covered. Returns true when there was one. */
@@ -537,6 +570,11 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
             blocked = blocked ?? useProblem;
             continue;
           }
+          const ramp = hasChute(e.variant) ? chuteCell(cx, cy, rot) : null;
+          if (foot.some((p) => swingBlocksRect(g, cellRectM(p.x, p.y))) || (ramp !== null && swingBlocksRect(g, cellRectM(ramp[0], ramp[1])))) {
+            blocked = blocked ?? { code: 'swingBlocked' };
+            continue;
+          }
           for (const u of use) pendingUse.add(cellKey(u.x, u.y));
           anchors.push({ x: cx, y: cy });
           for (const part of parts) claimed.add(cellKey(part.x, part.y));
@@ -649,6 +687,8 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
       if (w !== WALL.None && w !== WALL.Wall && w !== WALL.Glass) return none({ code: refused });
       spots.push({ idx });
     }
+    const swing = swingRect({ h: hFlag, x: horizontal ? x0 : e.x0, y: horizontal ? e.y0 : y0, kind, side: e.side ?? 0, flip: e.flip ?? 0 });
+    if (swing && rectOccupied(g, swing)) return none({ code: 'swingBlocked' });
     const price = openingCost(kind);
     return {
       problem: null,

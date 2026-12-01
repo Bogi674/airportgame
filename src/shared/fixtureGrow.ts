@@ -2,6 +2,7 @@ import { FIXTURE_CATALOG } from '@data/index';
 import { FIXTURE_ZONES, TERMINAL_CELL_M, fixtureKey, footprintOf, type FixtureKey, type TerminalGrid } from './business';
 import { ACROSS, cellIndex, cellOf, ROT_STEP } from './terminalOps';
 import { edgeWall, fixtureUseCells, propOnCell, solid, useCellBlocked, useMask } from './useArea';
+import { cellRectM, swingBlocksRect } from './openings';
 
 /** A cell a fixture gains when it grows: logical position and its along and across offsets from the anchor. */
 export interface GrowCell {
@@ -76,7 +77,8 @@ export function growBlocked(g: TerminalGrid, anchor: number, to: number, from: n
       (g.zone[j] !== 0 && !allowed.includes(g.zone[j]!)) ||
       propOnCell(g, c.x, c.y, -1) ||
       solid(edgeWall(g, fx, fy, c.x, c.y)) ||
-      others[j] === 1;
+      others[j] === 1 ||
+      swingBlocksRect(g, cellRectM(c.x, c.y));
     if (bad) mark(c.x, c.y);
   }
   if (out.length > 0) return out;

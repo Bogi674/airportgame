@@ -1,6 +1,7 @@
 import { BUSINESS } from '@data/index';
 import { FIXTURE_COUNT, TERMINAL_CELL_M, WALL, fixtureKey, footprintOf, type FixtureKey, type Prop, type TerminalGrid } from './business';
 import { PROP_STEP_M, layerOf, planProp, propRect, propSpec, type PropCategory, type PropPlan, type StepRect } from './props';
+import { swingBlocksRect, type MeterRect } from './openings';
 import type { Problem } from './validate';
 
 /**
@@ -232,10 +233,15 @@ export function propUseProblem(g: TerminalGrid, p: Prop, skip = -1): Problem | n
   return null;
 }
 
+/** A prop footprint in grid meters. */
+export const propRectM = (r: StepRect): MeterRect => ({ x0: r.sx0 * PROP_STEP_M, y0: r.sy0 * PROP_STEP_M, x1: r.sx1 * PROP_STEP_M, y1: r.sy1 * PROP_STEP_M });
+
 /** planProp with the use area check (T85): the plan every prop placement goes through. */
 export function planPropWithUse(g: TerminalGrid, p: Prop, skip = -1): PropPlan {
   const plan = planProp(g, p);
   if (plan.problem) return plan;
+  const r = propRect(p);
+  if (r && swingBlocksRect(g, propRectM(r))) return { problem: { code: 'swingBlocked' }, cost: 0 };
   const use = propUseProblem(g, p, skip);
   return use ? { problem: use, cost: 0 } : plan;
 }

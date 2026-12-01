@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BUSINESS } from '@data/index';
 import { Sim } from '@sim/sim';
-import { WALL, type TerminalGrid } from '@shared/business';
+import { FIXTURE_KEYS, WALL, type TerminalGrid } from '@shared/business';
 import { OPENING_IDS, type Opening, OPENING_WALL, openingAt, openingCost, openingSpan } from '@shared/openings';
-import { hEdgeIndex, vEdgeIndex, type TerminalEdit } from '@shared/terminalOps';
+import { growBlocked } from '@shared/fixtureGrow';
+import { cellIndex, hEdgeIndex, vEdgeIndex, type TerminalEdit } from '@shared/terminalOps';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run } from './helpers';
 
 function terminal(seed?: string): Sim {
@@ -186,5 +187,74 @@ describe('openings (T97)', () => {
       return sim.stateHash();
     };
     expect(hashOf()).toBe(hashOf());
+  });
+
+  describe('door swing no build zone', () => {
+    const KIOSK = FIXTURE_KEYS.indexOf('kiosk') + 1;
+    const CHECK_IN = FIXTURE_KEYS.indexOf('checkIn') + 1;
+    /** An interior edge between rows 44 and 45 at column 60, with floor on both sides. */
+    const door = (kind: number, side: 0 | 1): TerminalEdit => ({ op: 'opening', x0: 60, y0: 45, x1: 61, y1: 45, variant: kind, side });
+    const kiosk = (y: number): TerminalEdit => ({ op: 'fixture', x0: 60, y0: y, x1: 61, y1: y + 1, variant: KIOSK });
+    const prop = (sim: Sim, y: number): string[] => run(sim, { type: 'placeProp', building: grid(sim).id, asset: 'bench.beam3', x: 120, y, rot: 0 });
+
+    it('blocks fixtures and props on the swing side only, and side 1 flips it', () => {
+      for (const side of [0, 1] as const) {
+        const sim = terminal();
+        expect(edit(sim, door(0, side))).toEqual([]);
+        const near = side === 0 ? 45 : 44;
+        const far = side === 0 ? 44 : 45;
+        expect(edit(sim, kiosk(near))).toEqual(['swingBlocked']);
+        expect(prop(sim, side === 0 ? 90.5 : 89)).toEqual(['swingBlocked']);
+        expect(edit(sim, kiosk(far))).toEqual([]);
+      }
+    });
+
+    it('lets a large door and every window leave the floor free', () => {
+      for (const kind of [2, 3, 4, 5]) {
+        const sim = terminal();
+        expect(edit(sim, door(kind, 0))).toEqual([]);
+        expect(edit(sim, kiosk(45))).toEqual([]);
+      }
+    });
+
+    it('refuses a door whose swing covers an existing prop or fixture', () => {
+      const sim = terminal();
+      expect(prop(sim, 90.5)).toEqual([]);
+      expect(edit(sim, door(1, 0))).toEqual(['swingBlocked']);
+      const other = terminal();
+      expect(edit(other, kiosk(45))).toEqual([]);
+      expect(edit(other, door(1, 0))).toEqual(['swingBlocked']);
+    });
+
+    it('stops a level 1 check in desk from growing into a swing', () => {
+      const sim = terminal();
+      expect(edit(sim, { op: 'fixture', x0: 60, y0: 46, x1: 61, y1: 47, variant: CHECK_IN, rot: 0 })).toEqual([]);
+      // A door.s on the edge above cell (61, 46) swings down over the cell the desk would grow into.
+      expect(edit(sim, { op: 'opening', x0: 61, y0: 46, x1: 62, y1: 46, variant: 0, side: 0 })).toEqual([]);
+      const g = grid(sim);
+      expect(growBlocked(g, cellIndex(g, 60, 46), 2)).toContainEqual([61, 46]);
+      expect(run(sim, { type: 'upgradeFixture', building: g.id, x: 60, y: 46 })).toEqual(['needsRoomRight']);
+      expect(grid(sim).fixtureLevel[cellIndex(g, 60, 46)]).toBe(1);
+    });
+
+    it('refuses a door whose swing covers a bag chute, also of a check in desk saved with code 0', () => {
+      for (const legacy of [false, true]) {
+        const sim = terminal();
+        expect(edit(sim, { op: 'fixture', x0: 60, y0: 46, x1: 61, y1: 47, variant: CHECK_IN, rot: 0 })).toEqual([]);
+        // The chute of a desk at (60, 46) facing rot 0 is the empty cell (60, 45).
+        if (legacy) grid(sim).fixtureRot[cellIndex(grid(sim), 60, 46)] = 0;
+        expect(grid(sim).fixture[cellIndex(grid(sim), 60, 45)]).toBe(0);
+        expect(edit(sim, door(0, 0))).toEqual(['swingBlocked']);
+        expect(edit(sim, door(1, 0))).toEqual(['swingBlocked']);
+      }
+    });
+
+    it('refuses a rotated fixture whose bag chute lands on a swing', () => {
+      const sim = terminal();
+      expect(edit(sim, door(0, 0))).toEqual([]);
+      const desk = (rot: 0 | 2): TerminalEdit => ({ op: 'fixture', x0: 60, y0: 46, x1: 61, y1: 47, variant: CHECK_IN, rot });
+      expect(edit(sim, desk(0))).toEqual(['swingBlocked']);
+      expect(edit(sim, desk(2))).toEqual([]);
+    });
   });
 });

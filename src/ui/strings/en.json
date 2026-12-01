@@ -1183,6 +1183,7 @@
   "notice.terminalTooLarge": "That area is too large for one edit.",
   "notice.terminalNeedsFoundation": "There is no foundation there. Lay a foundation first.",
   "notice.needsTwoWallEdges": "A large opening needs two free wall edges in a row.",
+  "notice.swingBlocked": "A door swings here. Keep its arc clear.",
   "notice.edgeTaken": "This wall edge already holds a door or window.",
   "notice.wallStraight": "Walls run along a single grid line, horizontal or vertical.",
   "notice.surfaceCode": "Code {code} needs an asphalt or concrete surface.",
