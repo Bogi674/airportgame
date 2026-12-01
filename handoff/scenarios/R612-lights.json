@@ -1,0 +1,21 @@
+{
+  "buy": [[2880, 4880, 6400, 6000]],
+  "commands": [
+    { "type": "buildRunway", "x": 3000, "y": 5000, "headingDeg": 90, "lengthM": 2400, "code": "E", "approach": "precision", "surface": "asphalt", "tier": 2 },
+    { "type": "buildParallelTaxiway", "runwayId": 1, "side": "right", "offsetM": 200, "code": "E", "connectors": 4, "surface": "asphalt", "tier": 2 },
+    { "type": "buildApron", "polygon": [{ "x": 3400, "y": 5205 }, { "x": 4900, "y": 5205 }, { "x": 4900, "y": 5460 }, { "x": 3400, "y": 5460 }], "surface": "concrete", "tier": 2 },
+    { "type": "buildStands", "x": 3900, "y": 5340, "headingDeg": 180, "count": 1, "spacingM": 45, "standType": "remote", "size": "medium" }
+  ],
+  "camera": { "x": 3000, "y": 5000, "zoom": 5 },
+  "hideUi": true,
+  "actions": [
+    { "tool": "speed-8" },
+    { "wait": 30000 },
+    { "shot": "runwayEnd", "clip": { "w": 900, "h": 600 } },
+    { "camera": { "x": 3100, "y": 5200, "zoom": 5 } },
+    { "shot": "taxiwayJunction", "clip": { "w": 900, "h": 600 } },
+    { "camera": { "x": 3900, "y": 5340, "zoom": 5 } },
+    { "shot": "standId", "clip": { "w": 900, "h": 600 } }
+  ],
+  "report": ["airfield.runways.length", "airfield.stands.length", "tick", "cash"]
+}

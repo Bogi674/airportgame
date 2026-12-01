@@ -3,6 +3,7 @@ import { OPENING_IDS, openingSpan } from '@shared/openings';
 import { padPolygon } from '@shared/turnPad';
 import { artShiftCells } from '@shared/fixtureGrow';
 import type { Sign } from '@shared/pavement/pavement';
+import type { Pt } from '@shared/geom';
 import type { AirfieldPayload, Runway, Surface } from '@shared/airfield';
 
 import { FIXTURE_FOOTPRINT, FLOOR, fixtureKey, footprintOf, isBaggageFixture, TERMINAL_CELL_M, WALL, type FixtureKey, type TerminalGrid } from '@shared/business';
@@ -213,6 +214,7 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   paintTaxiPlan(ctx, af, plan, win);
   for (const h of plan.holds) paintHold(ctx, h, win);
   for (const r of af.runways) paintRunwayMarks(ctx, r, win);
+  paintEdgeLights(ctx, plan, win);
   for (const g of terminals) paintTerminal(ctx, g, win);
   paintStands(ctx, af, af.stands, win);
   paintTowers(ctx, af.towers ?? [], win);
@@ -534,6 +536,43 @@ function stencil(ctx: Ctx, ch: string, cx: number, cy: number): void {
     const r = rects[k];
     ctx.fillRect(cx + r[0], cy + r[1], r[2], r[3]);
   }
+}
+
+/** Whether a light dot of `diameterM` is at least `minDotPx` device pixels across at this zoom. */
+const lightsVisible = (win: Window, diameterM: number): boolean => win.scale * diameterM >= PAINT.lights.minDotPx;
+
+/**
+ * Light dots in meters: the lamp, a light rim around it and a dark outline outside the rim, so a
+ * colored dot reads on dark asphalt and on grass. Dots outside the window are skipped.
+ */
+function paintLightDots(ctx: Ctx, dots: readonly Pt[], color: string, diameterM: number, win: Window): void {
+  const L = PAINT.lights;
+  const r = diameterM / 2;
+  const rimR = r + L.rimM;
+  const outR = rimR + L.outlineM;
+  for (const p of dots) {
+    if (!overlaps(win, p.x - outR, p.y - outR, p.x + outR, p.y + outR)) continue;
+    ctx.fillStyle = PAINT.colors.outline;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, outR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PAINT.colors.white;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rimR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Runway and taxiway edge lights from the plan, which holds the dot positions per airfield. Each dot is culled by the window. */
+function paintEdgeLights(ctx: Ctx, plan: Plan, win: Window): void {
+  const L = PAINT.lights.runway;
+  if (lightsVisible(win, L.diameterM)) paintLightDots(ctx, plan.runwayLights, L.color, L.diameterM, win);
+  const T = PAINT.lights.taxiway;
+  if (lightsVisible(win, T.diameterM)) paintLightDots(ctx, plan.lights, T.color, T.diameterM, win);
 }
 
 /** Pairs of touchdown zone marks by usable length (ICAO Annex 14). */

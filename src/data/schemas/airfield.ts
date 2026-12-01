@@ -288,6 +288,17 @@ export const paintSchema = z.strictObject({
     /** An apron within the shoulder plus this distance of a taxiway's pavement edge joins it (T84). */
     apronTouchM: positive,
   }),
+  /** Edge lights (R6-12): true scale dots baked into the chunks, drawn where a dot is at least `minDotPx` across. */
+  lights: z.strictObject({
+    minDotPx: positive,
+    /** Light colored ring around each dot, outside the dot. */
+    rimM: positive,
+    /** Dark outline outside the light ring. */
+    outlineM: positive,
+    runway: z.strictObject({ color: hexColor, diameterM: positive, spacingM: positive, stripeInsetM: positive, outsideStripeM: positive }),
+    /** Taxiway dots sit this far past the outer edge of the paved shoulder. Only 0 is built: the lights follow the shoulder outline itself. */
+    taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive, outsetFromShoulderM: z.literal(0) }),
+  }),
   tower: z.strictObject({
     shadowPerM: positive,
     shadowColor: z.string(),
