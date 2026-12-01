@@ -58,6 +58,8 @@ export interface Plan {
   centerlines: Line[];
   redCenterlines: Line[];
   edges: Line[];
+  /** Taxiway edge light lines past the outer shoulder, off runways and aprons (R6-12). */
+  lights: Line[];
   /** Dashed edge lines where a taxiway borders an apron (T84). */
   apronEdges: Line[];
   /** Pavement in the apron's surface between a taxiway's edge and an apron beside it, over the shoulder (T84). */
@@ -253,7 +255,7 @@ function runsOutside(pts: readonly Pt[], excluded: (x: number, y: number) => boo
   return runs;
 }
 
-const emptyPlan = (): Plan => ({ smooth: new Map(), shoulders: [], areas: [], patches: [], centerlines: [], redCenterlines: [], edges: [], apronEdges: [], apronJoins: [], enhanced: [], stripes: [], markers: [], joints: [], signs: [], holds: [], padCurves: [] });
+const emptyPlan = (): Plan => ({ smooth: new Map(), shoulders: [], areas: [], patches: [], centerlines: [], redCenterlines: [], edges: [], lights: [], apronEdges: [], apronJoins: [], enhanced: [], stripes: [], markers: [], joints: [], signs: [], holds: [], padCurves: [] });
 
 const cache = new WeakMap<AirfieldPayload, Plan>();
 
@@ -621,6 +623,9 @@ export function buildPlan(af: AirfieldPayload): Plan {
   // apron that holds the whole taxiway they stop (T84).
   for (const e of pave.edgeLines) {
     for (const run of runsOutside(e.pts, onRunway)) if (run.length >= 2) apronEdgeRuns(af, plan, run, e.outlined);
+  }
+  for (const l of pave.lightLines) {
+    for (const run of runsOutside(l.pts, onRunwayOrApron)) if (run.length >= 2) plan.lights.push(mkLine(run));
   }
   for (const x of extraCenter) plan.centerlines.push(mkLine(x.pts, x.outlined));
   for (const st of pave.stripes) plan.stripes.push(mkLine(st.pts, st.outlined));

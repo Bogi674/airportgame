@@ -291,9 +291,13 @@ export const paintSchema = z.strictObject({
   /** Edge lights (R6-12): true scale dots baked into the chunks, drawn where a dot is at least `minDotPx` across. */
   lights: z.strictObject({
     minDotPx: positive,
+    /** Light colored ring around each dot, outside the dot. */
     rimM: positive,
+    /** Dark outline outside the light ring. */
+    outlineM: positive,
     runway: z.strictObject({ color: hexColor, diameterM: positive, spacingM: positive, stripeInsetM: positive, outsideStripeM: positive }),
-    taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive }),
+    /** Taxiway dots sit this far past the outer edge of the paved shoulder. */
+    taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive, outsetFromShoulderM: nonnegative }),
   }),
   tower: z.strictObject({
     shadowPerM: positive,

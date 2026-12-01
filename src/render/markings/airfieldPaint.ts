@@ -215,7 +215,7 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   for (const h of plan.holds) paintHold(ctx, h, win);
   for (const r of af.runways) paintRunwayMarks(ctx, r, win);
   for (const r of af.runways) paintRunwayLights(ctx, r, win);
-  paintTaxiLights(ctx, plan.edges, win);
+  paintTaxiLights(ctx, plan.lights, win);
   for (const g of terminals) paintTerminal(ctx, g, win);
   paintStands(ctx, af, af.stands, win);
   paintTowers(ctx, af.towers ?? [], win);
@@ -594,18 +594,29 @@ export function edgeLightPoints(p: readonly Pt[]): Pt[] {
   return pts;
 }
 
-/** Light dots in meters with a thin dark rim, skipping those outside the window. */
+/**
+ * Light dots in meters: the lamp, a light rim around it and a dark outline outside the rim, so a
+ * colored dot reads on dark asphalt and on grass. Dots outside the window are skipped.
+ */
 function paintLightDots(ctx: Ctx, dots: readonly Pt[], color: string, diameterM: number, win: Window): void {
+  const L = PAINT.lights;
   const r = diameterM / 2;
-  ctx.fillStyle = color;
-  ctx.strokeStyle = PAINT.colors.outline;
-  ctx.lineWidth = lineM(win, PAINT.lights.rimM);
+  const rimR = r + L.rimM;
+  const outR = rimR + L.outlineM;
   for (const p of dots) {
-    if (!overlaps(win, p.x - r, p.y - r, p.x + r, p.y + r)) continue;
+    if (!overlaps(win, p.x - outR, p.y - outR, p.x + outR, p.y + outR)) continue;
+    ctx.fillStyle = PAINT.colors.outline;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, outR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PAINT.colors.white;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, rimR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
   }
 }
 
@@ -617,7 +628,7 @@ function paintRunwayLights(ctx: Ctx, r: Runway, win: Window): void {
   paintLightDots(ctx, runwayLightPoints(r), L.color, L.diameterM, win);
 }
 
-/** Blue taxiway edge lights along the solid edge lines, the same lines the existing edge paint uses. */
+/** Blue taxiway edge lights just past the outer edge of the shoulder, skipped across junction mouths and aprons. */
 function paintTaxiLights(ctx: Ctx, lines: readonly Line[], win: Window): void {
   const T = PAINT.lights.taxiway;
   if (!lightsVisible(win, T.diameterM)) return;

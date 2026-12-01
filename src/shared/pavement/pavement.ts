@@ -128,6 +128,8 @@ export interface PavementGeom {
   shoulders: SurfacePolys[];
   /** Double edge lines on painted pavement, each a polyline. */
   edgeLines: Stroke[];
+  /** Taxiway edge light lines, just past the outer edge of the shoulder (R6-12). */
+  lightLines: Stroke[];
   centerlines: CenterLine[];
   /** Yellow transverse stripes across the shoulders on junction fillets. */
   stripes: Stroke[];
@@ -487,6 +489,7 @@ interface ClusterOut {
   fills: SurfacePolys[];
   shoulders: SurfacePolys[];
   edgeLines: Stroke[];
+  lightLines: Stroke[];
   stripes: Stroke[];
   markers: Pt[];
 }
@@ -511,7 +514,7 @@ interface Piece {
 
 function buildCluster(pieces: readonly Piece[], caps: readonly Cap[], info: ClusterInfo): ClusterOut {
   const surfaces = [...new Set(pieces.map((p) => p.surface))].sort((a, b) => SURFACE_RANK[a] - SURFACE_RANK[b]);
-  const out: ClusterOut = { fills: [], shoulders: [], edgeLines: [], stripes: [], markers: [] };
+  const out: ClusterOut = { fills: [], shoulders: [], edgeLines: [], lightLines: [], stripes: [], markers: [] };
   for (const s of surfaces) {
     const own = pieces.filter((p) => p.surface === s);
     const fill = unionAll(own.flatMap((p) => p.make((hw) => hw)));
@@ -529,6 +532,8 @@ function buildCluster(pieces: readonly Piece[], caps: readonly Cap[], info: Clus
   for (const inset of TW.edgeLineInsetsM) {
     for (const pts of outlineRuns(unionAll(painted.flatMap((p) => p.make((hw) => hw - inset))), caps)) out.edgeLines.push({ pts, outlined: info.outlined });
   }
+  const lightOutset = PAINT.lights.taxiway.outsetFromShoulderM;
+  for (const pts of outlineRuns(unionAll(painted.flatMap((p) => p.make((hw, code) => hw + shoulderOf(code) + lightOutset))), caps)) out.lightLines.push({ pts, outlined: info.outlined });
   if (info.junctions.length === 0) return out;
   // Shoulder stripes on the fillets (`junction2` in fig6.py): every few meters along the pavement edge,
   // not beside straight arms and not far from the junction, across the shoulder from just off the edge.
@@ -649,7 +654,7 @@ export function buildPavement(graph: PaveGraph, trims: ReadonlyMap<string, EndTr
     else members.set(r, [n.id]);
   }
 
-  const out: PavementGeom = { nodes: geo, fills: [], shoulders: [], edgeLines: [], centerlines: [], stripes: [], markers: [], joints: [], signs: [], clusters: [] };
+  const out: PavementGeom = { nodes: geo, fills: [], shoulders: [], edgeLines: [], lightLines: [], centerlines: [], stripes: [], markers: [], joints: [], signs: [], clusters: [] };
   const paintedEdge = (e: PaveEdge): boolean => isPavedSurface(e.surface) && e.kind !== 'taxilane';
   const used = new Set<string>();
   for (const ids of [...members.values()].sort((p, q) => p[0] - q[0])) {
@@ -700,6 +705,7 @@ export function buildPavement(graph: PaveGraph, trims: ReadonlyMap<string, EndTr
     out.fills.push(...c.fills);
     out.shoulders.push(...c.shoulders);
     out.edgeLines.push(...c.edgeLines);
+    out.lightLines.push(...c.lightLines);
     out.stripes.push(...c.stripes);
     out.markers.push(...c.markers);
   }
@@ -753,6 +759,14 @@ export function buildPavement(graph: PaveGraph, trims: ReadonlyMap<string, EndTr
       const from = Math.max(s0, (side === 1 ? trimA?.left : trimA?.right) ?? 0);
       const to = Math.min(s1, L - ((side === 1 ? trimB?.left : trimB?.right) ?? 0));
       if (to <= from) continue;
+      const lightD = side * (e.hw + shoulderOf(e.code) + PAINT.lights.taxiway.outsetFromShoulderM);
+      out.lightLines.push({
+        pts: [
+          { x: A.x + aa.dx * from - aa.dy * lightD, y: A.y + aa.dy * from + aa.dx * lightD },
+          { x: A.x + aa.dx * to - aa.dy * lightD, y: A.y + aa.dy * to + aa.dx * lightD },
+        ],
+        outlined,
+      });
       for (const inset of TW.edgeLineInsetsM) {
         const d = side * (e.hw - inset);
         const nx = -aa.dy * d;
