@@ -19,7 +19,8 @@ import { pickedStandSurface } from './tools/controller';
 import { ClassHelp } from './ClassHelp';
 import { Icon } from './icons';
 import { noticeText, t, tDynamic, tFormat } from './strings';
-import { ABOVE_TASKBAR_PX, bottomCenter } from './layout';
+import { ABOVE_TASKBAR_PX, bottomCenter, scaled } from './layout';
+import { useUiScaleFactor } from './uiScale';
 
 interface Props {
   send(cmd: Command): void;
@@ -110,7 +111,8 @@ function Num({ label, value, min, max, onChange, testId }: { label: string; valu
 export function ContextBar({ send }: Props) {
   const s = useToolStore();
   // The build menu is a flyout beside the rail (T36): the bar keeps the bottom edge and moves right of the flyout.
-  const bottom = ABOVE_TASKBAR_PX;
+  useUiScaleFactor();
+  const bottom = scaled(ABOVE_TASKBAR_PX);
   const flyout = useGameStore((g) => g.sheet === null) && s.menuOpen && s.category !== null;
   if (s.tool === 'select' && !s.hint) return null;
   const paved = (surface: Surface): boolean => surface === 'asphalt' || surface === 'concrete';

@@ -5,7 +5,8 @@ import { Icon } from './icons';
 import { useGameStore } from './stores/gameStore';
 import { useToolStore } from './stores/toolStore';
 import { t, type StringKey } from './strings';
-import { ABOVE_TASKBAR_PX, bottomCenter } from './layout';
+import { ABOVE_TASKBAR_PX, bottomCenter, scaled } from './layout';
+import { useUiScaleFactor } from './uiScale';
 
 type Shown = Exclude<OverlayKind, 'none'>;
 
@@ -102,7 +103,10 @@ export function OverlayLegend() {
   const sheetOpen = useGameStore((s) => s.sheet !== null);
   const flyout = useToolStore((s) => s.menuOpen && s.category !== null) && !sheetOpen;
   const ref = useRef<HTMLDivElement>(null);
-  const [bottom, setBottom] = useState(BASE_BOTTOM);
+  const factor = useUiScaleFactor();
+  // Distance the legend lifts to clear a stacked panel, or null while nothing stacks under it.
+  const [stackedBottom, setStackedBottom] = useState<number | null>(null);
+  const bottom = Math.max(scaled(BASE_BOTTOM), stackedBottom ?? 0);
   const max = useMemo(() => (overlay === 'none' ? 0 : overlayMax(overlay, overlayData ?? [])), [overlay, overlayData]);
   const shown = overlay !== 'none';
   // Measures when the legend appears or the stacked panels change, and again when a stacked panel resizes.
@@ -118,13 +122,13 @@ export function OverlayLegend() {
         if (r.height > 0 && r.right > lr.left && r.left < lr.right) top = Math.min(top, r.top);
       });
       const rootBottom = root.getBoundingClientRect().bottom;
-      setBottom(top === Infinity ? BASE_BOTTOM : Math.max(BASE_BOTTOM, Math.round(rootBottom - top + GAP)));
+      setStackedBottom(top === Infinity ? null : Math.round(rootBottom - top + GAP));
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     root.querySelectorAll<HTMLElement>(STACKED).forEach((el) => observer?.observe(el));
     return () => observer?.disconnect();
-  }, [shown, stack, flyout]);
+  }, [shown, stack, flyout, factor]);
   if (overlay === 'none') return null;
   return (
     <div

@@ -41,13 +41,17 @@ async function expectApart(page: Page, label: string): Promise<void> {
   }
 }
 
-for (const [w, h] of [
-  [1280, 720],
-  [1440, 900],
-  [1920, 1080],
+/** Viewport sizes and UI scale percents (0 keeps Auto). Scaled cases check the zones still stay apart (UI revision 6 section 4.3). */
+for (const [w, h, scale] of [
+  [1280, 720, 0],
+  [1440, 900, 0],
+  [1920, 1080, 0],
+  [1440, 900, 150],
+  [1280, 720, 125],
 ] as const) {
-  test(`HUD zones never overlap at ${w} by ${h}`, async ({ page }) => {
+  test(`HUD zones never overlap at ${w} by ${h}${scale ? ` with UI scale ${scale}` : ''}`, async ({ page }) => {
     const errors = watchErrors(page);
+    if (scale) await page.addInitScript((pct: number) => localStorage.setItem('airfield.uiScale', String(pct)), scale);
     await page.setViewportSize({ width: w, height: h });
     await startNewGame(page);
     await expectApart(page, 'start');
@@ -89,6 +93,34 @@ for (const [w, h] of [
     const task = await page.getByTestId('task-bar').boundingBox();
     expect(sheet && map && sheet.x + sheet.width <= map.x).toBe(true);
     expect(sheet && task && sheet.y + sheet.height <= task.y).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The top bar and the task bar hold their content at a raised scale, and the top bar zone grows with it. */
+for (const [w, h, scale] of [
+  [1440, 900, 150],
+  [1280, 720, 125],
+] as const) {
+  test(`top bar and task bar fit their content at ${w} by ${h} with UI scale ${scale}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript((pct: number) => localStorage.setItem('airfield.uiScale', String(pct)), scale);
+    await page.setViewportSize({ width: w, height: h });
+    await startNewGame(page);
+    for (const id of ['top-bar', 'task-bar']) {
+      const fit = await page.getByTestId(id).evaluate((el) => ({
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+        sh: el.scrollHeight,
+        ch: el.clientHeight,
+      }));
+      expect(fit.sw, `${id} content width`).toBeLessThanOrEqual(fit.cw + 1);
+      expect(fit.sh, `${id} content height`).toBeLessThanOrEqual(fit.ch + 1);
+    }
+    const scaledBox = await page.getByTestId('top-bar').boundingBox();
+    await page.evaluate(() => document.documentElement.style.setProperty('--ui', '1'));
+    const baseBox = await page.getByTestId('top-bar').boundingBox();
+    expect(scaledBox && baseBox && scaledBox.height > baseBox.height).toBe(true);
     expect(errors).toEqual([]);
   });
 }
