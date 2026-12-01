@@ -114,14 +114,14 @@ button.wz-season[aria-pressed='true'] { box-shadow: inset 0 0 0 2.5px var(--acce
 .wz-season-ic { width: 26px; height: 26px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
 .wz-season[aria-pressed='true'] .wz-season-ic { background: var(--accent); color: #fff; }
 
-.wz-tag { position: relative; flex: 1; min-height: 0; border-radius: var(--r-win); color: #fff; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 5px 0 color-mix(in srgb, var(--brand) 60%, #000); display: flex; overflow: hidden; }
+.wz-tag { position: relative; flex: 1; min-height: 0; border-radius: var(--r-win); color: var(--on-brand); background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 5px 0 color-mix(in srgb, var(--brand) 60%, #000); display: flex; overflow: hidden; }
 .wz-hole { position: absolute; left: 6%; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--brand) 25%, #fff); }
-.wz-fold { position: absolute; left: 18%; top: 0; bottom: 0; border-left: 2px dashed rgba(255, 255, 255, .55); }
+.wz-fold { position: absolute; left: 18%; top: 0; bottom: 0; border-left: 2px dashed color-mix(in srgb, var(--on-brand) 55%, transparent); }
 .wz-tag-body { margin-left: 21%; padding: 20px 22px 18px 22px; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
-.wz-tag-body .cap { color: rgba(255, 255, 255, .8); }
+.wz-tag-body .cap { color: color-mix(in srgb, var(--on-brand) 80%, transparent); }
 .wz-tag-code { font: 900 calc(72px * var(--ui)) var(--font-ui); line-height: 1; letter-spacing: -.01em; }
 .wz-tag-name { font: 600 var(--fs-2xl) var(--font-ui); }
-.wz-tag-strip { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px; border-radius: var(--r-ctl); background: rgba(255, 255, 255, .22); font: 700 var(--fs-lg) var(--font-ui); }
+.wz-tag-strip { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--on-brand) 22%, transparent); font: 700 var(--fs-lg) var(--font-ui); }
 .wz-board { flex: none; align-items: stretch; justify-content: flex-start; gap: 8px; padding: 14px 18px; font-size: calc(18px * var(--ui)); }
 .wz-board-h, .wz-board-r { display: grid; grid-template-columns: 1fr 2fr 1fr 1.4fr; gap: 8px; min-width: 0; }
 .wz-board-h { font-size: var(--fs-md); color: var(--led-lit); opacity: .8; text-transform: uppercase; letter-spacing: .06em; font-weight: 500; }

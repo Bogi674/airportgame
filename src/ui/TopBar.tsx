@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { daySeconds, formatDate, formatMoney, formatMoneyShort, formatTime } from './format';
 import { AlertCenter } from './AlertCenter';
 import { useGameStore } from './stores/gameStore';
+import { onBrandColor } from './airportIdentity';
 import { Icon } from './icons';
 import { Clock, Pill, Popover, Stat } from './kit';
 import { Coin } from './BuildMenu';
@@ -89,7 +90,7 @@ export function TopBar({ onSpeed, onSkip, onMenu, onJump }: Props) {
   return (
     <div data-testid="top-bar" class="pn topbar z-top">
       <span class="tb-brand" data-testid="airport" title={game.airport.name}>
-        <span class="tb-tag" style={`--brand:${game.airport.color}`}>{game.airport.iata}</span>
+        <span class="tb-tag" style={`--brand:${game.airport.color};--on-brand:${onBrandColor(game.airport.color)}`}>{game.airport.iata}</span>
         <span class="tb-name">
           <b class="clip">{game.airport.name}</b>
           <small class="clip">{`${game.airport.icao} / ${game.airport.iata}`}</small>

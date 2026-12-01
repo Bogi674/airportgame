@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AirportIdentity, GameMode } from '@shared/protocol';
 import { PRESETS, SEASONS, WIND_BINS, type Preset, type SitePayload } from '@shared/site';
-import { BRAND_COLORS, codesFor } from './airportIdentity';
+import { BRAND_COLORS, codesFor, onBrandColor } from './airportIdentity';
 import { SitePreview } from './SitePreview';
 import { t, tDynamic, tFormat } from './strings';
 import { formatMoneyShort } from './format';
@@ -10,6 +10,7 @@ import { Button, Chevron, Segmented, Stat, Switch } from './kit';
 import { Icon, type IconName } from './icons';
 import './wizard.css';
 
+const FOCUSABLE = 'button:not(:disabled), input, select, [href], [tabindex]:not([tabindex="-1"])';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_SEED = 'GOLDEN-0001';
 const BRAND_SWATCHES = BRAND_COLORS.slice(0, 7);
@@ -133,6 +134,7 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
   const [color, setColor] = useState<string>(BRAND_COLORS[0]);
   const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const first = useRef(true);
 
   const effSeed = seed.trim() || DEFAULT_SEED;
@@ -146,11 +148,30 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [onClose]);
-  // Keep keyboard focus inside the window when a step swaps out the button that had it.
+  // The first control takes focus when the window opens. A step change moves it to the step body, because the button that had it is gone.
   useEffect(() => {
-    if (first.current) first.current = false;
-    else bodyRef.current?.focus();
+    if (first.current) {
+      first.current = false;
+      dialog.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    } else bodyRef.current?.focus();
   }, [step]);
+  // Tab stays inside the window, as in the pause menu.
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Tab' || !dialog.current) return;
+    const items = Array.from(dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    if (!firstItem || !lastItem) return;
+    const active = document.activeElement;
+    const outside = !dialog.current.contains(active) || active === bodyRef.current;
+    if (e.shiftKey && (active === firstItem || outside)) {
+      e.preventDefault();
+      lastItem.focus();
+    } else if (!e.shiftKey && (active === lastItem || outside)) {
+      e.preventDefault();
+      firstItem.focus();
+    }
+  };
 
   const changeSeed = (v: string): void => {
     setSeed(v);
@@ -198,7 +219,7 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
 
   const title = t(sandbox ? 'menu.newSandboxTitle' : 'menu.newCareerTitle');
   return (
-    <div class="pn win wz" data-testid="wizard" role="dialog" aria-modal="true" aria-label={title}>
+    <div class="pn win wz" ref={dialog} data-testid="wizard" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
       <div class="tbar g-air">
         <span class="tbar-ic">
           <Icon name="terminal" size={15} />
@@ -351,12 +372,12 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
                       <b>{iata}</b>
                     </div>
                   </div>
-                  <Stat label={t('wiz.passCash')} value={sandbox ? t('wiz.passUnlimited') : formatMoneyShort(site?.startCash ?? 0)} />
+                  <Stat label={t('wiz.passCash')} value={sandbox ? t('wiz.passUnlimited') : site ? formatMoneyShort(site.startCash) : dash} />
                   <div class="wz-pass-grid">
                     <Stat label={t('wiz.passSeed')} value={effSeed.replace('-', ' ')} />
                     <Stat label={t('wiz.passTerrain')} value={tDynamic(`site.preset.${preset}`)} />
                     <Stat label={t('wiz.passMode')} value={t(sandbox ? 'wiz.modeSandbox' : 'wiz.modeCareer')} />
-                    <Stat label={t('wiz.passClass')} value={t('wiz.diffStandard')} />
+                    <Stat label={t('wiz.passClass')} value={t('wiz.later')} />
                   </div>
                 </div>
                 <div class="mm-perf" aria-hidden="true" />
@@ -426,8 +447,8 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
               </Card>
               <Card title={t('wiz.season')} aside={<LaterChip />}>
                 <div class="wz-seasons">
-                  {seasons.map((s, i) => (
-                    <button key={s.key} class="wz-season" aria-pressed={i === 0} disabled title={t('wiz.later')} data-testid={`season-${s.key.toLowerCase()}`}>
+                  {seasons.map((s) => (
+                    <button key={s.key} class="wz-season" aria-pressed={false} disabled title={t('wiz.later')} data-testid={`season-${s.key.toLowerCase()}`}>
                       <span class="wz-season-ic">
                         <Icon name={s.icon} size={16} />
                       </span>
@@ -439,7 +460,7 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
               </Card>
             </div>
             <div class="wz-col">
-              <div class="wz-tag" data-testid="bag-tag" style={`--brand:${color}`}>
+              <div class="wz-tag" data-testid="bag-tag" style={`--brand:${color};--on-brand:${onBrandColor(color)}`}>
                 <span class="wz-hole" aria-hidden="true" />
                 <span class="wz-fold" aria-hidden="true" />
                 <div class="wz-tag-body">
@@ -450,7 +471,7 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
                   </span>
                   <span class="wz-tag-strip">
                     <span>{codes.icao || dash}</span>
-                    <span>{t('wiz.bagFlight')}</span>
+                    <span>{tFormat('wiz.bagFlight', { code: iata })}</span>
                   </span>
                 </div>
               </div>

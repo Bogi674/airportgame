@@ -31,6 +31,11 @@ test('wizard closes on Escape and starts with defaults from step 1', async ({ pa
   await page.goto('/');
   await page.getByTestId('menu-new').click();
   await expect(page.getByTestId('wizard')).toBeVisible();
+  await expect(page.getByTestId('wizard-close')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('wizard-next')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('wizard-close')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('wizard')).toHaveCount(0);
   await page.getByTestId('menu-new').click();
