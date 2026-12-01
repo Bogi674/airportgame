@@ -55,7 +55,7 @@ import { GRID_TOOLS, snapModeOf, useToolStore, type MovingItem, type Selection, 
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
-import { planLineCut } from './demolishPlans';
+import { areaObjects, planLineCut } from './demolishPlans';
 import { bagCost, bagGhostCells, bagOrigin, nextBagRot } from './baggageTool';
 import { armOpening, isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingOutline, openingPickAt } from './openingTool';
 import { brushCellEdit, cellLine, doorEdit, enterBrushCell, fixtureEdit, footprintRect, hasRotation, nextFixtureRot, transitionOrientationBreaks, zoneEdit } from './fixtureRot';
@@ -352,11 +352,69 @@ export class ToolController {
       if (item) return [item];
     }
     const shapes = this.shapesFor(sel.kind, sel.id);
+    shapes.push(...this.selectionMarks(sel.kind, sel.id, shapes));
     if (sel.kind === 'stand') shapes.push(...this.standLinks(sel.id));
     // A selected runway shows its obstacle surfaces and where they are penetrated.
     const r = sel.kind === 'runway' ? this.af.runways.find((x) => x.id === sel.id) : undefined;
     if (r) shapes.push(this.surfacesShape(r, this.af.obstacles?.find((o) => o.runwayId === r.id)?.penetrations ?? []));
     return shapes;
+  }
+
+  /**
+   * Handles at the ends the edit tools move, and the measurement pill above the object (UI revision 6 section 6): the
+   * length of a runway or taxiway, the size class of a stand, else the name the panel shows.
+   */
+  private selectionMarks(kind: string, id: number, outline: readonly GhostShape[]): GhostShape[] {
+    const af = this.af;
+    if (kind === 'runway') {
+      const r = af.runways.find((x) => x.id === id);
+      if (!r) return [];
+      const text = tFormat('feedback.lengthM', { n: formatNumber(Math.round(r.lengthM)) });
+      return [{ k: 'handle', x: r.x1, y: r.y1 }, { k: 'handle', x: r.x2, y: r.y2 }, { k: 'pill', x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2, r: r.widthM / 2 + r.shoulderM, text }];
+    }
+    if (kind === 'taxiway') {
+      const t = af.taxiways.find((x) => x.id === id);
+      if (!t || t.points.length < 2) return [];
+      let len = 0;
+      for (let i = 1; i < t.points.length; i++) len += Math.hypot(t.points[i]!.x - t.points[i - 1]!.x, t.points[i]!.y - t.points[i - 1]!.y);
+      const first = t.points[0]!;
+      const last = t.points[t.points.length - 1]!;
+      const mid = t.points[Math.floor(t.points.length / 2)]!;
+      return [{ k: 'handle', x: first.x, y: first.y }, { k: 'handle', x: last.x, y: last.y }, { k: 'pill', x: mid.x, y: mid.y, r: t.widthM / 2, text: tFormat('feedback.lengthM', { n: formatNumber(Math.round(len)) }) }];
+    }
+    if (kind === 'stand') {
+      const s = af.stands.find((x) => x.id === id);
+      const box = outline[0];
+      if (!s || box?.k !== 'box') return [];
+      const d = compassVector(s.headingDeg);
+      return [{ k: 'pill', x: s.x - d.x * (box.len / 2), y: s.y - d.y * (box.len / 2), r: box.w / 2, text: tDynamic(`menu.variant.${s.size}`) }];
+    }
+    let name: string;
+    if (kind === 'apron') name = t('inspector.apron');
+    else if (kind === 'terminal') name = `${t('inspector.terminal')} ${id}`;
+    else if (kind === 'tower') name = t('inspector.tower');
+    else if (kind === 'depot') name = t('inspector.depot');
+    else if (kind === 'road') name = t('inspector.road');
+    else if (kind === 'building') {
+      const b = af.buildings?.find((x) => x.id === id);
+      if (!b) return [];
+      name = tDynamic(`building.${b.kind}`);
+    } else return [];
+    const shape = outline[0];
+    if (shape?.k === 'poly' && shape.pts.length > 0) {
+      let x = 0;
+      let top = Infinity;
+      for (const p of shape.pts) {
+        x += p.x;
+        top = Math.min(top, p.y);
+      }
+      return [{ k: 'pill', x: x / shape.pts.length, y: top, r: 0, text: name }];
+    }
+    if (shape?.k === 'strip' && shape.pts.length > 0) {
+      const mid = shape.pts[Math.floor(shape.pts.length / 2)]!;
+      return [{ k: 'pill', x: mid.x, y: mid.y, r: shape.w / 2, text: name }];
+    }
+    return [];
   }
 
   private surfacesShape(r: Runway, hits: readonly Penetration[]): GhostShape {
@@ -3055,7 +3113,10 @@ export class ToolController {
     const y0 = Math.min(box.y0, box.y1);
     const y1 = Math.max(box.y0, box.y1);
     const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(x1 - x0)), h: formatNumber(Math.round(y1 - y0)) }) } : undefined;
-    this.deps.setGhost({ valid: false, shapes: [{ k: 'poly', pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }], label });
+    // Whole objects inside the box show in danger tint, for the rows the panel has checked.
+    const items: GhostShape[] = [];
+    for (const o of areaObjects(this.af, { x0, y0, x1, y1 })) if (st.areaFilter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
+    this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }], items, label });
   }
 
   /** Releasing the area drag keeps the box; the right panel lists what is in it and asks. */

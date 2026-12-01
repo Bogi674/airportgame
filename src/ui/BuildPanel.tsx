@@ -40,7 +40,7 @@ interface Rotation {
 }
 
 /** The tools that turn in quarter turns today: depots and buildings, props, baggage nodes and fixtures. */
-function rotationOf(s: ReturnType<typeof useToolStore.getState>): Rotation | null {
+export function rotationOf(s: ReturnType<typeof useToolStore.getState>): Rotation | null {
   if (s.tool === 'depot' || s.tool === 'building') return { value: ((s.depotHeading / 90) % 4) as Quarter, set: (q) => s.set({ depotHeading: q * 90 }), testid: 'rotate' };
   if (s.tool !== 'terminal') return null;
   if (s.tSub === 'prop') return { value: s.propRot, set: (q) => s.set({ propRot: q }), testid: 'prop-rotate' };
@@ -57,8 +57,13 @@ function keyStats(s: ReturnType<typeof useToolStore.getState>): { label: string;
   return [];
 }
 
+/** The notice text of a placement problem, or null when the placement is fine. */
+export function problemText(problem: ReturnType<typeof useToolStore.getState>['problem']): string | null {
+  return problem ? noticeText(problem.code, Object.fromEntries(Object.entries(problem.args ?? {}).map(([k, v]) => [k, String(v)]))) : null;
+}
+
 /** Price of the armed item, or null when the data has none. Items priced by an option read it from the option. */
-function costOf(s: ReturnType<typeof useToolStore.getState>, armed: ArmedItem | null): number | null {
+export function costOf(s: ReturnType<typeof useToolStore.getState>, armed: ArmedItem | null): number | null {
   let price = armed?.variant?.price ?? armed?.item.price ?? 0;
   if (s.tool === 'terminal' && s.tSub === 'bagNode') {
     if (s.bagKind === 'bay') price = bagCost('bay', s.bagWidth);
@@ -86,7 +91,7 @@ export function BuildPanel() {
   const rotation = rotationOf(s);
   const stats = keyStats(s);
   const cost = costOf(s, armed);
-  const problem = s.problem ? noticeText(s.problem.code, Object.fromEntries(Object.entries(s.problem.args ?? {}).map(([k, v]) => [k, String(v)]))) : null;
+  const problem = problemText(s.problem);
   // Cancel and the close button act as the Escape key: they drop the gesture first and leave the tool when there is none.
   const leave = (): void => toolActions.escape();
   return (

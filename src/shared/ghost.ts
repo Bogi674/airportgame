@@ -40,7 +40,14 @@ export type GhostShape =
   /** A dashed connection between two linked items (T94): a gate desk and its stands, a check in desk and its chute. */
   | { k: 'link'; ax: number; ay: number; bx: number; by: number }
   /** A fixture's name in a label pinned at a fixed size on screen above the point (T94). */
-  | { k: 'nameTag'; x: number; y: number; text: string };
+  | { k: 'nameTag'; x: number; y: number; text: string }
+  /** A round handle at an editable end of the selected object, a fixed size on screen (UI revision 6 section 6). */
+  | { k: 'handle'; x: number; y: number }
+  /**
+   * The dark measurement pill of the selected object: the text sits above the point, clear of an object that is
+   * r meters from the point to its edge.
+   */
+  | { k: 'pill'; x: number; y: number; r: number; text: string };
 
 /** Screen shapes of snap markers: node dots, and the ring, square, diamond or plus of the active target. */
 export type MarkerShape = 'dot' | 'ring' | 'square' | 'diamond' | 'plus';
@@ -70,6 +77,8 @@ export interface Ghost {
   tags?: { x: number; y: number; text: string }[];
   /** Snap tooltip next to the cursor, such as "Snap to J1". */
   tip?: { x: number; y: number; text: string };
-  /** Snap tone: the new arm in snapping cyan instead of the default preview blue. Remove: amber, a legal cut. */
-  tone?: 'snap' | 'remove';
+  /** Snap tone: the new arm in snapping cyan instead of the default preview blue. Remove: amber, a legal cut. Area: the bulldoze box. */
+  tone?: 'snap' | 'remove' | 'area';
+  /** Outlines of the items inside a bulldoze box, tinted danger. */
+  items?: GhostShape[];
 }

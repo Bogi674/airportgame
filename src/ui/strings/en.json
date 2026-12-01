@@ -168,6 +168,7 @@
   "wind.optimal": "Optimal wind",
   "wind.acceptable": "Acceptable wind",
   "wind.poor": "Poor wind",
+  "feedback.lengthM": "{n} m",
   "ghost.runway": "{len} m, {hdg}\u00b0, {band}, {cost}",
   "ghost.taxiway": "{seg} m, total {total} m. Code {code}, {w} m wide, {cost}",
   "ghost.exit": "Exit for runway {rwy} at {dist} m, {angle}\u00b0, suggested {suggest} m",
