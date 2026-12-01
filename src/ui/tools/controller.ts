@@ -1,7 +1,7 @@
 import { footprintCells, fixtureUseCells, planPropWithUse, propUseRect, useCellBlocked } from '@shared/useArea';
 import { apronContains, touches } from '@shared/apronGeom';
 import { extendUnitPrice, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
-import { AIRFIELD, BUSINESS, GROUND, PAINT, STAND_PLACEMENT, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
+import { AIRFIELD, BUSINESS, FIXTURE_CATALOG, GROUND, PAINT, STAND_PLACEMENT, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
 import { buildingDoor, buildingRect, depotExit, depotRect, headingVec, roadSnapTargets, type RoadTarget } from '@shared/roadGraph';
 import { defaultAccepts, sizeCode } from '@shared/standSizes';
 import { ACCEPT_GA, codeIndex, compassVector, CODES, runwaySide, towerRect, type AirfieldPayload, type Apron, type CodeLetter, type HoldingPoint, type PadSide, type Runway, type Stand, type StandSize, type StandType, type Surface, type Taxiway } from '@shared/airfield';
@@ -23,6 +23,7 @@ import { windBand, type SitePayload } from '@shared/site';
 import { fixtureKey, isBaggageFixture, TERMINAL_CELL_M, type FixtureKey, type Prop, type TerminalGrid } from '@shared/business';
 import { dropOutCell, screeningRoomOk, validateBagNode, type BagNodeSpec } from '@shared/baggageNodes';
 import { padTarget, padsBackwards, transitionOf, transitionPads } from '@shared/transitionPads';
+import { openingAt, openingCost, OPENING_IDS } from '@shared/openings';
 import { footprintSteps, propAt, propCost, propRect, propSpec, PROP_STEP_M } from '@shared/props';
 import { unitProblem } from '@shared/tenants';
 import { TENANT_CATEGORY_KEYS } from '@data/schemas/tenants';
@@ -56,6 +57,7 @@ import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
 import { planLineCut } from './demolishPlans';
 import { bagCost, bagGhostCells, bagOrigin, nextBagRot } from './baggageTool';
+import { isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingKindOf, openingOutline, openingPickAt, openingSizeOf } from './openingTool';
 import { brushCellEdit, cellLine, doorEdit, enterBrushCell, fixtureEdit, footprintRect, hasRotation, nextFixtureRot, transitionOrientationBreaks, zoneEdit } from './fixtureRot';
 import { guideTip, markShape, markTip, type SnapMark } from './snapMark';
 
@@ -99,6 +101,7 @@ const JOINED_M = 0.5;
  */
 /** A fixture anchor or prop cell picked in a terminal, in logical cells for a fixture and meters for a prop. */
 type CellPick = { building: number; x: number; y: number };
+type OpeningPick = { building: number; h: 0 | 1; x: number; y: number };
 
 export class ToolController {
   private start: Pt | null = null;
@@ -147,7 +150,7 @@ export class ToolController {
     const st = useToolStore.getState();
     // The apron rectangle counts only once its press started a rectangle: a press of the extend tool may pick the apron instead (T84).
     if (this.apronRectTool()) return this.dragging;
-    return st.tool === 'runway' || (st.tool === 'terminal' && st.tSub !== 'door' && st.tSub !== 'bagNode' && st.tSub !== 'prop' && st.tSub !== 'move');
+    return st.tool === 'runway' || (st.tool === 'terminal' && st.tSub !== 'door' && st.tSub !== 'opening' && st.tSub !== 'bagNode' && st.tSub !== 'prop' && st.tSub !== 'move');
   }
 
   /**
@@ -338,6 +341,8 @@ export class ToolController {
     if (!sel) return null;
     // A picked fixture or prop is the selection itself (T88): only its footprint is outlined, not the whole terminal.
     if (sel.kind === 'terminal') {
+      const opening = this.pickedOpeningShape(sel.id, st.openingPick);
+      if (opening) return [opening];
       const item = this.pickedItemShape(sel.id, st.fixturePick, st.propPick);
       if (item && st.fixturePick && !st.propPick) {
         const tag = this.fixtureTag(st.fixturePick);
@@ -476,6 +481,14 @@ export class ToolController {
       }
     }
     return out;
+  }
+
+  /** Outline of the door or window picked in a terminal, or null when none is picked there (T99). */
+  private pickedOpeningShape(building: number, pick: OpeningPick | null): GhostShape | null {
+    if (pick?.building !== building) return null;
+    const g = useGameStore.getState().terminalGrids.find((x) => x.id === building);
+    const i = g ? openingAt(g, pick.h, pick.x, pick.y) : -1;
+    return g && i >= 0 ? openingOutline(g, g.openings[i]!) : null;
   }
 
   /** Footprint outline of the fixture or prop picked in a terminal, or null when none is picked there. */
@@ -1076,6 +1089,25 @@ export class ToolController {
     }
     if ((e.key === 'r' || e.key === 'R') && (st.tool === 'depot' || st.tool === 'building') && !e.ctrlKey && !e.metaKey) {
       st.set({ depotHeading: (st.depotHeading + 90) % 360 });
+      this.move(this.cursor, { shift: false, alt: false });
+      return true;
+    }
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    // D and W arm the doors and the windows in the size picked last, F mirrors the opening, R swings it to the other side (T99).
+    if (st.tool === 'terminal' && plain && (e.key === 'd' || e.key === 'D' || e.key === 'w' || e.key === 'W')) {
+      const windows = e.key === 'w' || e.key === 'W';
+      const size = st.tSub === 'opening' ? openingSizeOf(st.openingKind) : 1;
+      st.set({ tSub: 'opening', openingKind: openingKindOf(windows, size), wallRemove: false, hint: windows ? 'hint.terminal.window' : 'hint.terminal.opening', problem: null, buy: null });
+      this.move(this.cursor, { shift: false, alt: false });
+      return true;
+    }
+    if (st.tool === 'terminal' && st.tSub === 'opening' && plain && (e.key === 'f' || e.key === 'F')) {
+      st.set({ openingFlip: st.openingFlip === 1 ? 0 : 1 });
+      this.move(this.cursor, { shift: false, alt: false });
+      return true;
+    }
+    if (st.tool === 'terminal' && st.tSub === 'opening' && plain && (e.key === 'r' || e.key === 'R')) {
+      st.set({ openingSide: st.openingSide === 1 ? 0 : 1 });
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }
@@ -2242,20 +2274,25 @@ export class ToolController {
    * (a curb road, a stand stop point at the facade) never wins over it. Elsewhere the nearest airfield object, where a
    * stand box already wins over its apron.
    */
-  private pickUnder(p: Pt): { selection: Selection | null; fixturePick: CellPick | null; propPick: CellPick | null } {
+  private pickUnder(p: Pt): { selection: Selection | null; fixturePick: CellPick | null; propPick: CellPick | null; openingPick: OpeningPick | null } {
+    // A door or window on the wall under the cursor wins over what stands beside the wall, and an outer wall has floor on one side only (T99).
+    for (const g of useGameStore.getState().terminalGrids) {
+      const hit = openingPickAt(g, worldToCell(g, p.x, p.y));
+      if (hit) return { selection: { kind: 'terminal', id: g.id }, fixturePick: null, propPick: null, openingPick: { building: g.id, ...hit } };
+    }
     const term = this.terminalAt(p);
     if (term === null) {
       const hit = pickObject(this.af, p.x, p.y, Math.max(8, 14 / this.deps.zoom()));
-      return { selection: hit ? { kind: hit.kind, id: hit.id } : null, fixturePick: null, propPick: null };
+      return { selection: hit ? { kind: hit.kind, id: hit.id } : null, fixturePick: null, propPick: null, openingPick: null };
     }
     const bag = this.bagNodeAt(p);
-    if (bag !== null) return { selection: { kind: 'bagNode', id: bag }, fixturePick: null, propPick: null };
+    if (bag !== null) return { selection: { kind: 'bagNode', id: bag }, fixturePick: null, propPick: null, openingPick: null };
     // A prop under the cursor wins over the fixture, since the two never share a cell (T85).
     const propHit = this.propUnder(p);
     const pc = propHit ? worldToCell(propHit.g, p.x, p.y) : null;
     const propPick = propHit && pc ? { building: propHit.g.id, x: pc.cx * TERMINAL_CELL_M, y: pc.cy * TERMINAL_CELL_M } : null;
     const fixturePick = propPick ? null : this.fixtureAt(p, term);
-    return { selection: { kind: 'terminal', id: term }, fixturePick, propPick };
+    return { selection: { kind: 'terminal', id: term }, fixturePick, propPick, openingPick: null };
   }
 
   /** The anchor cell of the fixture under the pointer in one terminal, or null when that cell holds no fixture. */
@@ -2287,6 +2324,7 @@ export class ToolController {
   private terminalEdit(g: TerminalGrid, a: { cx: number; cy: number }, b: { cx: number; cy: number }): TerminalEdit | null {
     const st = useToolStore.getState();
     const sub = st.tSub;
+    if (sub === 'opening') return openingEdit(openingAtCursor(a, st.openingKind, st.openingSide, st.openingFlip));
     if (sub === 'wall' || sub === 'door') {
       // Grid lines: horizontal when the drag is mostly along x.
       let x0 = Math.round(a.cx);
@@ -2773,6 +2811,10 @@ export class ToolController {
     }
     if (this.frozen && !this.dragging) return;
     const st = useToolStore.getState();
+    if (st.tSub === 'opening') {
+      this.previewOpening(p);
+      return;
+    }
     const hint = `hint.terminal.${st.tSub}`;
     const g = this.dragging && this.tGrid ? this.tGrid : this.gridFor(p, mods);
     const c = worldToCell(g, p.x, p.y);
@@ -2821,6 +2863,25 @@ export class ToolController {
       useToolStore.getState().set({ buy: null });
     }
     this.show({ valid: problem === null && !idle, shapes, label: { x: p.x, y: p.y, text: label } }, problem ?? warning, hint);
+  }
+
+  /** Ghost of the door or window tool (T99): the sprite and swing at the wall edge nearest the cursor, red with the reason when the sim would refuse it. */
+  private previewOpening(p: Pt): void {
+    const st = useToolStore.getState();
+    const hint = isWindowKind(st.openingKind) ? 'hint.terminal.window' : 'hint.terminal.opening';
+    const g = this.dragging && this.tGrid ? this.tGrid : this.buildingAt(p);
+    const env = this.env();
+    if (!g || !env) {
+      this.deps.setGhost(null);
+      st.set({ hint, problem: null, buy: null });
+      return;
+    }
+    const c = worldToCell(g, p.x, p.y);
+    const o = openingAtCursor(this.dragging && this.tStart ? this.tStart : c, st.openingKind, st.openingSide, st.openingFlip);
+    const plan = planEdit(g, openingEdit(o), env);
+    const name = FIXTURE_CATALOG.assets.find((a) => a.id === OPENING_IDS[o.kind])?.name ?? '';
+    st.set({ buy: null });
+    this.show({ valid: plan.problem === null, shapes: openingGhostShapes(g, o), label: { x: p.x, y: p.y, text: tFormat('ghost.opening', { name, cost: formatMoney(openingCost(o.kind)) }) } }, plan.problem, hint);
   }
 
   /**

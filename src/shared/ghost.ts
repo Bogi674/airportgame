@@ -22,6 +22,11 @@ export type GhostShape =
   | { k: 'fixture'; f: number; level: number; code: number; x: number; y: number; headingDeg: number }
   /** A prop drawn with its kit sprite (T85): asset, quarter turns, world center and the building heading. */
   | { k: 'prop'; asset: string; rot: number; x: number; y: number; headingDeg: number }
+  /**
+   * A door or window drawn with its kit sprite (T99): kind index in OPENING_IDS, h, side and flip as on the grid, the
+   * world center of its span and the heading of the building's x axis.
+   */
+  | { k: 'opening'; kind: number; h: 0 | 1; side: 0 | 1; flip: 0 | 1; x: number; y: number; headingDeg: number }
   /** A hatched area an item needs clear, its use area (T85). blocked draws it red. */
   | { k: 'hatch'; pts: Pt[]; blocked: boolean }
   /** A cell a transition fixture paints with a zone when placed (T88), tinted in that zone's overlay color. */

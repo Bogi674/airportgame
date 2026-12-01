@@ -9,7 +9,7 @@ import type { FixtureRot } from '../tools/fixtureRot';
 
 export type Tool = 'select' | 'runway' | 'taxiway' | 'taxilane' | 'rapidExit' | 'parallel' | 'turnPad' | 'apron' | 'apronRemove' | 'apronExtend' | 'stands' | 'gaBlock' | 'terminal' | 'tower' | 'road' | 'depot' | 'building' | 'demolish' | 'lineDemolish' | 'queueLine';
 
-export type TerminalSub = 'foundation' | 'floor' | 'wall' | 'door' | 'fixture' | 'zone' | 'bagNode' | 'prop' | 'unit' | 'move';
+export type TerminalSub = 'foundation' | 'floor' | 'wall' | 'door' | 'opening' | 'fixture' | 'zone' | 'bagNode' | 'prop' | 'unit' | 'move';
 
 /**
  * A placed item being moved (T85): its building, the logical cell (fixture) or a point in grid meters (prop) that
@@ -107,6 +107,10 @@ interface ToolState {
   zoneBrush: boolean;
   /** Door tool: a plain door (3) or a staff door (4), see WALL in business.ts. */
   doorType: 3 | 4;
+  /** Opening tool (T99): the kind as an index into OPENING_IDS, the wall side a door swings to and 1 when it is mirrored along the wall. R toggles the side. */
+  openingKind: number;
+  openingSide: 0 | 1;
+  openingFlip: 0 | 1;
   /** Fixture tool: the security exit level (1 staffed lane, 2 automated exit lane, 3 revolving exit door). */
   fixtureLevel: 1 | 2 | 3;
   /** Fixture tool: the mode of passport and eGate (0 departure, 1 arrival) or the use of a security lane (0 passengers, 1 staff). */
@@ -131,6 +135,8 @@ interface ToolState {
   fixturePick: { building: number; x: number; y: number } | null;
   /** Screen point of the click that picked a fixture or prop, with the map size, where the item popup opens (T86). */
   pickAt: { x: number; y: number; maxX: number; maxY: number } | null;
+  /** Door or window picked by the select tool inside a terminal: the first edge it covers, as Opening.h, x and y, or null (T99). */
+  openingPick: { building: number; h: 0 | 1; x: number; y: number } | null;
   /** Prop picked by the select tool inside a terminal: a point on it in grid meters, or null (T85). */
   propPick: { building: number; x: number; y: number } | null;
   /** A placed fixture or prop picked up by Move, following the cursor as a ghost until it is dropped (T85). */
@@ -186,6 +192,9 @@ export const useToolStore = create<ToolState>((set) => ({
   unitCategory: 0,
   zoneBrush: false,
   doorType: 3,
+  openingKind: 1,
+  openingSide: 0,
+  openingFlip: 0,
   fixtureLevel: 1,
   fixtureMode: 0,
   bagKind: 'machine',
@@ -202,6 +211,7 @@ export const useToolStore = create<ToolState>((set) => ({
   fixturePick: null,
   pickAt: null,
   propPick: null,
+  openingPick: null,
   moving: null,
   lineKind: 'runway',
   wallRemove: false,
