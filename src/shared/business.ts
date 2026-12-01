@@ -177,6 +177,16 @@ export interface Prop {
   rot: 0 | 1 | 2 | 3;
 }
 
+/**
+ * A queue line the player drew (PX5): corner points in logical grid meters on the 0.5 m grid as x0, y0, x1, y1 and on,
+ * head first. The head sits on the centre of a desk front cell; people join at the far end. Belts run along both sides.
+ */
+export interface QueueLine {
+  pts: number[];
+  /** Price paid, refunded in full on removal. */
+  cost: number;
+}
+
 /** One floor of one terminal building: the floor, fixtures and walls the player laid. */
 export interface TerminalGrid {
   id: number;
@@ -223,6 +233,8 @@ export interface TerminalGrid {
   cost: number;
   /** Props on this floor in placement order (T76): furniture, washroom items, decoration and the like on the 0.5 m grid. */
   props: Prop[];
+  /** Queue lines on this floor in placement order (PX5). */
+  queueLines: QueueLine[];
   /**
    * Zone an unzoned floor cell behaves as (T95): Secure on the apron side, Public on the landside, per cell. Derived
    * from the floor and the airfield by the sim, never saved; absent means every unzoned cell is Public.

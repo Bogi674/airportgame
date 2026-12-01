@@ -639,6 +639,12 @@ export class Sim {
       case 'placeProp':
         this.recordGrid(cmd.building, () => this.business.placeProp(cmd.building, { asset: cmd.asset, x: cmd.x, y: cmd.y, rot: cmd.rot }));
         break;
+      case 'placeQueueLine':
+        this.recordGrid(cmd.building, () => this.business.placeQueueLine(cmd.building, cmd.pts));
+        break;
+      case 'removeQueueLine':
+        this.recordGrid(cmd.building, () => this.business.removeQueueLine(cmd.building, cmd.x, cmd.y));
+        break;
       case 'removeProp':
         this.recordGrid(cmd.building, () => this.business.removeProp(cmd.building, cmd.x, cmd.y));
         break;
@@ -877,6 +883,7 @@ export class Sim {
       vWall: g.vWall.slice(),
       leased: g.leased.slice(),
       props: g.props.map((p) => ({ ...p })),
+      queueLines: g.queueLines.map((q) => ({ pts: q.pts.slice(), cost: q.cost })),
       units: this.business.tenants.drawList(g),
     }));
   }
@@ -1029,6 +1036,10 @@ export class Sim {
     if (save.convertShops) {
       const n = this.business.convertLegacyShops();
       if (n > 0) this.eventQueue.push(`shopsConverted|n=${n}`);
+    }
+    if (save.convertQueueBelts) {
+      const n = this.business.convertBeltProps();
+      if (n > 0) this.eventQueue.push(`beltsConverted|n=${n}`);
     }
     if (save.convertDesks) {
       const n = this.business.growLegacyDesks();

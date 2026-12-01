@@ -114,6 +114,16 @@ export const businessSchema = z.object({
   }),
   tower,
   shops: z.object({ convenience: shop, quickFood: shop, cafe: shop, dutyFree: shop, booksGifts: shop, pharmacy: shop }),
+  queueLine: z.strictObject({
+    note: z.string(),
+    pricePerM: z.number().nonnegative(),
+    laneWidthM: z.number().positive(),
+    slotM: z.number().positive(),
+    postStepM: z.number().positive(),
+    stubCells: z.number().int().positive(),
+    maxPoints: z.number().int().min(2),
+    headSnapM: z.number().positive(),
+  }),
   useAreas: z.strictObject({
     note: z.string(),
     fixtures: z.record(z.string(), z.strictObject({ front: z.number().int().min(0).max(3), back: z.number().int().min(0).max(3) })),

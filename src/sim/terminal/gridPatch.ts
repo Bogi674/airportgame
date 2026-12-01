@@ -1,4 +1,4 @@
-import type { Prop, TerminalGrid } from '@shared/business';
+import type { Prop, QueueLine, TerminalGrid } from '@shared/business';
 import { cellIndex, ensureCells, hEdgeIndex, vEdgeIndex } from '@shared/terminalOps';
 
 /** Cell arrays an undo step restores. leased follows the tenant units, which keep their own state, so it is left out. */
@@ -27,7 +27,12 @@ export interface GridPatch {
   costAfter: number;
   propsBefore: Prop[];
   propsAfter: Prop[];
+  /** Queue lines before and after the edit (PX5). */
+  linesBefore: QueueLine[];
+  linesAfter: QueueLine[];
 }
+
+const copyLine = (q: QueueLine): QueueLine => ({ pts: q.pts.slice(), cost: q.cost });
 
 /** A deep copy of a grid with its own arrays and props. */
 export function copyGrid(g: TerminalGrid): GridCopy {
@@ -55,6 +60,7 @@ export function copyGrid(g: TerminalGrid): GridCopy {
     leased: g.leased.slice(),
     cost: g.cost,
     props: g.props.map((p) => ({ ...p })),
+    queueLines: g.queueLines.map(copyLine),
   };
 }
 
@@ -76,6 +82,9 @@ const vAt = (g: TerminalGrid, x: number, y: number): number => {
 const sameProps = (a: readonly Prop[], b: readonly Prop[]): boolean =>
   a.length === b.length && a.every((p, i) => p.asset === b[i]!.asset && p.x === b[i]!.x && p.y === b[i]!.y && p.rot === b[i]!.rot);
 
+const sameLines = (a: readonly QueueLine[], b: readonly QueueLine[]): boolean =>
+  a.length === b.length && a.every((q, i) => q.cost === b[i]!.cost && q.pts.length === b[i]!.pts.length && q.pts.every((v, j) => v === b[i]!.pts[j]));
+
 /**
  * The patch from a copy taken before an edit to the grid after it, or null when nothing changed. Cells outside a
  * grid read as empty, so growth shows up only where a cell gained content. Runs once per command, never per tick.
@@ -85,7 +94,7 @@ export function diffGrid(before: GridCopy, after: TerminalGrid): GridPatch | nul
   const y0 = Math.min(before.y0, after.y0);
   const x1 = Math.max(before.x0 + before.w, after.x0 + after.w);
   const y1 = Math.max(before.y0 + before.h, after.y0 + after.h);
-  const p: GridPatch = { id: after.id, cells: [], cellValues: [], hEdges: [], vEdges: [], costBefore: before.cost, costAfter: after.cost, propsBefore: before.props.map((q) => ({ ...q })), propsAfter: after.props.map((q) => ({ ...q })) };
+  const p: GridPatch = { id: after.id, cells: [], cellValues: [], hEdges: [], vEdges: [], costBefore: before.cost, costAfter: after.cost, propsBefore: before.props.map((q) => ({ ...q })), propsAfter: after.props.map((q) => ({ ...q })), linesBefore: before.queueLines.map(copyLine), linesAfter: after.queueLines.map(copyLine) };
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if (x < x1 && y < y1) {
@@ -109,7 +118,7 @@ export function diffGrid(before: GridCopy, after: TerminalGrid): GridPatch | nul
     }
   }
   const empty = p.cells.length === 0 && p.hEdges.length === 0 && p.vEdges.length === 0;
-  if (empty && p.costBefore === p.costAfter && sameProps(p.propsBefore, p.propsAfter)) return null;
+  if (empty && p.costBefore === p.costAfter && sameProps(p.propsBefore, p.propsAfter) && sameLines(p.linesBefore, p.linesAfter)) return null;
   return p;
 }
 
@@ -150,5 +159,6 @@ export function applyPatch(g: TerminalGrid, p: GridPatch, side: 'before' | 'afte
   }
   g.cost = side === 'before' ? p.costBefore : p.costAfter;
   g.props = (side === 'before' ? p.propsBefore : p.propsAfter).map((q) => ({ ...q }));
+  g.queueLines = (side === 'before' ? p.linesBefore : p.linesAfter).map(copyLine);
   return bx0 === Infinity ? null : [bx0, by0, bx1, by1];
 }
