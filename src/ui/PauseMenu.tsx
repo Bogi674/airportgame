@@ -45,7 +45,6 @@ function Row(props: { icon: IconName; kind?: 'primary' | 'secondary'; testid: st
 export function PauseMenu({ onResume, onSave, onSaveAs, onLoad, onExport, onExit, autosave, onAutosave, saved, lastAutoTick, defaultName }: Props) {
   const open = useGameStore((s) => s.pauseOpen);
   const tick = useGameStore((s) => s.tick);
-  const speed = useGameStore((s) => s.speed);
   const airportName = useGameStore((s) => s.game.airport.name);
   const [view, setView] = useState<'main' | 'saveAs' | 'settings'>('main');
   const [name, setName] = useState('');
@@ -55,6 +54,13 @@ export function PauseMenu({ onResume, onSave, onSaveAs, onLoad, onExport, onExit
   useEffect(() => {
     if (open) dialog.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
   }, [open, view]);
+
+  // Focus returns to whatever held it before the menu opened.
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    return () => before?.focus?.();
+  }, [open]);
 
   if (!open) return null;
 
@@ -90,13 +96,13 @@ export function PauseMenu({ onResume, onSave, onSaveAs, onLoad, onExport, onExit
   return (
     <div data-testid="pause-menu" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--ink) 40%,transparent);z-index:40;padding:16px;box-sizing:border-box">
       <div ref={dialog} onKeyDown={onKeyDown} style={`width:${view === 'settings' ? 'min(460px,100%)' : 'min(360px,100%)'};max-height:100%;display:flex`}>
-        <Panel win role="dialog" label={t('pause.title')} style="width:100%;display:flex;flex-direction:column;max-height:100%;overflow:hidden">
+        <Panel win modal role="dialog" label={t('pause.title')} style="width:100%;display:flex;flex-direction:column;max-height:100%;overflow:hidden">
           <TitleBar group="air" icon="menu" title={view === 'settings' ? t('pause.settings') : t('pause.title')} onClose={onResume} closeLabel={t('pause.resume')} />
           <div style="display:flex;flex-direction:column;gap:10px;padding:16px;min-height:0;overflow-y:auto">
             {view === 'main' && (
               <>
                 <div class="well" data-testid="pause-clock" style="display:flex;align-items:center;gap:14px;padding:12px 14px">
-                  <Clock seconds={daySeconds(tick)} size={52} still={speed === 0} />
+                  <Clock seconds={daySeconds(tick)} size={52} still />
                   <div style="min-width:0;display:flex;flex-direction:column;gap:2px">
                     <b class="num" style="font:800 var(--fs-2xl) var(--font-ui)">{formatTime(tick)}</b>
                     <span class="clip" style="font-size:var(--fs-md);color:var(--ink-2)">
@@ -107,7 +113,7 @@ export function PauseMenu({ onResume, onSave, onSaveAs, onLoad, onExport, onExit
                 <Row kind="primary" icon="play" testid="pause-resume" onClick={onResume} keys={t('pause.shortcutResume')}>
                   {t('pause.resume')}
                 </Row>
-                <Row icon="save" testid="pause-save" onClick={onSave}>
+                <Row icon="save" testid="pause-save" onClick={onSave} keys="Ctrl S">
                   {t('pause.save')}
                 </Row>
                 <div style="display:flex;gap:8px">

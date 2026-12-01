@@ -420,6 +420,9 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
         e.preventDefault();
         client.send({ type: 'redo' });
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        requestSave('save');
       } else if (e.key === 'p' || e.key === 'P') s.toggleParcelOverlay();
       else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey) useToolStore.getState().set({ tool: 'select', category: null, menuOpen: false, hint: null, problem: null, buy: null, barOpen: true });
       else if ((e.key === 'x' || e.key === 'X') && !e.ctrlKey && !e.metaKey && !e.altKey) useToolStore.getState().set({ tool: 'demolish', category: null, menuOpen: false, selection: null, hint: null, problem: null, buy: null, barOpen: true });
@@ -460,8 +463,8 @@ export function App() {
   const resume = (): void => {
     const s = useGameStore.getState();
     s.setPauseOpen(false);
-    client.setSpeed(s.speed === 0 ? speedBefore.current || 1 : s.speed);
-    if (s.speed === 0) s.setSpeed(speedBefore.current || 1);
+    client.setSpeed(s.speed === 0 ? speedBefore.current : s.speed);
+    if (s.speed === 0) s.setSpeed(speedBefore.current);
   };
 
   const inGame = store.screen === 'game';
