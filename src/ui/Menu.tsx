@@ -1,25 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { AirportIdentity, GameMode } from '@shared/protocol';
-import { PRESETS, type Preset, type SitePayload } from '@shared/site';
+import type { Preset, SitePayload } from '@shared/site';
 import pkg from '../../package.json';
-import { BRAND_COLORS, codesFor } from './airportIdentity';
 import { deleteSave, duplicateSave, listSaves, renameSave, storageAvailable, type SaveHeader } from './saves';
 import { Settings } from './Settings';
-import { SitePreview } from './SitePreview';
-import { t, tDynamic, tFormat } from './strings';
+import { Wizard } from './Wizard';
+import { t, tFormat } from './strings';
 import { daySeconds, formatClock, formatDate, formatInt, formatMoneyShort, formatNumber, formatTime } from './format';
 import { Button, Chevron, Clock, LedBoard, Panel, Pill, Stat, Thumb } from './kit';
 import type { IconName } from './icons';
 import { Icon } from './icons';
 import './menu.css';
-
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-export function randomSeed(): string {
-  // UI only, so Math.random is fine here. The sim never sees it.
-  let s = '';
-  for (let i = 0; i < 4; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
-  return `${s}-${Math.floor(1000 + Math.random() * 9000)}`;
-}
 
 export type MenuView = 'main' | 'new' | 'load' | 'settings' | 'credits';
 
@@ -33,18 +24,6 @@ interface Props {
   autosave: boolean;
   onAutosave(on: boolean): void;
   error: string | null;
-}
-
-const PRESET_BLURB: Record<Preset, string> = {
-  flatCoastal: 'Low land by the sea, easy grading.',
-  riverValley: 'A river runs through gentle hills.',
-};
-
-/** A default airport name from the seed: its letters before the dash, then the suffix. */
-function defaultName(seed: string): string {
-  const head = (seed.split('-')[0] ?? seed).replace(/[^A-Za-z]/g, '');
-  const word = head.length > 0 ? head[0]!.toUpperCase() + head.slice(1).toLowerCase() : 'Field';
-  return `${word} ${t('menu.airportSuffix')}`;
 }
 
 /** Saves grouped by career, newest career first; within a career the manual saves and the autosaves apart. */
@@ -80,18 +59,10 @@ function MenuButton(props: { icon: IconName; title: string; desc: string; onClic
   );
 }
 
-/** Main menu over the demo airport, the two step new game panel, the load screen with save cards, settings and credits (T35). */
+/** Main menu over the demo airport, the the new career wizard, the load screen with save cards, settings and credits (T35). */
 export function Menu({ initialView, onStart, onLoad, onImport, onPreview, preview, autosave, onAutosave, error }: Props) {
   const [view, setView] = useState<MenuView>(initialView);
   const [mode, setMode] = useState<GameMode>('career');
-  const [step, setStep] = useState<1 | 2>(1);
-  const [seed, setSeed] = useState('GOLDEN-0001');
-  const [preset, setPreset] = useState<Preset>('flatCoastal');
-  const [name, setName] = useState(defaultName('GOLDEN-0001'));
-  const [nameEdited, setNameEdited] = useState(false);
-  const [codes, setCodes] = useState(codesFor(defaultName('GOLDEN-0001')));
-  const [codesEdited, setCodesEdited] = useState(false);
-  const [color, setColor] = useState<string>(BRAND_COLORS[0]);
   const [saves, setSaves] = useState<SaveHeader[]>([]);
   const [storage, setStorage] = useState(true);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -103,24 +74,10 @@ export function Menu({ initialView, onStart, onLoad, onImport, onPreview, previe
     refresh();
     void storageAvailable().then(setStorage);
   }, []);
-  useEffect(() => {
-    if (view === 'new') onPreview(seed.trim() || 'GOLDEN-0001', preset);
-  }, [view, seed, preset]);
-
-  const changeSeed = (v: string): void => {
-    setSeed(v);
-    if (!nameEdited) {
-      const n = defaultName(v);
-      setName(n);
-      if (!codesEdited) setCodes(codesFor(n));
-    }
-  };
   const openNew = (m: GameMode): void => {
     setMode(m);
-    setStep(1);
     setView('new');
   };
-  const start = (): void => onStart(seed.trim() || 'GOLDEN-0001', preset, mode, { name: name.trim() || defaultName(seed), iata: codes.iata, icao: codes.icao, color });
 
   const panel = 'padding:22px 26px;background:var(--surface);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box';
   const latest = saves[0];
@@ -233,113 +190,7 @@ export function Menu({ initialView, onStart, onLoad, onImport, onPreview, previe
       )}
       {view !== 'main' && (
         <div style="min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px;box-sizing:border-box">
-          {view === 'new' && (
-            <div data-testid="wizard" style={`${panel};width:min(660px,100%)`}>
-              <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
-                <strong style="font-size:18px">{t(mode === 'sandbox' ? 'menu.newSandboxTitle' : 'menu.newCareerTitle')}</strong>
-                <span style="display:flex;gap:12px;font-size:12px">
-                  <span style={step === 1 ? 'color:var(--accent);font-weight:600' : 'color:var(--ink-2)'}>{t('menu.step.site')}</span>
-                  <span style={step === 2 ? 'color:var(--accent);font-weight:600' : 'color:var(--ink-2)'}>{t('menu.step.airport')}</span>
-                </span>
-              </div>
-              {mode === 'sandbox' && <div style="color:var(--ink-2);font-size:12px">{t('menu.sandboxHint')}</div>}
-              {step === 1 && (
-                <div style="display:flex;gap:16px;flex-wrap:wrap">
-                  <div style="flex:1 1 280px;display:flex;flex-direction:column;gap:10px;min-width:0">
-                    <label style="display:flex;flex-direction:column;gap:4px">
-                      {t('site.seed')}
-                      <div style="display:flex;gap:6px">
-                        <input aria-label={t('site.seed')} data-testid="seed" value={seed} style="flex:1;min-width:0" onInput={(e) => changeSeed((e.target as HTMLInputElement).value)} />
-                        <button data-testid="seed-shuffle" onClick={() => changeSeed(randomSeed())}>
-                          {t('site.shuffle')}
-                        </button>
-                      </div>
-                      <span style="color:var(--ink-2);font-size:12px">{t('menu.seedHint')}</span>
-                    </label>
-                    {PRESETS.map((p) => (
-                      <button key={p} data-testid={`preset-${p}`} aria-pressed={preset === p} onClick={() => setPreset(p)} style={`text-align:left;padding:10px;${preset === p ? 'outline:2px solid var(--accent)' : ''}`}>
-                        <div style="font-weight:600">{tDynamic(`site.preset.${p}`)}</div>
-                        <div style={`font-size:12px;${preset === p ? 'opacity:0.85' : 'color:var(--ink-2)'}`}>{PRESET_BLURB[p]}</div>
-                      </button>
-                    ))}
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:6px;align-items:center">
-                    <SitePreview site={preview && preview.seed === (seed.trim() || 'GOLDEN-0001') && preview.preset === preset ? preview : null} />
-                    <span style="font-size:12px;color:var(--ink-2)">{t('menu.windRose')}</span>
-                  </div>
-                </div>
-              )}
-              {step === 2 && (
-                <div style="display:flex;flex-direction:column;gap:10px">
-                  <label style="display:flex;flex-direction:column;gap:4px">
-                    {t('menu.airportName')}
-                    <input
-                      data-testid="airport-name"
-                      value={name}
-                      maxLength={40}
-                      onInput={(e) => {
-                        const v = (e.target as HTMLInputElement).value;
-                        setName(v);
-                        setNameEdited(true);
-                        if (!codesEdited) setCodes(codesFor(v));
-                      }}
-                    />
-                  </label>
-                  <div style="display:flex;gap:10px;flex-wrap:wrap">
-                    <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 120px">
-                      {t('menu.iata')}
-                      <input
-                        data-testid="airport-iata"
-                        value={codes.iata}
-                        maxLength={3}
-                        onInput={(e) => {
-                          setCodes({ ...codes, iata: (e.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z]/g, '') });
-                          setCodesEdited(true);
-                        }}
-                      />
-                    </label>
-                    <label style="display:flex;flex-direction:column;gap:4px;flex:1 1 120px">
-                      {t('menu.icao')}
-                      <input
-                        data-testid="airport-icao"
-                        value={codes.icao}
-                        maxLength={4}
-                        onInput={(e) => {
-                          setCodes({ ...codes, icao: (e.target as HTMLInputElement).value.toUpperCase().replace(/[^A-Z]/g, '') });
-                          setCodesEdited(true);
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:6px">
-                    <span>{t('menu.brand')}</span>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                      {BRAND_COLORS.map((c) => (
-                        <button key={c} data-testid={`brand-${c.slice(1)}`} aria-label={c} aria-pressed={color === c} onClick={() => setColor(c)} style={`width:32px;height:32px;padding:0;border-radius:50%;background:${c};${color === c ? 'outline:3px solid var(--accent);outline-offset:2px' : ''}`} />
-                      ))}
-                      <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-2)">
-                        <input type="color" aria-label={t('menu.brandPick')} value={color} onInput={(e) => setColor((e.target as HTMLInputElement).value)} style="width:36px;height:32px;padding:0" />
-                        {t('menu.brandPick')}
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-              <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-                <button data-testid="wizard-back" onClick={() => (step === 2 ? setStep(1) : setView('main'))}>
-                  {t('menu.back')}
-                </button>
-                {step === 1 && (
-                  <button data-testid="wizard-next" onClick={() => setStep(2)}>
-                    {t('menu.next')}
-                  </button>
-                )}
-                <button data-testid="menu-start" style="padding:8px 18px" onClick={start}>
-                  {t('menu.start')}
-                </button>
-              </div>
-            </div>
-          )}
+          {view === 'new' && <Wizard initialMode={mode} preview={preview} onPreview={onPreview} onStart={onStart} onClose={() => setView('main')} />}
           {view === 'load' && (
             <div data-testid="load-screen" style={`${panel};width:min(1000px,100%);max-height:calc(100vh - 48px)`}>
               <strong style="font-size:18px">{t('menu.load')}</strong>

@@ -185,7 +185,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 /* Top bar (UI revision 6 section 5.3). */
 .topbar { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 7px; z-index: 7; white-space: nowrap; }
 .tb-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 220px; }
-.tb-tag { width: 30px; height: 30px; flex: none; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font: 800 9px var(--font-ui); letter-spacing: .02em; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 2px 0 color-mix(in srgb, var(--brand) 60%, #000); }
+.tb-tag { width: 30px; height: 30px; flex: none; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--on-brand, #fff); font: 800 9px var(--font-ui); letter-spacing: .02em; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 2px 0 color-mix(in srgb, var(--brand) 60%, #000); }
 .tb-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .tb-name b { font: 700 var(--fs-md) var(--font-ui); }
 .tb-name small { font-size: var(--fs-xs); color: var(--ink-2); }

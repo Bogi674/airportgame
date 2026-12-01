@@ -16,6 +16,31 @@ export function codesFor(name: string): { iata: string; icao: string } {
   return { iata, icao: `X${iata}` };
 }
 
+/** Navy of the `--ink` token in the light theme. Fixed here because the dark theme inverts `--ink`, and a brand tag does not change with the theme. */
+const BRAND_INK = '#0f2240';
+
+function channel(v: number): number {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** WCAG relative luminance of a #rrggbb color. */
+function luminance(hex: string): number {
+  const h = hex.replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => channel(parseInt(h.slice(i, i + 2), 16)));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** Text color for a brand colored surface: white or the ink navy, whichever has the higher WCAG contrast. */
+export function onBrandColor(brand: string): string {
+  return contrastRatio(brand, '#ffffff') >= contrastRatio(brand, BRAND_INK) ? '#ffffff' : BRAND_INK;
+}
+
 /** The identity of a game started before T35: named after its seed, with codes from that name and the first brand color. */
 export function airportFromSeed(seed: string): AirportIdentity {
   const name = `${seed} Airfield`;
