@@ -226,3 +226,9 @@ export const useToolStore = create<ToolState>((set) => ({
   buy: null,
   set: (partial) => set(partial),
 }));
+
+// The Edit mode belongs to one selected object: a different selection, or none, closes it, so reselecting later opens Select mode.
+useToolStore.subscribe((s) => {
+  const e = s.editSel;
+  if (e && (!s.selection || s.selection.kind !== e.kind || s.selection.id !== e.id)) s.set({ editSel: null });
+});

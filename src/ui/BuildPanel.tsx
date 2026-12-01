@@ -87,10 +87,8 @@ export function BuildPanel() {
   const stats = keyStats(s);
   const cost = costOf(s, armed);
   const problem = s.problem ? noticeText(s.problem.code, Object.fromEntries(Object.entries(s.problem.args ?? {}).map(([k, v]) => [k, String(v)]))) : null;
-  const leave = (): void => {
-    toolActions.cancel();
-    s.set({ tool: 'select', selection: null, hint: null, problem: null, buy: null });
-  };
+  // Cancel and the close button act as the Escape key: they drop the gesture first and leave the tool when there is none.
+  const leave = (): void => toolActions.escape();
   return (
     <Panel class="z-right bp" testid="build-panel" role="region" label={name}>
       <TitleBar group={group} icon={armed?.icon ?? 'build'} tag={t('panel.build')} title={name} onClose={leave} closeLabel={t('confirm.cancel')} />
@@ -116,7 +114,7 @@ export function BuildPanel() {
             <Segmented label={t('panel.size')} testid="build-size" value={armed?.variant?.id ?? ''} options={variants.map((v) => ({ value: v.id, label: v.name, title: v.fact }))} onChange={(id) => variants.find((v) => v.id === id)?.pick(useToolStore.getState())} />
           </div>
         )}
-        <ToolOptions sized={variants !== undefined} />
+        <ToolOptions standSizes={s.tool === 'stands' && variants !== undefined} levels={s.tool === 'terminal' && s.tSub === 'fixture' && variants !== undefined} />
         {GRID_TOOLS.includes(s.tool) && (
           <div class="bp-field">
             <span class="cap">{t('panel.layout')}</span>
@@ -145,7 +143,7 @@ export function BuildPanel() {
           )}
         </div>
         <div class="bp-btns">
-          <Button kind="primary" style="flex:1" testid="build-place" disabled={problem !== null} onClick={() => toolActions.confirm()}>
+          <Button kind="primary" style="flex:1" testid="build-place" onClick={() => toolActions.confirm()}>
             {t('panel.place')}
             <span class="bp-kbd">Enter</span>
           </Button>

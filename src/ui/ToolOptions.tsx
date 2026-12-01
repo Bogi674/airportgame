@@ -76,10 +76,10 @@ function Num({ label, value, min, max, onChange, testId }: { label: string; valu
 }
 
 /**
- * Options of the active tool as a column for the right panel (UI revision 6 section 5.6). `sized` is true while the panel
- * shows the size choice of the armed item as a segmented control, so the select of the same choice stays out.
+ * Options of the active tool as a column for the right panel (UI revision 6 section 5.6). `standSizes` and `levels` are true while the
+ * panel shows that same choice as the Size control, so the select of it stays out.
  */
-export function ToolOptions({ sized }: { sized: boolean }) {
+export function ToolOptions({ standSizes, levels }: { standSizes: boolean; levels: boolean }) {
   const s = useToolStore();
   const paved = (surface: Surface): boolean => surface === 'asphalt' || surface === 'concrete';
   const tiers = SURFACE_SPEC[s.surface].pcrTiers;
@@ -156,7 +156,7 @@ export function ToolOptions({ sized }: { sized: boolean }) {
       {s.tool === 'stands' && (
         <>
           <Select label={t('opt.standType')} value={s.standType} testId="opt-standType" options={STAND_TYPES.map((x) => ({ v: x, text: tDynamic(`standType.${x}`) }))} onChange={(v) => s.set({ standType: v })} />
-          {!sized && <Select label={t('opt.standSize')} value={s.standSize} testId="opt-standSize" options={STAND_SIZES_ORDER.map((z) => ({ v: z, text: tDynamic(`standSize.${z}`) }))} onChange={(v: StandSize) => s.set({ standSize: v })} />}
+          {!standSizes && <Select label={t('opt.standSize')} value={s.standSize} testId="opt-standSize" options={STAND_SIZES_ORDER.map((z) => ({ v: z, text: tDynamic(`standSize.${z}`) }))} onChange={(v: StandSize) => s.set({ standSize: v })} />}
         </>
       )}
       {s.tool === 'terminal' && (
@@ -237,7 +237,7 @@ export function ToolOptions({ sized }: { sized: boolean }) {
               onChange={(v) => s.set({ fixtureLevel: v as 1 | 2 | 3 })}
             />
           )}
-          {s.tSub === 'fixture' && !sized && isLeveled(FIXTURE_KEYS[s.fixtureId - 1]!) && (
+          {s.tSub === 'fixture' && !levels && isLeveled(FIXTURE_KEYS[s.fixtureId - 1]!) && (
             <Select
               label={t('opt.fixtureLevel')}
               value={s.fixtureLevel}
