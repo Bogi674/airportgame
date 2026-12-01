@@ -216,7 +216,7 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | DEM1 | Demolish confirm modal for every demolish act |  | R6-02 | done 8eeb4cd |
 | DEM2 | Line demolish: a Demolish button per laid object that cuts the stroked section (runway trims ends only), pro rata refund, alerts for items that lose access |  | DEM1 | done 8eeb4cd |
 | DEM3 | Bulldoze tool with Selection and Area modes, type checklist with counts |  | DEM1, R6-07 | done 8eeb4cd |
-| R6-09 | Main menu |  | R6-02 | todo |
+| R6-09 | Main menu |  | R6-02 | done 85f8441 18738de d5d269e 64cafb9 |
 | R6-10 | New career wizard |  | R6-09 | todo |
 | R6-11 | Pause menu |  | R6-02 | done a02a353 3d8c41f acd0bce |
 | R6-12 | Map placeholder palette |  |  | todo |
