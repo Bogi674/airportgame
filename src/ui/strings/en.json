@@ -504,6 +504,8 @@
   "settings.theme": "Theme",
   "settings.theme.dark": "Dark",
   "settings.theme.light": "Light",
+  "settings.uiScale": "UI scale",
+  "settings.uiScale.auto": "Auto",
   "settings.motion": "Reduce motion",
   "menu.offline": "Plays fully offline. Saves stay in this browser, use Export to keep a copy.",
   "menu.storageBlocked": "Browser storage is blocked. You can still export saves as files.",

@@ -1,6 +1,6 @@
 import { ACCEPT_COMMERCIAL, type AirfieldPayload } from '@shared/airfield';
 import { baysReached, standsReached } from '@shared/roadGraph';
-import { standForks } from '@shared/standFork';
+import { standForks, taxiLanes } from '@shared/standFork';
 
 /** Which items have the access they need: a stand its taxiway lead in and, for commercial stands, a road from a depot; a bay its road. */
 export interface AccessSnapshot {
@@ -10,7 +10,7 @@ export interface AccessSnapshot {
 }
 
 export function accessSnapshot(af: AirfieldPayload): AccessSnapshot {
-  const forks = standForks(af.stands, af.taxiways.map((t) => ({ pts: t.points })));
+  const forks = standForks(af.stands, taxiLanes(af.taxiways, af.stands));
   const roads = standsReached(af);
   const bays = baysReached(af);
   const snap: AccessSnapshot = { taxi: new Map(), road: new Map(), bay: new Map() };

@@ -5,7 +5,8 @@ import { formatMoney } from './format';
 import { useGameStore } from './stores/gameStore';
 import { GRID_TOOLS, snapModeOf, useToolStore, type SnapMode, type Tool } from './stores/toolStore';
 import { noticeText, t, tDynamic, tFormat } from './strings';
-import { ABOVE_TASKBAR_PX, bottomCenter } from './layout';
+import { ABOVE_TASKBAR_PX, bottomCenter, scaled } from './layout';
+import { useUiScaleFactor } from './uiScale';
 
 interface Props {
   send(cmd: Command): void;
@@ -38,7 +39,8 @@ function GridStatus({ tool }: { tool: Tool }) {
 export function ContextBar({ send }: Props) {
   const s = useToolStore();
   // The build menu is a flyout beside the rail (T36): the bar keeps the bottom edge and moves right of the flyout.
-  const bottom = ABOVE_TASKBAR_PX;
+  useUiScaleFactor();
+  const bottom = scaled(ABOVE_TASKBAR_PX);
   const flyout = useGameStore((g) => g.sheet === null) && s.menuOpen && s.category !== null;
   const hint = s.tool === 'select' || s.tool === 'demolish' ? s.hint : null;
   if (s.tool === 'select' && !s.hint) return null;

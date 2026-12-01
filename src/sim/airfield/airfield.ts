@@ -1,7 +1,7 @@
 import { AIRFIELD, BUSINESS, GROUND, STAND_ACCESS, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
 import { defaultAccepts, sizeCode } from '@shared/standSizes';
 import { standBox, standTaxiwayClash } from '@shared/clearance';
-import { standLeadTaxiways } from '@shared/standFork';
+import { chooseTaxiLanes, standLeadTaxiways } from '@shared/standFork';
 import { standSlot } from '@shared/standGeom';
 import {
   ACCEPT_GA,
@@ -126,10 +126,11 @@ const APPROACH_FEE: Record<string, number> = { visual: 0, nonPrecision: 250_000,
 /** Stands whose parked box breaks a taxiway clearance, ascending by id. Old saves can hold such stands, so they are flagged, not removed. */
 function findClearanceBreaches(af: AirfieldPayload): number[] {
   const out: number[] = [];
+  const lanes = chooseTaxiLanes(af.taxiways, af.stands);
   for (const s of af.stands.slice().sort((p, q) => p.id - q.id)) {
     const slot = standSlot(s.size);
     if (!slot) continue;
-    if (standTaxiwayClash(standBox(s, slot), standLeadTaxiways(s, af.taxiways), af.taxiways, AIRFIELD.codes, STAND_SIZES[s.size].wingtipClearanceM)) out.push(s.id);
+    if (standTaxiwayClash(standBox(s, slot), standLeadTaxiways(s, af.taxiways, lanes), af.taxiways, AIRFIELD.codes, STAND_SIZES[s.size].wingtipClearanceM)) out.push(s.id);
   }
   return out;
 }
@@ -774,6 +775,7 @@ export class Airfield {
     const halfW = spec.widthM / 2;
     let number = this.standNumber;
     const slots = rowSlots(x, y, headingDeg, n, spacing);
+    const lanes = chooseTaxiLanes(this.data.taxiways, this.data.stands);
     for (let i = 0; i < n; i++) {
       const { x: sx, y: sy } = slots[i];
       const p = checkStrip(ctx, [{ x: sx, y: sy }, { x: sx + d.x * 2, y: sy + d.y * 2 }], spec.maxSpanM * 0.5);
@@ -803,7 +805,7 @@ export class Airfield {
         accepts: accepts ?? defaultAccepts(size),
       };
       // A stand box must clear every taxiway it does not lead into, and those it leads into by its wingtip envelope.
-      const lead = standLeadTaxiways(stand, this.data.taxiways);
+      const lead = standLeadTaxiways(stand, this.data.taxiways, lanes);
       // A size with no rated aircraft has no slot to check, so its stands are refused rather than passed unchecked.
       const slot = standSlot(size);
       if (!slot) return { code: 'stand.taxiwayClearance' };

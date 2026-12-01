@@ -18,6 +18,7 @@ import surfacesJson from './surfaces.json';
 import turnaroundsJson from './turnarounds.json';
 import tenantsJson from './tenants.json';
 import eventsJson from './events.json';
+import uiScaleJson from './ui_scale.json';
 import fixtureCatalogJson from './fixtures/catalog.json';
 import {
   airfieldCodesSchema,
@@ -42,6 +43,8 @@ import {
   type TenantsData,
   eventsSchema,
   type EventsData,
+  uiScaleSchema,
+  type UiScaleData,
   fixtureCatalogSchema,
   type FixtureCatalog,
   type AirfieldCodes,
@@ -108,6 +111,9 @@ export const TENANTS: TenantsData = tenantsSchema.parse(tenantsJson);
 
 /** The event deck: draws, choices, fallbacks and effects (T50). */
 export const EVENTS: EventsData = eventsSchema.parse(eventsJson);
+
+/** UI scale choices and the Auto width tiers (R6-07b). */
+export const UI_SCALE: UiScaleData = uiScaleSchema.parse(uiScaleJson);
 
 /** Service roads, apron lanes, the ground handling depot and vehicle trains. */
 export const GROUND: GroundData = groundSchema.parse(groundJson);

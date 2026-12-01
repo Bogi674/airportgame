@@ -1,7 +1,7 @@
 import { ACCEPT_COMMERCIAL, type AirfieldPayload } from '@shared/airfield';
 import { standsReached } from '@shared/roadGraph';
 import { endpoint } from '@shared/validate';
-import { standForks } from '@shared/standFork';
+import { standForks, taxiLanes } from '@shared/standFork';
 import { standSlot } from '@shared/standGeom';
 
 /**
@@ -23,7 +23,7 @@ export interface StandState {
 
 /** The flagged stands of an airfield, in stand order. A stand with no lead in wins over a clearance breach. */
 export function standStates(af: AirfieldPayload): StandState[] {
-  const forks = standForks(af.stands, af.taxiways.map((t) => ({ pts: t.points })));
+  const forks = standForks(af.stands, taxiLanes(af.taxiways, af.stands));
   const breaches = new Set(af.clearanceBreaches ?? []);
   const reached = standsReached(af);
   const out: StandState[] = [];

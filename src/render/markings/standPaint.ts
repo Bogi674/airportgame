@@ -3,7 +3,7 @@ import { standGeometry } from '@data/aircraft';
 import { ACCEPT_GA, STAND_UPGRADE, type AirfieldPayload, type Stand } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
 import { standBox } from '@shared/clearance';
-import { standForks, standLeadOut, type StandFork } from '@shared/standFork';
+import { standForks, standLeadOut, taxiLanes, type StandFork } from '@shared/standFork';
 import { standSlot } from '@shared/standGeom';
 import { standLayout, toWorld, type FrontZones, type StandLayout, type ThroughMarks } from './standLayout';
 
@@ -49,7 +49,7 @@ function forksFor(af: AirfieldPayload, stands: readonly Stand[]): StandForks {
   const key = stands === af.stands ? af : stands;
   let f = forkCache.get(key);
   if (!f) {
-    const lines = af.taxiways.map((t) => ({ pts: t.points }));
+    const lines = taxiLanes(af.taxiways, stands);
     const forks = standForks(stands, lines);
     f = { forks, outs: stands.map((s, i) => (forks[i] ? standLeadOut(s, lines) : null)) };
     forkCache.set(key, f);
