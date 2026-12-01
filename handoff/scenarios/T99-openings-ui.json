@@ -1,0 +1,218 @@
+{
+  "buy": [
+    [
+      3900,
+      4900,
+      4200,
+      5200
+    ]
+  ],
+  "commands": [
+    {
+      "type": "terminalBuild",
+      "building": -1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "foundation",
+        "x0": 0,
+        "y0": 0,
+        "x1": 13,
+        "y1": 8,
+        "variant": 0
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "floor",
+        "x0": 0,
+        "y0": 0,
+        "x1": 13,
+        "y1": 8,
+        "variant": 3
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "zone",
+        "x0": 0,
+        "y0": 0,
+        "x1": 13,
+        "y1": 8,
+        "variant": 3
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "wall",
+        "x0": 0,
+        "y0": 0,
+        "x1": 13,
+        "y1": 0,
+        "variant": 1
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "wall",
+        "x0": 0,
+        "y0": 0,
+        "x1": 0,
+        "y1": 8,
+        "variant": 1
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "wall",
+        "x0": 13,
+        "y0": 0,
+        "x1": 13,
+        "y1": 8,
+        "variant": 1
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "wall",
+        "x0": 0,
+        "y0": 8,
+        "x1": 13,
+        "y1": 8,
+        "variant": 1
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "opening",
+        "x0": 2,
+        "y0": 0,
+        "x1": 3,
+        "y1": 0,
+        "variant": 0,
+        "side": 0,
+        "flip": 0
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "opening",
+        "x0": 9,
+        "y0": 0,
+        "x1": 10,
+        "y1": 0,
+        "variant": 4,
+        "side": 0,
+        "flip": 0
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "opening",
+        "x0": 4,
+        "y0": 8,
+        "x1": 5,
+        "y1": 8,
+        "variant": 1,
+        "side": 1,
+        "flip": 0
+      }
+    }
+  ],
+  "camera": {
+    "x": 4013,
+    "y": 5006,
+    "zoom": 24
+  },
+  "hideUi": false,
+  "report": [
+    "cash"
+  ],
+  "actions": [
+    {
+      "tool": "tool-terminal"
+    },
+    {
+      "tool": "card-doors"
+    },
+    {
+      "wait": 400
+    },
+    {
+      "shot": "flyout"
+    },
+    {
+      "tool": "variant-doors-small"
+    },
+    {
+      "move": [
+        4013,
+        5000.1
+      ]
+    },
+    {
+      "wait": 500
+    },
+    {
+      "shot": "ghost-ok"
+    },
+    {
+      "move": [
+        4005,
+        5000.1
+      ]
+    },
+    {
+      "wait": 500
+    },
+    {
+      "shot": "ghost-taken"
+    }
+  ]
+}
