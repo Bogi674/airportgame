@@ -57,7 +57,7 @@ import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
 import { planLineCut } from './demolishPlans';
 import { bagCost, bagGhostCells, bagOrigin, nextBagRot } from './baggageTool';
-import { isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingKindOf, openingOutline, openingPickAt, openingSizeOf } from './openingTool';
+import { armOpening, isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingOutline, openingPickAt } from './openingTool';
 import { brushCellEdit, cellLine, doorEdit, enterBrushCell, fixtureEdit, footprintRect, hasRotation, nextFixtureRot, transitionOrientationBreaks, zoneEdit } from './fixtureRot';
 import { guideTip, markShape, markTip, type SnapMark } from './snapMark';
 
@@ -1096,8 +1096,7 @@ export class ToolController {
     // D and W arm the doors and the windows in the size picked last, F mirrors the opening, R swings it to the other side (T99).
     if (st.tool === 'terminal' && plain && (e.key === 'd' || e.key === 'D' || e.key === 'w' || e.key === 'W')) {
       const windows = e.key === 'w' || e.key === 'W';
-      const size = st.tSub === 'opening' ? openingSizeOf(st.openingKind) : 1;
-      st.set({ tSub: 'opening', openingKind: openingKindOf(windows, size), wallRemove: false, hint: windows ? 'hint.terminal.window' : 'hint.terminal.opening', problem: null, buy: null });
+      st.set(armOpening(windows, st.openingKind));
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }

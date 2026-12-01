@@ -3,7 +3,7 @@ import type { Sim } from '@sim/sim';
 import type { TerminalGrid } from '@shared/business';
 import { openingAt, openingSpan, type Opening } from '@shared/openings';
 import type { TerminalEdit } from '@shared/terminalOps';
-import { flipEdit, openingAtCursor, openingEdit, openingKindOf, openingPickAt } from '../src/ui/tools/openingTool';
+import { flipEdit, swingToward, openingAtCursor, openingEdit, openingKindOf, openingPickAt } from '../src/ui/tools/openingTool';
 import { buildTestAirport, buildTestTerminal, ownedSim, run } from './helpers';
 
 function terminal(): Sim {
@@ -86,5 +86,15 @@ describe('opening tool edge pick (T99)', () => {
     expect(openingPickAt(g, { cx: 51.5, cy: 40.1 })).toEqual({ h: 1, x: 50, y: 40 });
     expect(openingPickAt(g, { cx: 51.5, cy: 40.6 })).toBeNull();
     expect(openingPickAt(g, { cx: 52.5, cy: 40 })).toBeNull();
+  });
+});
+
+describe('swing direction (T99)', () => {
+  it('names the compass side a door swings toward from the grid heading', () => {
+    expect(swingToward({ headingDeg: 90 }, { h: 1, side: 0 })).toBe('south');
+    expect(swingToward({ headingDeg: 90 }, { h: 1, side: 1 })).toBe('north');
+    expect(swingToward({ headingDeg: 90 }, { h: 0, side: 0 })).toBe('east');
+    expect(swingToward({ headingDeg: 90 }, { h: 0, side: 1 })).toBe('west');
+    expect(swingToward({ headingDeg: 0 }, { h: 1, side: 0 })).toBe('east');
   });
 });

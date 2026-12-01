@@ -22,7 +22,7 @@ import { fixtureLabelAt } from './fixtureLabel';
 import { FixtureLevel } from './FixtureLevel';
 import { ItemButtons } from './ItemMenu';
 import { itemTarget } from './itemActions';
-import { flipEdit, isWindowKind } from './tools/openingTool';
+import { flipEdit, isWindowKind, swingToward } from './tools/openingTool';
 import type { Command } from '@sim/commands';
 import { useState } from 'preact/hooks';
 import { useGameStore } from './stores/gameStore';
@@ -514,7 +514,7 @@ export function ObjectPanel({ send }: Props) {
           <div style="color:var(--ink-2);font-size:12px">{tFormat('inspector.inTerminal', { id: term.id })}</div>
           <div data-testid="opening-width">{tFormat('inspector.openingWidth', { m: spec?.nominalOpeningM ?? 0 })}</div>
           {!isWindowKind(placed.kind) && <div data-testid="opening-clear">{tFormat('inspector.openingClear', { m: spec?.clearM ?? 0 })}</div>}
-          {!isWindowKind(placed.kind) && <div data-testid="opening-swing">{tDynamic(`inspector.openingSwing.${placed.side}`)}</div>}
+          {!isWindowKind(placed.kind) && <div data-testid="opening-swing">{tFormat('inspector.openingSwing', { dir: tDynamic(`inspector.dir.${swingToward(oGrid, placed)}`) })}</div>}
           <button
             data-testid="opening-flip-button"
             style="margin-top:8px"

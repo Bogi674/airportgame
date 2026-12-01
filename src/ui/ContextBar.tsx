@@ -14,7 +14,7 @@ import { surfaceAllowsCode } from '@shared/surfaceRules';
 import { useGameStore } from './stores/gameStore';
 import { GRID_TOOLS, snapModeOf, useToolStore, type SnapMode, type TerminalSub, type Tool } from './stores/toolStore';
 import { bagCost } from './tools/baggageTool';
-import { isWindowKind } from './tools/openingTool';
+import { armOpening, isWindowKind } from './tools/openingTool';
 import { pickedStandSurface } from './tools/controller';
 import { ClassHelp } from './ClassHelp';
 import { Icon } from './icons';
@@ -218,7 +218,7 @@ export function ContextBar({ send }: Props) {
         {s.tool === 'terminal' && (
           <>
             {(['foundation', 'floor', 'wall', 'door', 'zone', 'fixture'] as Exclude<TerminalSub, 'bagNode' | 'prop' | 'unit' | 'move' | 'opening'>[]).map((sub) => (
-              <button key={sub} data-testid={`tsub-${sub}`} aria-pressed={s.tSub === sub} title={tDynamic(`terminal.sub.${sub}`)} onClick={() => s.set({ tSub: sub, wallRemove: false, hint: `hint.terminal.${sub}`, problem: null, buy: null })} style="display:inline-flex;align-items:center;gap:6px">
+              <button key={sub} data-testid={`tsub-${sub}`} aria-pressed={s.tSub === sub || (sub === 'door' && s.tSub === 'opening' && !isWindowKind(s.openingKind))} title={tDynamic(`terminal.sub.${sub}`)} onClick={() => s.set(sub === 'door' ? armOpening(false, s.openingKind) : { tSub: sub, wallRemove: false, hint: `hint.terminal.${sub}`, problem: null, buy: null })} style="display:inline-flex;align-items:center;gap:6px">
                 <Icon name={sub} size={15} />
                 {tDynamic(`terminal.sub.${sub}`)}
               </button>
@@ -259,8 +259,14 @@ export function ContextBar({ send }: Props) {
             {s.tSub === 'wall' && (
               <Select label={t('opt.wallType')} value={s.wallType} options={[1, 2].map((f) => ({ v: f, text: tDynamic(`terminal.wall.${f}`) }))} onChange={(v) => s.set({ wallType: v as 1 | 2 })} />
             )}
-            {s.tSub === 'door' && (
-              <Select label={t('opt.doorType')} value={s.doorType} testId="opt-doorType" options={[3, 4].map((d) => ({ v: d, text: tDynamic(`terminal.door.${d}`) }))} onChange={(v) => s.set({ doorType: v as 3 | 4 })} />
+            {(s.tSub === 'door' || (s.tSub === 'opening' && !isWindowKind(s.openingKind))) && (
+              <Select
+                label={t('opt.doorType')}
+                value={s.tSub === 'door' ? s.doorType : 3}
+                testId="opt-doorType"
+                options={[3, 4].map((d) => ({ v: d, text: tDynamic(`terminal.door.${d}`) }))}
+                onChange={(v) => s.set(v === 3 ? armOpening(false, s.openingKind) : { tSub: 'door', doorType: 4, hint: 'hint.terminal.door', problem: null, buy: null })}
+              />
             )}
             {s.tSub === 'opening' && (
               <>

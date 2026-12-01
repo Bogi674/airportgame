@@ -1,7 +1,7 @@
 import { TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import type { GhostShape } from '@shared/ghost';
 import { OPENING_IDS, openingSpan, swingRect, type Opening } from '@shared/openings';
-import { cornerWorld, rectWorld, type TerminalEdit } from '@shared/terminalOps';
+import { cornerWorld, gridAxes, rectWorld, type TerminalEdit } from '@shared/terminalOps';
 
 /** A cursor position in fractional cells of a grid. */
 interface CellPoint {
@@ -20,6 +20,24 @@ export const openingKindOf = (window: boolean, size: number): number => (window 
 
 /** True for the three window kinds. */
 export const isWindowKind = (kind: number): boolean => kind >= 3;
+
+/**
+ * Tool state that arms the doors or the windows tool in the size picked last, the same for the D and W keys, the
+ * cards and the context bar, so there is one path to each.
+ */
+export function armOpening(windows: boolean, current: number): { tSub: 'opening'; openingKind: number; wallRemove: false; hint: string; problem: null; buy: null } {
+  return { tSub: 'opening', openingKind: openingKindOf(windows, openingSizeOf(current)), wallRemove: false, hint: windows ? 'hint.terminal.window' : 'hint.terminal.opening', problem: null, buy: null };
+}
+
+/** Compass direction a door swings toward, from the grid heading, the edge direction and the side. Map y runs south. */
+export function swingToward(g: Pick<TerminalGrid, 'headingDeg'>, o: Pick<Opening, 'h' | 'side'>): 'north' | 'east' | 'south' | 'west' {
+  const a = gridAxes(g.headingDeg);
+  const sign = o.side === 0 ? 1 : -1;
+  const x = sign * (o.h === 1 ? a.vx : a.ux);
+  const y = sign * (o.h === 1 ? a.vy : a.uy);
+  if (Math.abs(x) > Math.abs(y)) return x > 0 ? 'east' : 'west';
+  return y > 0 ? 'south' : 'north';
+}
 
 /** Size index 0 to 2 of a kind, so D and W keep the size the player chose. */
 export const openingSizeOf = (kind: number): number => kind % 3;
