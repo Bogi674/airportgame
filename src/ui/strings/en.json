@@ -1114,7 +1114,7 @@
   "hint.terminal.prop": "Click to place the item. R rotates it 90°. The diamond marks the side people use. Wall items need a wall at their back.",
   "hint.terminal.propRemove": "Click an item to remove it. Props are refunded in full, fixtures are not; the floor stays.",
   "hint.queueLine": "Click the front of a desk, lane or booth to start the queue there. One line serves the whole row of desks beside it.",
-  "hint.queueLineMore": "Click to add a corner. Hold Shift for any angle. Enter or a double click builds the line, Backspace takes back a corner.",
+  "hint.queueLineMore": "Click to add a corner. Hold Alt for any angle. Enter or a double click builds the line, Backspace takes back a corner.",
   "hint.terminal.move": "Click to put it down here. R turns it, Esc leaves it where it was.",
   "opt.bagWidth": "Bay width",
   "opt.bagWidthCells": "{n} cells, {cost}",

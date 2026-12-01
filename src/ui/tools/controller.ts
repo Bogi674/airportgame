@@ -2565,7 +2565,7 @@ export class ToolController {
 
   /**
    * The corners laid so far in grid meters, plus the cursor: on the first click the desk front within headSnapM, after
-   * that a point on the 0.5 m grid in line with the last corner along x or y, or anywhere on the grid with Shift.
+   * that a point on the 0.5 m grid in line with the last corner along x or y, or anywhere on the grid with Alt.
    */
   private queuePts(p: Pt, mods: Mods): { g: TerminalGrid; pts: number[] } | null {
     const g = this.qGrid ?? this.buildingAt(p);
@@ -2584,7 +2584,7 @@ export class ToolController {
     let y = snap(cy);
     const lx = pts[pts.length - 2]!;
     const ly = pts[pts.length - 1]!;
-    if (!mods.shift) {
+    if (!mods.alt) {
       if (Math.abs(x - lx) >= Math.abs(y - ly)) y = ly;
       else x = lx;
     }
