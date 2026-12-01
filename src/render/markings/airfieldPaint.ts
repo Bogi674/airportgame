@@ -1,4 +1,4 @@
-import { PAINT, SURFACE_SPEC } from '@data/index';
+import { BUSINESS, PAINT, SURFACE_SPEC } from '@data/index';
 import { padPolygon } from '@shared/turnPad';
 import { artShiftCells } from '@shared/fixtureGrow';
 import type { Sign } from '@shared/pavement/pavement';
@@ -8,6 +8,7 @@ import { FIXTURE_FOOTPRINT, FLOOR, fixtureKey, footprintOf, isBaggageFixture, TE
 import { carouselSize, drawCenter, drawFootprint, dropRampCenter, stagingLaneCenters, type BagDrawNode } from '@shared/baggageNodes';
 import { ACROSS, cellIndex, hEdgeIndex, ROT_STEP, vEdgeIndex, worldToCell } from '@shared/terminalOps';
 import { layerOf, PROP_CATEGORIES, PROP_STEP_M, propRect, propSpec } from '@shared/props';
+import { beltRails } from '@shared/queueLines';
 import { BAND_RASTER_SCALE, chunkSizeM } from '../chunks';
 import type { GhostPreview } from '@shared/ghost';
 import type { FixtureWorks } from '@shared/fixtureLevels';
@@ -791,6 +792,73 @@ function paintProps(ctx: Ctx, g: TerminalGrid, pass: 'under' | 'body' | 'over', 
   }
 }
 
+/** Queue belt look, from the kit's queue_kit generator: navy tape between grey posts with a soft shadow. */
+const BELT_TAPE = '#2f4a6e';
+const BELT_TAPE_M = 0.06;
+const BELT_POST_SHADOW = 'rgba(42,49,59,0.6)';
+const BELT_POST_SHADOW_M = 0.15;
+const BELT_POST = '#c3cad2';
+const BELT_POST_RIM = '#5d6672';
+const BELT_POST_M = 0.06;
+
+/**
+ * Draws the belts of every queue line of a floor (PX5): a tape along each rail and a post at each end, each corner and
+ * at most postStepM apart along every run. Lines outside the window are skipped.
+ */
+function paintQueueLines(ctx: Ctx, g: TerminalGrid, minM: { x: number; y: number }, maxM: { x: number; y: number }, tier: 0 | Tier, win: Window): void {
+  if (tier === 0 || g.queueLines.length === 0) return;
+  const Q = BUSINESS.queueLine;
+  for (const q of g.queueLines) {
+    let bx0 = Infinity;
+    let by0 = Infinity;
+    let bx1 = -Infinity;
+    let by1 = -Infinity;
+    for (let i = 0; i < q.pts.length; i += 2) {
+      bx0 = Math.min(bx0, q.pts[i]!);
+      bx1 = Math.max(bx1, q.pts[i]!);
+      by0 = Math.min(by0, q.pts[i + 1]!);
+      by1 = Math.max(by1, q.pts[i + 1]!);
+    }
+    if (bx1 < minM.x - PROP_MARGIN_M || by1 < minM.y - PROP_MARGIN_M || bx0 > maxM.x + PROP_MARGIN_M || by0 > maxM.y + PROP_MARGIN_M) continue;
+    const rails = beltRails(q.pts, Q.laneWidthM / 2);
+    ctx.strokeStyle = BELT_TAPE;
+    ctx.lineWidth = lineM(win, BELT_TAPE_M);
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+    for (const r of rails) {
+      ctx.beginPath();
+      ctx.moveTo(r[0]!, r[1]!);
+      for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i]!, r[i + 1]!);
+      ctx.stroke();
+    }
+    for (const r of rails) {
+      for (let i = 0; i < r.length; i += 2) {
+        paintBeltPost(ctx, r[i]!, r[i + 1]!);
+        if (i + 2 >= r.length) break;
+        const dx = r[i + 2]! - r[i]!;
+        const dy = r[i + 3]! - r[i + 1]!;
+        const n = Math.ceil(Math.hypot(dx, dy) / Q.postStepM);
+        for (let k = 1; k < n; k++) paintBeltPost(ctx, r[i]! + (dx * k) / n, r[i + 1]! + (dy * k) / n);
+      }
+    }
+  }
+}
+
+/** One belt post: a shadow disc, then the grey post top with a dark rim. */
+function paintBeltPost(ctx: Ctx, x: number, y: number): void {
+  ctx.fillStyle = BELT_POST_SHADOW;
+  ctx.beginPath();
+  ctx.arc(x + 0.03, y + 0.03, BELT_POST_SHADOW_M, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = BELT_POST;
+  ctx.strokeStyle = BELT_POST_RIM;
+  ctx.lineWidth = 0.02;
+  ctx.beginPath();
+  ctx.arc(x, y, BELT_POST_M, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
 /**
  * Paints tenant units in a cell range (T32): a leased unit gets its floor, its furnishing from the brand template, the
  * storefront sign in the brand color and the brand name when it fits; a vacant unit a dashed outline over light hatching.
@@ -1038,6 +1106,7 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window): void {
   const propMin = { x: x0 * C, y: y0 * C };
   const propMax = { x: (x1 + 1) * C, y: (y1 + 1) * C };
   paintProps(ctx, g, 'under', propMin, propMax, tier, win.scale);
+  paintQueueLines(ctx, g, propMin, propMax, tier, win);
   paintKitFixtures(ctx, g, fx0, fy0, fx1, fy1, tier, win.scale);
   paintProps(ctx, g, 'body', propMin, propMax, tier, win.scale);
   paintProps(ctx, g, 'over', propMin, propMax, tier, win.scale);

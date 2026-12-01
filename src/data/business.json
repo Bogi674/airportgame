@@ -277,7 +277,7 @@
  "queueLine": {
   "note": "Drawn queue lines (PX5, owner 2026-12-01). pricePerM: price per meter of line, belts on both sides included, refunded in full on removal. laneWidthM: gap between the two belts. slotM: spacing of queued groups along the line. postStepM: most spacing of belt posts along a straight run. stubCells: straight 2 m cells a desk without a line queues on before the crowd behind it. maxPoints: most corner points of one line. headSnapM: how near a desk front cell centre the tool snaps the head. crowdRingCells: how far around the end of a full line, on its far side, the waiting crowd spreads in 2 m cells.",
   "pricePerM": 200,
-  "laneWidthM": 1.1,
+  "laneWidthM": 1,
   "slotM": 1.2,
   "postStepM": 2,
   "stubCells": 3,

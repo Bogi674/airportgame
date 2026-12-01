@@ -575,7 +575,7 @@ export interface PropTotals {
   secureSeats: number;
   /** Floor area of passenger zones in square meters. */
   passengerAreaM2: number;
-  /** Summed build cost of the props, for upkeep and demolition. */
+  /** Summed build cost of the props and queue lines, for upkeep and demolition. */
   cost: number;
   /** Wayfinding props on passenger floor (T82). */
   wayfinding: number;
@@ -588,6 +588,8 @@ const passengerZone = (z: number): boolean => z === ZONE.Public || z === ZONE.Co
 export function propTotals(g: TerminalGrid): PropTotals {
   const t: PropTotals = { comfortSeats: 0, ambience: 0, secureSeats: 0, passengerAreaM2: 0, cost: 0, wayfinding: 0, adRates: [] };
   for (let i = 0; i < g.floor.length; i++) if (g.floor[i]! > 0 && passengerZone(g.zone[i]!)) t.passengerAreaM2 += TERMINAL_CELL_M * TERMINAL_CELL_M;
+  // Queue line belts (PX5) count with the furnishing for upkeep and the demolition refund.
+  for (const q of g.queueLines) t.cost += q.cost;
   for (const p of g.props) {
     const spec = SPECS.get(p.asset);
     if (!spec) continue;

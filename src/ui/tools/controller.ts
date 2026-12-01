@@ -46,7 +46,8 @@ import { gridById, gridsFor, snapToGrid, type ConstructionGrid } from '@shared/c
 import { towerBuildCost } from '@shared/towerBudget';
 import { towerBlocked, towersOverlap } from '@shared/towerGeom';
 import { formatMoney, formatNumber } from '../format';
-import { tDynamic, tFormat, type StringKey } from '../strings';
+import { t, tDynamic, tFormat, type StringKey } from '../strings';
+import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
 import { GRID_TOOLS, snapModeOf, useToolStore, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
@@ -526,6 +527,7 @@ export class ToolController {
     this.rectFrame = null;
     this.tStart = null;
     this.tGrid = null;
+    this.qGrid = null;
     this.mark = null;
     this.taxiPress = null;
     this.pendingEnd = null;
@@ -873,6 +875,9 @@ export class ToolController {
       case 'lineDemolish':
         this.previewLine(p);
         break;
+      case 'queueLine':
+        this.previewQueueLine(p, mods);
+        break;
       case 'select':
         if (this.holdDrag) this.previewHold(p);
         else this.hoverAt(p);
@@ -966,8 +971,8 @@ export class ToolController {
           this.commitArea(p);
           break;
         }
-        // A terminal prop or fixture right under the cursor wins over an airfield object within the pick radius.
-        if (this.propUnder(p) || this.fixtureUnder(p)) {
+        // A terminal queue line, prop or fixture right under the cursor wins over an airfield object within the pick radius.
+        if (this.queueLineUnder(p) || this.propUnder(p) || this.fixtureUnder(p)) {
           this.removePropAt(p);
           break;
         }
@@ -978,6 +983,9 @@ export class ToolController {
       }
       case 'lineDemolish':
         this.commitLine(p);
+        break;
+      case 'queueLine':
+        this.queueLineClick(p, mods);
         break;
       case 'select':
         useToolStore.getState().set(this.pickUnder(p));
@@ -1000,7 +1008,7 @@ export class ToolController {
       this.up(this.cursor, { shift: false, alt: false });
       return;
     }
-    if (tool === 'taxiway' || tool === 'taxilane' || tool === 'road' || isApronTool(tool)) this.finish();
+    if (tool === 'taxiway' || tool === 'taxilane' || tool === 'road' || tool === 'queueLine' || isApronTool(tool)) this.finish();
   }
 
   /** Drops the gesture in progress and keeps the tool. */
@@ -1015,6 +1023,7 @@ export class ToolController {
     if (tool === 'taxiway' || tool === 'taxilane') this.commitTaxiway(tool === 'taxilane');
     else if (tool === 'road') this.commitRoad();
     else if (isApronTool(tool)) this.commitApron();
+    else if (tool === 'queueLine') this.commitQueueLine();
   }
 
   key(e: KeyboardEvent): boolean {
@@ -2500,6 +2509,12 @@ export class ToolController {
 
   /** The remove card (T85): the prop under the cursor, or else the fixture, with what removing it pays back. */
   private previewPropRemove(p: Pt): void {
+    const line = this.queueLineUnder(p);
+    if (line) {
+      const q = line.g.queueLines[line.i]!;
+      this.show({ valid: true, tone: 'remove', shapes: this.queueLineShapes(line.g, q.pts), label: { x: p.x, y: p.y, text: tFormat('ghost.queueLineRemove', { cost: formatMoney(q.cost) }) } }, null, 'hint.terminal.propRemove');
+      return;
+    }
     const hit = this.propUnder(p);
     if (hit) {
       const prop = hit.g.props[hit.i]!;
@@ -2520,6 +2535,12 @@ export class ToolController {
   /** Opens the demolish confirm for the prop under the cursor, or else the fixture. */
   private removePropAt(p: Pt): void {
     const grids = useGameStore.getState().terminalGrids;
+    const line = this.queueLineUnder(p);
+    if (line) {
+      const [x, y] = this.gridM(line.g, p);
+      askDemolish({ what: t('tool.queueLine'), refund: line.g.queueLines[line.i]!.cost, commands: [{ type: 'removeQueueLine', building: line.g.id, x, y }] });
+      return;
+    }
     const hit = this.propUnder(p);
     if (hit) {
       const c = worldToCell(hit.g, p.x, p.y);
@@ -2530,6 +2551,114 @@ export class ToolController {
     if (fx) itemTarget(grids, { building: fx.g.id, x: fx.x, y: fx.y }, null, this.deps.send)?.demolish();
   }
 
+
+  // Queue lines (PX5) ----------------------------------------------------------
+
+  /** Building of the queue line being drawn, fixed by its head. */
+  private qGrid: TerminalGrid | null = null;
+
+  /** Grid meters of world point p on grid g. */
+  private gridM(g: TerminalGrid, p: Pt): [number, number] {
+    const c = worldToCell(g, p.x, p.y);
+    return [c.cx * TERMINAL_CELL_M, c.cy * TERMINAL_CELL_M];
+  }
+
+  /**
+   * The corners laid so far in grid meters, plus the cursor: on the first click the desk front within headSnapM, after
+   * that a point on the 0.5 m grid in line with the last corner along x or y, or anywhere on the grid with Shift.
+   */
+  private queuePts(p: Pt, mods: Mods): { g: TerminalGrid; pts: number[] } | null {
+    const g = this.qGrid ?? this.buildingAt(p);
+    if (!g) return null;
+    const snap = (v: number): number => Math.round(v / LINE_STEP_M) * LINE_STEP_M;
+    const pts: number[] = [];
+    for (const q of this.pts) pts.push(...this.gridM(g, q).map(snap));
+    const [cx, cy] = this.gridM(g, p);
+    if (pts.length === 0) {
+      const fronts = queueFronts(g);
+      const f = frontNear(fronts, cx, cy, BUSINESS.queueLine.headSnapM);
+      if (f >= 0) pts.push(...frontCentreM(fronts[f]!));
+      return { g, pts };
+    }
+    let x = snap(cx);
+    let y = snap(cy);
+    const lx = pts[pts.length - 2]!;
+    const ly = pts[pts.length - 1]!;
+    if (!mods.shift) {
+      if (Math.abs(x - lx) >= Math.abs(y - ly)) y = ly;
+      else x = lx;
+    }
+    if (x !== lx || y !== ly) pts.push(x, y);
+    return { g, pts };
+  }
+
+  /** Ghost of a line: its lane between the belts in world meters, and a diamond on the head. */
+  private queueLineShapes(g: TerminalGrid, pts: readonly number[]): GhostShape[] {
+    const world: Pt[] = [];
+    for (let i = 0; i < pts.length; i += 2) world.push(cornerWorld(g, pts[i]! / TERMINAL_CELL_M, pts[i + 1]! / TERMINAL_CELL_M));
+    const shapes: GhostShape[] = [];
+    if (world.length > 1) shapes.push({ k: 'strip', pts: world, w: BUSINESS.queueLine.laneWidthM });
+    if (world.length > 0) shapes.push({ k: 'marker', x: world[0]!.x, y: world[0]!.y, shape: 'diamond' });
+    return shapes;
+  }
+
+  private previewQueueLine(p: Pt, mods: Mods): void {
+    const st = useToolStore.getState();
+    const at = this.queuePts(p, mods);
+    if (!at || at.pts.length === 0) {
+      this.deps.setGhost(null);
+      st.set({ hint: 'hint.queueLine', problem: this.pts.length === 0 && at ? null : { code: 'queueLineHead' }, buy: null });
+      return;
+    }
+    if (at.pts.length < 4) {
+      this.show({ valid: true, shapes: this.queueLineShapes(at.g, at.pts) }, null, 'hint.queueLine');
+      return;
+    }
+    const plan = planQueueLine(at.g, at.pts);
+    const len = lineLength(at.pts);
+    const label = { x: p.x, y: p.y, text: tFormat('ghost.queueLine', { m: len.toFixed(1), cost: formatMoney(lineCost(at.pts)) }) };
+    this.show({ valid: plan.problem === null, shapes: this.queueLineShapes(at.g, at.pts), label }, plan.problem, this.pts.length > 0 ? 'hint.queueLineMore' : 'hint.queueLine');
+    st.set({ buy: null });
+  }
+
+  /** A click starts the line on a desk front, then adds a corner. */
+  private queueLineClick(p: Pt, mods: Mods): void {
+    const at = this.queuePts(p, mods);
+    if (!at || at.pts.length === 0) {
+      useToolStore.getState().set({ problem: { code: 'queueLineHead' } });
+      return;
+    }
+    const n = this.pts.length;
+    if (at.pts.length / 2 > n) {
+      const x = at.pts[at.pts.length - 2]!;
+      const y = at.pts[at.pts.length - 1]!;
+      this.pts.push(cornerWorld(at.g, x / TERMINAL_CELL_M, y / TERMINAL_CELL_M));
+      this.qGrid = at.g;
+    }
+    this.previewQueueLine(p, mods);
+  }
+
+  /** Enter or a double click sends the corners laid so far. */
+  private commitQueueLine(): void {
+    const g = this.qGrid;
+    if (!g || this.pts.length < 2) return;
+    const pts: number[] = [];
+    for (const q of this.pts) pts.push(...this.gridM(g, q).map((v) => Math.round(v / LINE_STEP_M) * LINE_STEP_M));
+    if (planQueueLine(g, pts).problem === null) this.deps.send({ type: 'placeQueueLine', building: g.id, pts });
+    this.pts = [];
+    this.qGrid = null;
+    this.deps.setGhost(null);
+    useToolStore.getState().set({ hint: 'hint.queueLine', problem: null });
+  }
+
+  /** The building and index of the topmost queue line under the cursor, or null. */
+  private queueLineUnder(p: Pt): { g: TerminalGrid; i: number } | null {
+    const g = this.buildingAt(p);
+    if (!g || g.queueLines.length === 0) return null;
+    const [x, y] = this.gridM(g, p);
+    const i = lineAt(g.queueLines, x, y);
+    return i < 0 ? null : { g, i };
+  }
 
   // Move (T85) ---------------------------------------------------------------
 
@@ -2880,7 +3009,7 @@ export class ToolController {
   }
 
   private previewDemolish(p: Pt): void {
-    if (this.propUnder(p) || this.fixtureUnder(p)) {
+    if (this.queueLineUnder(p) || this.propUnder(p) || this.fixtureUnder(p)) {
       this.previewPropRemove(p);
       return;
     }

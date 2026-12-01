@@ -224,3 +224,44 @@ export function lineSpots(pts: readonly number[], step: number, max: number, out
 export function frontCentreM(f: QueueFront): [number, number] {
   return [(f.x + 0.5) * TERMINAL_CELL_M, (f.y + 0.5) * TERMINAL_CELL_M];
 }
+
+/**
+ * The two belt rails of a line (PX5), each the line offset by `half` meters to one side with mitred corners, as flat
+ * x, y lists in grid meters from the head to the far end. Left first, by the way the line runs from its head.
+ */
+export function beltRails(pts: readonly number[], half: number): [number[], number[]] {
+  const left: number[] = [];
+  const right: number[] = [];
+  const m = pts.length / 2;
+  for (let i = 0; i < m; i++) {
+    const x = pts[2 * i]!;
+    const y = pts[2 * i + 1]!;
+    // Unit normals of the segments before and after this corner; an end uses its one segment.
+    const a = i > 0 ? unitNormal(pts, i - 1) : unitNormal(pts, i);
+    const b = i < m - 1 ? unitNormal(pts, i) : a;
+    let nx = a[0] + b[0];
+    let ny = a[1] + b[1];
+    const nl = Math.hypot(nx, ny);
+    if (nl < EPS) {
+      nx = a[0];
+      ny = a[1];
+    } else {
+      nx /= nl;
+      ny /= nl;
+    }
+    // Mitre length: half over the cosine of half the turn, capped so a sharp turn does not spike.
+    const cos = Math.max(0.35, nx * a[0] + ny * a[1]);
+    const d = half / cos;
+    left.push(x + nx * d, y + ny * d);
+    right.push(x - nx * d, y - ny * d);
+  }
+  return [left, right];
+}
+
+/** Unit normal, a quarter turn left of the direction of segment s of a line. */
+function unitNormal(pts: readonly number[], s: number): [number, number] {
+  const dx = pts[2 * s + 2]! - pts[2 * s]!;
+  const dy = pts[2 * s + 3]! - pts[2 * s + 1]!;
+  const l = Math.hypot(dx, dy) || 1;
+  return [dy / l, -dx / l];
+}
