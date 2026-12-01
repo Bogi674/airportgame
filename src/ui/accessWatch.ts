@@ -10,7 +10,7 @@ export interface AccessSnapshot {
 }
 
 export function accessSnapshot(af: AirfieldPayload): AccessSnapshot {
-  const forks = standForks(af.stands, taxiLanes(af.taxiways));
+  const forks = standForks(af.stands, taxiLanes(af.taxiways, af.stands));
   const roads = standsReached(af);
   const bays = baysReached(af);
   const snap: AccessSnapshot = { taxi: new Map(), road: new Map(), bay: new Map() };

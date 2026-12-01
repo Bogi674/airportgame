@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRFIELD } from '@data/index';
 import { ACCEPT_COMMERCIAL, type Stand, type StandSize } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
-import { standFork, taxiLane } from '@shared/standFork';
+import { standFork, taxiLane, taxiLanes } from '@shared/standFork';
 import { EdgeKind, TaxiNetwork } from '@sim/airfield/network';
 import { ownedSim, run } from './helpers';
 
@@ -67,16 +67,39 @@ describe('stand lead in on a taxiway bend (PL1)', () => {
   });
 });
 
-describe('stand lead in on a bend in the taxi network (PL1)', () => {
-  function scene() {
-    const sim = ownedSim();
-    run(sim, { type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 2600, code: 'C', approach: 'precision', surface: 'asphalt', tier: 2 });
-    run(sim, { type: 'buildTaxiway', points: RAW, code: 'C', kind: 'taxiway', surface: 'asphalt', tier: 2 });
-    run(sim, { type: 'buildApron', polygon: [{ x: 3950, y: 5040 }, { x: 4050, y: 5040 }, { x: 4050, y: 5150 }, { x: 3950, y: 5150 }], surface: 'concrete', tier: 2 });
-    run(sim, { type: 'buildStands', x: 3990, y: 5090, headingDeg: 0, count: 1, spacingM: 45, standType: 'remote', size: 'medium' });
-    return sim;
-  }
+/** Ends 4.5 m from the bend vertex, inside SNAP_M of it but too far from the rounded curve to snap onto it. */
+const BRANCH: Pt[] = [{ x: 3996, y: 5204 }, { x: 4300, y: 5204 }];
 
+function scene(opts: { standX?: number; extend?: boolean } = {}) {
+  const sim = ownedSim();
+  const errors: string[] = [];
+  const go = (...c: Parameters<typeof run>[1][]): void => {
+    errors.push(...run(sim, ...c));
+  };
+  go({ type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 2600, code: 'C', approach: 'precision', surface: 'asphalt', tier: 2 });
+  go({ type: 'buildTaxiway', points: RAW, code: 'C', kind: 'taxiway', surface: 'asphalt', tier: 2 });
+  go({ type: 'buildApron', polygon: [{ x: 3550, y: 5040 }, { x: 4050, y: 5040 }, { x: 4050, y: 5150 }, { x: 3550, y: 5150 }], surface: 'concrete', tier: 2 });
+  go({ type: 'buildStands', x: opts.standX ?? 3990, y: 5090, headingDeg: 0, count: 1, spacingM: 45, standType: 'remote', size: 'medium' });
+  // An airfield edit after the build makes the airfield rebuild its network from the stored state.
+  if (opts.extend) go({ type: 'buildTaxiway', points: [{ x: 4000, y: 5800 }, { x: 4000, y: 5900 }], code: 'C', kind: 'taxiway', surface: 'asphalt', tier: 2 });
+  expect(errors).toEqual([]);
+  return sim;
+}
+
+const nodeNear = (net: TaxiNetwork, p: Pt): number => {
+  let best = -1;
+  let bestD = Infinity;
+  for (let n = 0; n < net.nodeCount; n++) {
+    const d = Math.hypot(net.nodeX[n] - p.x, net.nodeY[n] - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = n;
+    }
+  }
+  return best;
+};
+
+describe('stand lead in on a bend in the taxi network (PL1)', () => {
   it('the stand has a lead in and fork arcs whose ends lie on the rounded taxiway curve', () => {
     const sim = scene();
     const af = sim.airfield.data;
@@ -94,9 +117,29 @@ describe('stand lead in on a bend in the taxi network (PL1)', () => {
     expect(forkEdges).toBe(2);
   });
 
-  it('2000 ticks twice from one seed give equal hashes', () => {
-    const a = scene();
-    const b = scene();
+  it('a branch ending beside the bend vertex keeps its join: the fork falls back and a route exists', () => {
+    // The build command snaps and splits such a branch, so it is added to a copy of the airfield directly.
+    const af = structuredClone(scene().airfield.data);
+    af.taxiways.push({ ...af.taxiways[0], id: 99, points: BRANCH.map((p) => ({ ...p })) });
+    const lanes = taxiLanes(af.taxiways, af.stands);
+    expect(standFork(af.stands[0], lanes)?.bend).toBe(false);
+    const net = TaxiNetwork.build(af, 1);
+    const edges = new Int32Array(64);
+    const dirs = new Int8Array(64);
+    const branchEnd = nodeNear(net, BRANCH[1]);
+    expect(net.route(net.standNode[0], branchEnd, 'C', 40, 0b11111, edges, dirs, 64)).toBeGreaterThan(0);
+  });
+
+  it('a lane with no bend fork builds the same graph wherever the stand joins its straight part', () => {
+    const a = TaxiNetwork.build(scene({ standX: 3600 }).airfield.data, 1);
+    const b = TaxiNetwork.build(scene({ standX: 3700 }).airfield.data, 1);
+    expect(a.nodeCount).toBe(b.nodeCount);
+    expect(a.edgeCount).toBe(b.edgeCount);
+  });
+
+  it('2000 ticks twice from one seed give equal hashes, with an airfield edit after the build', () => {
+    const a = scene({ extend: true });
+    const b = scene({ extend: true });
     for (let i = 0; i < 2000; i++) {
       a.step();
       b.step();

@@ -3,14 +3,13 @@ import { AIRFIELD } from '@data/index';
 import { atan2Det } from '@shared/trig';
 import { roundCorners } from '@shared/pavement/fillet';
 import { closestOnSegment, segmentIntersection, type Pt } from '@shared/geom';
-import { nearestOnLines, standForks, standLeadOut, taxiBendRadius, taxiLane } from '@shared/standFork';
+import { chooseLanes, nearestOnLines, SNAP_M, standForks, standLeadOut, taxiBendRadius } from '@shared/standFork';
 
 export const EdgeKind = { Taxiway: 0, Taxilane: 1, RapidExit: 2, Runway: 3, StandLeadIn: 4, StandFork: 5, StandLeadOut: 6 } as const;
 /** Taxiway, taxilane and rapid exit edges: the ones aircraft taxi along under their own power. */
 export const isTaxiEdge = (k: number): boolean => k === EdgeKind.Taxiway || k === EdgeKind.Taxilane || k === EdgeKind.RapidExit;
 export const SAMPLE_M = 2;
 const MERGE_M = 3.5;
-const SNAP_M = 7;
 const SURFACE_INDEX: Record<Surface, number> = { dirt: 0, gravel: 1, grass: 2, asphalt: 3, concrete: 4 };
 export const surfaceIndex = (s: Surface): number => SURFACE_INDEX[s];
 
@@ -227,17 +226,16 @@ export class TaxiNetwork {
       forkStand: kind === EdgeKind.StandFork || kind === EdgeKind.StandLeadOut ? idx : -1,
       forkSide: side,
     });
-    // Forks are built on the rounded centerlines, so a lead in on a bend follows the curve the aircraft drive.
-    const views = taxiLines.map((l) => taxiLane(l.pts, l.turnR ?? 0));
-    const forks = standForks(af.stands, views);
-    const outs = af.stands.map((s, idx) => (forks[idx] ? standLeadOut(s, views) : null));
-    // A taxiway that carries a bend fork takes its rounded points now, so the fork ends sit on the network line.
-    const rounded = new Set<number>();
-    for (const f of [...forks, ...outs]) if (f?.bend) rounded.add(f.lane);
-    for (const li of [...rounded].sort((p, q) => p - q)) {
-      taxiLines[li].pts = views[li].pts.map((p) => ({ x: p.x, y: p.y }));
+    // Forks are built on the lanes `chooseLanes` picks: a lane with a bend fork is rounded now so the fork ends
+    // sit on the network line, unless a branch ends on its bend vertex.
+    const { lanes, upfront } = chooseLanes(taxiLines.map((l) => ({ pts: l.pts, turnR: l.turnR ?? 0 })), af.stands);
+    const forks = standForks(af.stands, lanes);
+    const outs = af.stands.map((s, idx) => (forks[idx] ? standLeadOut(s, lanes) : null));
+    upfront.forEach((up, li) => {
+      if (!up) return;
+      taxiLines[li].pts = lanes[li].pts.map((p) => ({ x: p.x, y: p.y }));
       taxiLines[li].turnR = 0;
-    }
+    });
     this.forkAwayX = new Float64Array(af.stands.length * 2);
     this.forkAwayY = new Float64Array(af.stands.length * 2);
     forks.forEach((f, st) => {

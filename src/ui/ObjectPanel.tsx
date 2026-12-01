@@ -237,7 +237,7 @@ function RunwayUpgrade({ r, send }: { r: Runway; send(cmd: Command): void }) {
 /** The taxiway connection line of a stand: the lead in taxiway by name, or a warning that flights cannot use it. */
 function StandLink({ stand, linked }: { stand: Stand; linked: boolean }) {
   const af = useGameStore((s) => s.airfield);
-  const lines = taxiLanes(af.taxiways);
+  const lines = taxiLanes(af.taxiways, af.stands);
   const fork = linked ? standFork(stand, lines) : null;
   const out = fork ? standLeadOut(stand, lines) : null;
   if (!linked) {
@@ -831,7 +831,7 @@ export function ObjectPanel({ send }: Props) {
     const x = af.stands.find((o) => o.id === id);
     if (!x) return null;
     name = x.number;
-    const lines = taxiLanes(af.taxiways);
+    const lines = taxiLanes(af.taxiways, af.stands);
     // A pass through stand with a lead out is left forward, so it has no push back side (T72).
     const leavesForward = standFork(x, lines) !== null && standLeadOut(x, lines) !== null;
     body = (

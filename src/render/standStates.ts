@@ -23,7 +23,7 @@ export interface StandState {
 
 /** The flagged stands of an airfield, in stand order. A stand with no lead in wins over a clearance breach. */
 export function standStates(af: AirfieldPayload): StandState[] {
-  const forks = standForks(af.stands, taxiLanes(af.taxiways));
+  const forks = standForks(af.stands, taxiLanes(af.taxiways, af.stands));
   const breaches = new Set(af.clearanceBreaches ?? []);
   const reached = standsReached(af);
   const out: StandState[] = [];

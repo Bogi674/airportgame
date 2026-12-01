@@ -49,7 +49,7 @@ function forksFor(af: AirfieldPayload, stands: readonly Stand[]): StandForks {
   const key = stands === af.stands ? af : stands;
   let f = forkCache.get(key);
   if (!f) {
-    const lines = taxiLanes(af.taxiways);
+    const lines = taxiLanes(af.taxiways, stands);
     const forks = standForks(stands, lines);
     f = { forks, outs: stands.map((s, i) => (forks[i] ? standLeadOut(s, lines) : null)) };
     forkCache.set(key, f);

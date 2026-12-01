@@ -64,9 +64,65 @@ export function taxiLane(pts: readonly Pt[], turnR: number): Polyline {
   return { pts: r.pts, arcs: r.arcs };
 }
 
-/** Rounded centerlines of taxiways, the lines a stand fork is built on. */
-export function taxiLanes(taxiways: readonly Taxiway[]): Polyline[] {
-  return taxiways.map((t) => taxiLane(t.points, taxiBendRadius(t.code, t.widthM)));
+/** A line end or vertex of another taxiway this close to a bend vertex joins it through `snapEnds` in the taxi network. */
+export const SNAP_M = 7;
+
+/** A taxiway centerline and the bend radius the taxi network rounds it with. */
+export interface LaneInput {
+  pts: readonly Pt[];
+  turnR: number;
+}
+
+type ForkStand = Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 'type'>;
+
+/**
+ * The lines stand forks are built on, one per input. A lane that carries a fork on a bend is rounded up
+ * front, so the fork meets the curve. That drops the bend vertices, so it is only done when no other
+ * lane has a vertex within SNAP_M of one of them (a branch ending on the bend vertex would lose its
+ * join). Otherwise the lane stays raw, keeps its bend radius for the network, and its stands use the
+ * straight tangent fork. `upfront` flags the lanes the network must replace by the rounded points.
+ */
+export function chooseLanes(inputs: readonly LaneInput[], stands: readonly ForkStand[]): { lanes: Polyline[]; upfront: boolean[] } {
+  const views = inputs.map((i) => taxiLane(i.pts, i.turnR));
+  const bendLanes = new Set<number>();
+  const first = standForks(stands, views);
+  stands.forEach((s, idx) => {
+    const f = first[idx];
+    if (!f) return;
+    if (f.bend) bendLanes.add(f.lane);
+    const out = standLeadOut(s, views);
+    if (out?.bend) bendLanes.add(out.lane);
+  });
+  const blocked = (li: number): boolean => {
+    const pts = inputs[li].pts;
+    for (let i = 1; i < pts.length - 1; i++) {
+      for (let lj = 0; lj < inputs.length; lj++) {
+        if (lj === li) continue;
+        for (const q of inputs[lj].pts) if (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) < SNAP_M) return true;
+      }
+    }
+    return false;
+  };
+  const upfront = inputs.map((_, li) => bendLanes.has(li) && !blocked(li));
+  const lanes = inputs.map((inp, li) => (bendLanes.has(li) && !upfront[li] ? { pts: inp.pts } : views[li]));
+  return { lanes, upfront };
+}
+
+const laneCache = new WeakMap<object, WeakMap<object, Polyline[]>>();
+
+/** Lanes of an airfield's taxiways for a list of stands, cached per pair of lists. */
+export function taxiLanes(taxiways: readonly Taxiway[], stands: readonly ForkStand[]): Polyline[] {
+  let byStands = laneCache.get(taxiways);
+  if (!byStands) {
+    byStands = new WeakMap();
+    laneCache.set(taxiways, byStands);
+  }
+  let lanes = byStands.get(stands);
+  if (!lanes) {
+    lanes = chooseLanes(taxiways.map((t) => ({ pts: t.points, turnR: taxiBendRadius(t.code, t.widthM) })), stands).lanes;
+    byStands.set(stands, lanes);
+  }
+  return lanes;
 }
 
 interface BendSide {
@@ -218,7 +274,7 @@ export function standLeadOut(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 
 
 /** Ids of the taxiways a stand leads into: the lead in, and the lead out of a pass through stand. */
 export function standLeadTaxiways(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 'type'>, taxiways: readonly Taxiway[]): number[] {
-  const lines = taxiLanes(taxiways);
+  const lines = taxiLanes(taxiways, [s]);
   const out: number[] = [];
   const fork = standFork(s, lines);
   if (fork) out.push(taxiways[fork.lane].id);

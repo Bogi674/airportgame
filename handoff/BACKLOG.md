@@ -36,3 +36,4 @@ Bugs passed with notice or skipped as minor (see the bug triage rule in `CLAUDE.
 * PX5 (minor): queued groups stand every slotM (1.2 m) along a line, and a group of three or more is packed in its 2 m cell, so its figures can overlap the belts or the next group. Implication: visual only until PX7 gives every person a spot of their own.
 * R6-11 (minor): the pause menu omits the Help and guide (F1) and Controls rows until their screens exist. Implication: the render shows two more rows than the game does.
 * R6-09 (minor): the main menu has no What's new pill because no release notes exist. Implication: the pill from `Main.png` is omitted until release notes exist.
+* PL1 (minor): the painted taxiway centerline uses `smoothCorners` while the sim and the stand fork use `roundCorners`. Implication: drift under 0.1 m on normal bends, visible only on very short legs.
