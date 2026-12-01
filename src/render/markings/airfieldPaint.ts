@@ -952,6 +952,13 @@ const OPENING_ROT: readonly (readonly [Rot, Rot])[] = [
   [0, 180],
 ];
 
+/** Kit sprite of a door or window ghost (T99) with the rotation the map gives it, or null while its pack is not loaded. */
+export function ghostOpeningSprite(kind: number, h: 0 | 1, side: 0 | 1, tier: Tier, ppm: number): { sprite: FixtureSprite; rot: Rot } | null {
+  const rot = OPENING_ROT[h]![side]!;
+  const sprite = bakeFixture(OPENING_IDS[kind]!, tier, rot, ppm, null);
+  return sprite === null ? null : { sprite, rot };
+}
+
 /**
  * Draws the kit sprite of each door and window whose covered edges fall in a cell range. The sprite is centered on the
  * middle of its span and its long side runs along the wall. A flipped opening is mirrored along the wall (its hinge side).

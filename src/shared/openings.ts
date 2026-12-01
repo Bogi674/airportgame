@@ -78,7 +78,7 @@ export function insertOpening(g: TerminalGrid, o: Opening): void {
 const SWINGS: readonly number[] = OPENING_IDS.map((id) => FIXTURE_CATALOG.assets.find((a) => a.id === id)?.swingRadiusM ?? 0);
 
 /** Half the 0.6 m wall: the arc starts at the wall center line, so the wall's own half thickness adds to the radius. */
-const WALL_HALF_M = 0.3;
+export const WALL_HALF_M = 0.3;
 
 /** A rectangle in meters of the grid's logical frame, [x0, x1) by [y0, y1). */
 export interface MeterRect {

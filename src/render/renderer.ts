@@ -28,7 +28,7 @@ import { vehicleBakePpm, vehicleSprite } from './sprites/vehicleSprite';
 import { bandForZoom, ChunkCache, chunkKey, chunkPixelSize, chunkSizeM, chunksPerSide, BAND_RASTER_SCALE, CHUNKS_PER_SIDE, type ChunkEntry } from './chunks';
 import { buildRamp, overlayMax, rampIndex, withAlpha } from './overlayRamp';
 import { drawZoneOverlay, type ZoneColors } from './zoneOverlay';
-import { ghostFixtureSprite, ghostPropSprite, TERMINAL_KIT_PACKS } from './markings/airfieldPaint';
+import { ghostFixtureSprite, ghostOpeningSprite, ghostPropSprite, TERMINAL_KIT_PACKS } from './markings/airfieldPaint';
 import { ensurePacks } from './sprites/fixtureKit';
 import { drawFixture } from './sprites/fixtureSprite';
 import { tierForZoom } from './sprites/fixturePlan';
@@ -905,13 +905,13 @@ export class Renderer {
    * A fixture or prop ghost with its kit sprite at true size, turned with the building (T85). The context already holds
    * the world transform. Below the smallest sprite tier the footprint shape alone shows it.
    */
-  private drawGhostSprite(sh: Extract<GhostShape, { k: 'fixture' } | { k: 'prop' }>, valid: boolean): void {
+  private drawGhostSprite(sh: Extract<GhostShape, { k: 'fixture' } | { k: 'prop' } | { k: 'opening' }>, valid: boolean): void {
     const px = this.camera.zoom * this.dpr;
     const tier = tierForZoom(px);
     if (tier === 0) return;
     // Sprites bake at a power of two scale so moving the ghost reuses the cache.
     const ppm = Math.min(64, 2 ** Math.round(Math.log2(px)));
-    const s = sh.k === 'fixture' ? ghostFixtureSprite(sh.f, sh.level, sh.code, tier, ppm) : ghostPropSprite(sh.asset, sh.rot, tier, ppm);
+    const s = sh.k === 'fixture' ? ghostFixtureSprite(sh.f, sh.level, sh.code, tier, ppm) : sh.k === 'opening' ? ghostOpeningSprite(sh.kind, sh.h, sh.side, tier, ppm) : ghostPropSprite(sh.asset, sh.rot, tier, ppm);
     if (s === null) {
       // Chunks bake the kit in the bake worker, so this thread loads the packs the first time a ghost needs them.
       if (!this.ghostKitRequested) {
@@ -925,7 +925,12 @@ export class Renderer {
     ctx.translate(sh.x, sh.y);
     ctx.rotate(((sh.headingDeg - 90) * Math.PI) / 180);
     ctx.globalAlpha = valid ? 0.8 : 0.55;
-    drawFixture(ctx, s.sprite, 0, 0, s.rot);
+    if (sh.k === 'opening' && sh.flip === 1) {
+      // Mirrored along the wall like the map: turn first, then flip the local x axis.
+      ctx.rotate((s.rot * Math.PI) / 180);
+      ctx.scale(-1, 1);
+      drawFixture(ctx, s.sprite, 0, 0, 0);
+    } else drawFixture(ctx, s.sprite, 0, 0, s.rot);
     ctx.restore();
   }
 
@@ -1062,7 +1067,7 @@ export class Renderer {
         ctx.stroke();
         ctx.lineCap = 'butt';
         ctx.strokeStyle = stroke;
-      } else if (sh.k === 'fixture' || sh.k === 'prop') {
+      } else if (sh.k === 'fixture' || sh.k === 'prop' || sh.k === 'opening') {
         this.drawGhostSprite(sh, g.valid);
       } else if (sh.k === 'hatch') {
         this.drawHatch(sh.pts, sh.blocked || !g.valid, zoom);

@@ -38,7 +38,7 @@ const DEG = Math.PI / 180;
 /** Kind index of door.m in OPENING_IDS, the opening a plain Door byte stands for. */
 const MEDIUM_DOOR_KIND = OPENING_IDS.indexOf('door.m');
 
-export type TerminalOp = 'foundation' | 'floor' | 'erase' | 'wall' | 'removeWall' | 'fixture' | 'zone' | 'mode' | 'opening';
+export type TerminalOp = 'foundation' | 'floor' | 'erase' | 'wall' | 'removeWall' | 'fixture' | 'zone' | 'mode' | 'opening' | 'flipOpening';
 
 export interface TerminalEdit {
   op: TerminalOp;
@@ -57,7 +57,7 @@ export interface TerminalEdit {
   mode?: number;
   /** Opening op: the wall side its door swings to, default 0. */
   side?: 0 | 1;
-  /** Opening op: 1 mirrors the door along the wall, default 0. */
+  /** Opening op: 1 mirrors the door along the wall, default 0. The flipOpening op ignores it and toggles the stored flip. */
   flip?: 0 | 1;
 }
 
@@ -668,6 +668,21 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
   const horizontal = e.y0 === e.y1;
   const vertical = e.x0 === e.x1;
   if (horizontal === vertical) return none({ code: 'wallStraight' });
+
+  // Mirrors the opening that covers the given edge along its wall: free, and the walls and swing do not change.
+  if (e.op === 'flipOpening') {
+    const hit = openingAt(g, horizontal ? 1 : 0, x0, y0);
+    if (hit < 0) return none({ code: 'nothingThere' });
+    return {
+      problem: null,
+      cost: 0,
+      changes: 1,
+      apply: () => {
+        const o = g.openings[hit]!;
+        o.flip = o.flip === 1 ? 0 : 1;
+      },
+    };
+  }
 
   if (e.op === 'opening') {
     const kind = e.variant;
