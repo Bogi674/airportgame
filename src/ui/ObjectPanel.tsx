@@ -1,10 +1,11 @@
-import { AIRFIELD, BUSINESS, GROUND, GSE_INDEX, STAND_ACCESS, SURFACE_SPEC } from '@data/index';
+import { AIRFIELD, BUSINESS, FIXTURE_CATALOG, GROUND, GSE_INDEX, STAND_ACCESS, SURFACE_SPEC } from '@data/index';
 import { bagNodeNumber, bayOptions, deskOptions, standBagState, standWarnings } from './standInspector';
 import { standsReached } from '@shared/roadGraph';
 import { stationCategory } from '@shared/fireCover';
 import { polylineLength } from '@shared/geom';
 import { BAGGAGE_FIXTURE_KEYS, FIXTURE_KEYS, TICKS_PER_DAY, fixtureKey, type FixtureKey } from '@shared/business';
 import { cellIndex } from '@shared/terminalOps';
+import { OPENING_IDS, openingAt } from '@shared/openings';
 import { propAt, propSpec } from '@shared/props';
 import { transitionOf } from '@shared/transitionPads';
 import { movementsPerHour, runwayCapOf } from '@shared/towerBudget';
@@ -21,6 +22,7 @@ import { fixtureLabelAt } from './fixtureLabel';
 import { FixtureLevel } from './FixtureLevel';
 import { ItemButtons } from './ItemMenu';
 import { itemTarget } from './itemActions';
+import { flipEdit, isWindowKind } from './tools/openingTool';
 import type { Command } from '@sim/commands';
 import { useState } from 'preact/hooks';
 import { useGameStore } from './stores/gameStore';
@@ -477,6 +479,7 @@ export function ObjectPanel({ send }: Props) {
   const grids = useGameStore((st) => st.terminalGrids);
   const fixturePick = useToolStore((s) => s.fixturePick);
   const propPick = useToolStore((s) => s.propPick);
+  const openingPick = useToolStore((s) => s.openingPick);
   if (!selection) return null;
   const { kind, id } = selection;
   if (kind === 'bagNode') return <BagNodePanel id={id} send={send} />;
@@ -498,9 +501,36 @@ export function ObjectPanel({ send }: Props) {
     const picked = pGrid && pIndex >= 0 ? pGrid.props[pIndex]! : null;
     const target = itemTarget(grids, pick, pp, send);
     const itemBlock = target && <ItemButtons key={target.key} target={target} prefix="item" />;
+    // A picked door or window (T99): size, clear width and swing side, read from the grid so it follows edits.
+    const op = openingPick?.building === id ? openingPick : null;
+    const oGrid = op ? grids.find((x) => x.id === id) : undefined;
+    const oIndex = op && oGrid ? openingAt(oGrid, op.h, op.x, op.y) : -1;
+    const placed = oGrid && oIndex >= 0 ? oGrid.openings[oIndex]! : null;
+    if (placed && oGrid) {
+      const spec = FIXTURE_CATALOG.assets.find((a) => a.id === OPENING_IDS[placed.kind]);
+      return (
+        <div data-testid="opening-panel" class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5">
+          <div data-testid="opening-title" style="font-weight:600">{spec?.name}</div>
+          <div style="color:var(--ink-2);font-size:12px">{tFormat('inspector.inTerminal', { id: term.id })}</div>
+          <div data-testid="opening-width">{tFormat('inspector.openingWidth', { m: spec?.nominalOpeningM ?? 0 })}</div>
+          {!isWindowKind(placed.kind) && <div data-testid="opening-clear">{tFormat('inspector.openingClear', { m: spec?.clearM ?? 0 })}</div>}
+          {!isWindowKind(placed.kind) && <div data-testid="opening-swing">{tDynamic(`inspector.openingSwing.${placed.side}`)}</div>}
+          <button
+            data-testid="opening-flip-button"
+            style="margin-top:8px"
+            onClick={() => send({ type: 'terminalBuild', building: oGrid.id, ox: oGrid.ox, oy: oGrid.oy, headingDeg: oGrid.headingDeg, edit: flipEdit(placed) })}
+          >
+            {t('inspector.openingFlip')}
+          </button>
+          <button data-testid="show-terminal" style="margin-top:8px;margin-left:6px" onClick={() => useToolStore.getState().set({ openingPick: null })}>
+            {t('inspector.showTerminal')}
+          </button>
+        </div>
+      );
+    }
     // A picked fixture or prop is the selection on its own (T88): the panel is titled with the item and names the
     // terminal under it, and Show terminal returns to the building.
-    const showTerminal = (): void => useToolStore.getState().set({ fixturePick: null, propPick: null, pickAt: null });
+    const showTerminal = (): void => useToolStore.getState().set({ fixturePick: null, propPick: null, openingPick: null, pickAt: null });
     const transition = pick && grid && cell >= 0 && fixtureName !== null ? transitionOf(fixtureName, grid.fixtureMode[cell] ?? 0) : null;
     if ((pick && grid && cell >= 0 && fixtureName !== null) || (pp && pGrid && picked)) {
       const title = picked ? (propSpec(picked.asset)?.name ?? picked.asset) : (fixtureLabelAt(grid!, cell, biz.fixtureNames) ?? tDynamic(`fixture.${fixtureId}`));

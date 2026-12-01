@@ -1,11 +1,13 @@
-import { BAGGAGE, BUSINESS, GROUND, GSE, PROFILES, STAND_SIZES } from '@data/index';
+import { BAGGAGE, BUSINESS, FIXTURE_CATALOG, GROUND, GSE, PROFILES, STAND_SIZES } from '@data/index';
 import { BUILDING_KINDS, STAND_SIZES_ORDER, type StandSize } from '@shared/airfield';
 import { isLeveled, levelCost, MAX_FIXTURE_LEVEL, type LeveledKey } from '@shared/fixtureLevels';
 import type { FixtureKey } from '@shared/business';
 import { FIXTURE_KEYS } from '@shared/business';
 import { TRAVELATOR_ASSETS, travelatorCost } from '@shared/travelator';
+import { OPENING_IDS, openingCost } from '@shared/openings';
 import type { BagKind } from '@shared/baggageNodes';
 import { bagCost } from './tools/baggageTool';
+import { isWindowKind, openingKindOf, openingSizeOf } from './tools/openingTool';
 import type { Command } from '@sim/commands';
 import { formatMoney } from './format';
 import { Icon, type IconName } from './icons';
@@ -50,6 +52,8 @@ interface Item {
 export interface Variant {
   id: string;
   thumb: string;
+  /** Kit asset whose sprite is the preview instead of a drawn thumbnail (T99). */
+  asset?: string;
   /** Short name and one key fact shown on the radio card. */
   name: string;
   fact: string;
@@ -132,6 +136,40 @@ const standTile = (type: 'remote' | 'contact' | 'through'): Item => ({
     on: (s) => s.tool === 'stands' && s.standType === type && s.standSize === z,
   })),
 });
+
+const OPENING_SIZE_KEYS = ['small', 'medium', 'large'] as const;
+
+/**
+ * The Doors or Windows card (T99). Its three variants are the sizes, each previewed with its kit sprite and its
+ * nominal width. Picking the card keeps the size chosen last, so D and W switch kind without losing it.
+ */
+const openingCard = (windows: boolean): Item => {
+  const hint = windows ? 'hint.terminal.window' : 'hint.terminal.opening';
+  const arm = (s: ToolState, kind: number): void => s.set({ tool: 'terminal', tSub: 'opening', openingKind: kind, wallRemove: false, hint, problem: null, buy: null });
+  return {
+    id: windows ? 'windows' : 'doors',
+    thumb: 'door',
+    icon: 'door',
+    asset: OPENING_IDS[openingKindOf(windows, 1)],
+    run: (s) => arm(s, openingKindOf(windows, openingSizeOf(s.openingKind))),
+    active: (s) => s.tool === 'terminal' && s.tSub === 'opening' && isWindowKind(s.openingKind) === windows,
+    variantChip: 'menu.variant.sizes',
+    variants: OPENING_SIZE_KEYS.map((key, size) => {
+      const kind = openingKindOf(windows, size);
+      const id = OPENING_IDS[kind];
+      return {
+        id: `${windows ? 'windows' : 'doors'}-${key}`,
+        thumb: 'door',
+        asset: id,
+        name: tDynamic(`menu.variant.${key}`),
+        fact: tFormat('menu.variant.width', { m: FIXTURE_CATALOG.assets.find((a) => a.id === id)?.nominalOpeningM ?? 0 }),
+        price: openingCost(kind),
+        pick: (s) => arm(s, kind),
+        on: (s) => s.tool === 'terminal' && s.tSub === 'opening' && s.openingKind === kind,
+      };
+    }),
+  };
+};
 
 /** A tenant unit card (T32): zoning is free, so it shows no price. */
 const unit = (key: string, category: number): Item => ({
@@ -284,7 +322,7 @@ export const CATEGORIES: Category[] = [
     testId: 'tool-terminal',
     tool: 'terminal',
     tabs: [
-      { id: 'structure', items: [sub('foundation', 'foundation', 'foundation', 'foundation'), sub('floor', 'floor', 'floor', 'floor'), sub('wall', 'wall', 'wall', 'wall'), sub('door', 'door', 'door', 'door'), wallDemolish] },
+      { id: 'structure', items: [sub('foundation', 'foundation', 'foundation', 'foundation'), sub('floor', 'floor', 'floor', 'floor'), sub('wall', 'wall', 'wall', 'wall'), openingCard(false), openingCard(true), wallDemolish] },
       { id: 'baggage', items: [bag('machine', 'bagDrop'), bag('bay', 'bagDrop'), bag('carousel', 'belt')] },
       { id: 'circulation', items: [{ ...fx('travelator', 'belt'), price: travelatorCost(1), asset: TRAVELATOR_ASSETS[0] }] },
     ],
@@ -486,6 +524,10 @@ export function Coin({ size = 12 }: { size?: number }) {
   );
 }
 
+/** Frame of a variant sprite preview in CSS pixels, wider than the square thumbnail so a 4 m door keeps its length. */
+const VSPRITE_W = 64;
+const VSPRITE_H = 34;
+
 /** How many cards a player picks before the footer legend hides (UI revision 6 section 5.5). */
 const LEGEND_PICKS = 5;
 const LEGEND_KEY = 'airfield.flyoutPicks';
@@ -595,8 +637,14 @@ export function BuildMenu({ send }: { send(cmd: Command): void }) {
           {open.variants.map((v) => {
             const vOn = v.on(s);
             return (
-              <button key={v.id} class="vcard" role="radio" aria-checked={vOn} data-testid={`variant-${v.id}`} onClick={() => pick(() => v.pick(useToolStore.getState()))}>
-                <Thumb kind={v.thumb} icon={open.icon} />
+              <button key={v.id} class={`vcard${v.asset ? ' wide' : ''}`} role="radio" aria-checked={vOn} data-testid={`variant-${v.id}`} onClick={() => pick(() => v.pick(useToolStore.getState()))}>
+                {v.asset ? (
+                  <div class="vsprite">
+                    <PropThumb asset={v.asset} w={VSPRITE_W} h={VSPRITE_H} />
+                  </div>
+                ) : (
+                  <Thumb kind={v.thumb} icon={open.icon} />
+                )}
                 <span class="vname clip">{v.name}</span>
                 <span class="vfact clip">{v.fact}</span>
                 <span class="vprice">
