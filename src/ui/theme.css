@@ -140,7 +140,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .card button.card-main:hover:not(:disabled) { background: var(--surface-2); border: 0; }
 .card.on button.card-main, .card.tray-open button.card-main, .card button.card-main[aria-pressed='true'], .card button.card-main[aria-pressed='true']:hover:not(:disabled) { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 2px var(--g), 0 3px 0 var(--gd); }
 .card .thumb { position: relative; height: 40px; flex: none; border-radius: 8px; overflow: hidden; background: #E6ECF4; box-shadow: inset 0 0 0 1px #D3DDEB; }
-.card-name { font: 600 11px/1.2 var(--font-ui); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 26px; }
+.card-name { font: 600 calc(11px * var(--ui))/1.2 var(--font-ui); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 26px; }
 .card-sub { margin-top: auto; display: flex; align-items: center; gap: 4px; font: 600 var(--fs-xs) var(--font-ui); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .card.locked { opacity: 0.5; }
 .lockbadge { position: absolute; right: 4px; top: 4px; color: var(--ink-2); }
@@ -165,14 +165,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .classhelp[open] { max-height: 220px; overflow: auto; }
 
 /* HUD zones of UI revision 6 section 4.1. Every HUD part owns one; only popovers sit above them. */
-.z-top { position: absolute; left: 10px; right: 10px; top: 10px; height: 44px; }
-.z-rail { position: absolute; left: 10px; top: 64px; width: 48px; max-height: calc(100vh - 128px); }
-.z-flyout { position: absolute; left: 66px; top: 64px; width: 264px; max-height: calc(100vh - 128px); box-sizing: border-box; }
-.z-right { position: absolute; right: 10px; top: 64px; width: 300px; max-height: calc(100vh - 64px - var(--right-reserve, 220px)); box-sizing: border-box; display: flex; flex-direction: column; z-index: 6; }
+.z-top { position: absolute; left: calc(10px * var(--ui)); right: calc(10px * var(--ui)); top: calc(10px * var(--ui)); height: calc(44px * var(--ui)); }
+.z-rail { position: absolute; left: calc(10px * var(--ui)); top: calc(64px * var(--ui)); width: calc(48px * var(--ui)); max-height: calc(100vh - 128px * var(--ui)); }
+.z-flyout { position: absolute; left: calc(66px * var(--ui)); top: calc(64px * var(--ui)); width: calc(264px * var(--ui)); max-height: calc(100vh - 128px * var(--ui)); box-sizing: border-box; }
+.z-right { position: absolute; right: calc(10px * var(--ui)); top: calc(64px * var(--ui)); width: calc(300px * var(--ui)); max-height: calc(100vh - (64px + var(--right-reserve, 220px)) * var(--ui)); box-sizing: border-box; display: flex; flex-direction: column; z-index: 6; }
 .z-right > .pn-body { flex: 1 1 auto; }
-.z-map { position: absolute; right: 10px; bottom: 70px; width: 220px; height: 140px; box-sizing: border-box; }
-.z-task { position: absolute; bottom: 10px; height: 44px; left: calc((66px + 100vw - 230px) / 2); transform: translateX(-50%); max-width: calc(100vw - 66px - 230px - 20px); box-sizing: border-box; }
-.z-mapbtn { position: absolute; right: 10px; bottom: 10px; width: 100px; height: 44px; }
+.z-map { position: absolute; right: calc(10px * var(--ui)); bottom: calc(70px * var(--ui)); width: calc(220px * var(--ui)); height: calc(140px * var(--ui)); box-sizing: border-box; }
+.z-task { position: absolute; bottom: calc(10px * var(--ui)); height: calc(44px * var(--ui)); left: calc((66px * var(--ui) + 100vw - 230px * var(--ui)) / 2); transform: translateX(-50%); max-width: calc(100vw - 316px * var(--ui)); box-sizing: border-box; }
+.z-mapbtn { position: absolute; right: calc(10px * var(--ui)); bottom: calc(10px * var(--ui)); width: calc(100px * var(--ui)); height: calc(44px * var(--ui)); }
 
 /* Task bar (UI revision 6 section 5.7). */
 .taskbar { display: flex; align-items: center; gap: 2px; padding: 0 5px; z-index: 6; white-space: nowrap; }
@@ -185,7 +185,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 /* Top bar (UI revision 6 section 5.3). */
 .topbar { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 7px; z-index: 7; white-space: nowrap; }
 .tb-brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 220px; }
-.tb-tag { width: 30px; height: 30px; flex: none; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--on-brand, #fff); font: 800 9px var(--font-ui); letter-spacing: .02em; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 2px 0 color-mix(in srgb, var(--brand) 60%, #000); }
+.tb-tag { width: 30px; height: 30px; flex: none; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--on-brand, #fff); font: 800 var(--fs-xs) var(--font-ui); letter-spacing: .02em; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #000)); box-shadow: 0 2px 0 color-mix(in srgb, var(--brand) 60%, #000); }
 .tb-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .tb-name b { font: 700 var(--fs-md) var(--font-ui); }
 .tb-name small { font-size: var(--fs-xs); color: var(--ink-2); }
@@ -216,7 +216,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .pop-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: var(--fs-sm); }
 .pop-row:last-child { border-bottom: 0; }
 /* A management sheet opens from the left beside the rail and covers at most half the screen (section 5.7); wide planners may take more, up to the right panel. */
-.z-sheet { position: absolute; left: 66px; top: 64px; width: max(50vw, min(860px, calc(100vw - 66px - 320px))); max-width: calc(100vw - 76px); max-height: calc(100vh - 128px); box-sizing: border-box; z-index: 20; }
+.z-sheet { position: absolute; left: calc(66px * var(--ui)); top: calc(64px * var(--ui)); width: max(50vw, min(860px * var(--ui), calc(100vw - 386px * var(--ui)))); max-width: calc(100vw - 76px * var(--ui)); max-height: calc(100vh - 128px * var(--ui)); box-sizing: border-box; z-index: 20; }
 .rp { font-size: var(--fs-sm); }
 
 /* Area bulldoze checklist (UI revision 6 section 5.6). */

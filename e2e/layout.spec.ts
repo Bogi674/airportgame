@@ -96,3 +96,31 @@ for (const [w, h, scale] of [
     expect(errors).toEqual([]);
   });
 }
+
+/** The top bar and the task bar hold their content at a raised scale, and the top bar zone grows with it. */
+for (const [w, h, scale] of [
+  [1440, 900, 150],
+  [1280, 720, 125],
+] as const) {
+  test(`top bar and task bar fit their content at ${w} by ${h} with UI scale ${scale}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript((pct: number) => localStorage.setItem('airfield.uiScale', String(pct)), scale);
+    await page.setViewportSize({ width: w, height: h });
+    await startNewGame(page);
+    for (const id of ['top-bar', 'task-bar']) {
+      const fit = await page.getByTestId(id).evaluate((el) => ({
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+        sh: el.scrollHeight,
+        ch: el.clientHeight,
+      }));
+      expect(fit.sw, `${id} content width`).toBeLessThanOrEqual(fit.cw + 1);
+      expect(fit.sh, `${id} content height`).toBeLessThanOrEqual(fit.ch + 1);
+    }
+    const scaledBox = await page.getByTestId('top-bar').boundingBox();
+    await page.evaluate(() => document.documentElement.style.setProperty('--ui', '1'));
+    const baseBox = await page.getByTestId('top-bar').boundingBox();
+    expect(scaledBox && baseBox && scaledBox.height > baseBox.height).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
