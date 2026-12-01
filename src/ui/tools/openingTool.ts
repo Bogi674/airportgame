@@ -1,6 +1,6 @@
 import { TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import type { GhostShape } from '@shared/ghost';
-import { OPENING_IDS, openingSpan, swingRect, type Opening } from '@shared/openings';
+import { openingSpan, swingRect, WALL_HALF_M, type Opening } from '@shared/openings';
 import { cornerWorld, gridAxes, rectWorld, type TerminalEdit } from '@shared/terminalOps';
 
 /** A cursor position in fractional cells of a grid. */
@@ -11,9 +11,6 @@ interface CellPoint {
 
 /** How far from a wall center line a click still picks the door or window on it, in meters. */
 const PICK_TOLERANCE_M = 0.6;
-
-/** Half the wall thickness drawn around the span of a ghost, in meters. */
-const WALL_HALF_M = 0.3;
 
 /** Kind index of the door or window of a size: 0 small, 1 medium, 2 large. Windows follow the three doors. */
 export const openingKindOf = (window: boolean, size: number): number => (window ? 3 : 0) + size;
@@ -99,6 +96,3 @@ export function openingGhostShapes(g: TerminalGrid, o: Opening): GhostShape[] {
   shapes.push(openingOutline(g, o));
   return shapes;
 }
-
-/** Catalog id of a kind, such as door.m. */
-export const openingId = (kind: number): string => OPENING_IDS[kind] ?? OPENING_IDS[1]!;

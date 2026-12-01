@@ -52,6 +52,19 @@ describe('flipOpening (T99)', () => {
   });
 });
 
+describe('flipOpening determinism (T99)', () => {
+  it('hashes the same over 2000 ticks with a flip in the command log', () => {
+    const hashOf = (): number => {
+      const sim = terminal();
+      expect(edit(sim, { op: 'opening', x0: 50, y0: 40, x1: 51, y1: 40, variant: 1, side: 1, flip: 0 })).toEqual([]);
+      expect(edit(sim, flipEdit({ h: 1, x: 50, y: 40 }))).toEqual([]);
+      for (let i = 0; i < 2000; i++) sim.step();
+      return sim.stateHash();
+    };
+    expect(hashOf()).toBe(hashOf());
+  });
+});
+
 describe('opening tool edge pick (T99)', () => {
   it('puts a single opening on the edge under the cursor, horizontal near a horizontal line', () => {
     expect(openingAtCursor({ cx: 10.4, cy: 5.1 }, 1, 0, 0)).toEqual({ h: 1, x: 10, y: 5, kind: 1, side: 0, flip: 0 });

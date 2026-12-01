@@ -2868,7 +2868,7 @@ export class ToolController {
   private previewOpening(p: Pt): void {
     const st = useToolStore.getState();
     const hint = isWindowKind(st.openingKind) ? 'hint.terminal.window' : 'hint.terminal.opening';
-    const g = this.dragging && this.tGrid ? this.tGrid : this.buildingAt(p);
+    const g = this.buildingAt(p);
     const env = this.env();
     if (!g || !env) {
       this.deps.setGhost(null);
@@ -2876,7 +2876,7 @@ export class ToolController {
       return;
     }
     const c = worldToCell(g, p.x, p.y);
-    const o = openingAtCursor(this.dragging && this.tStart ? this.tStart : c, st.openingKind, st.openingSide, st.openingFlip);
+    const o = openingAtCursor(c, st.openingKind, st.openingSide, st.openingFlip);
     const plan = planEdit(g, openingEdit(o), env);
     const name = FIXTURE_CATALOG.assets.find((a) => a.id === OPENING_IDS[o.kind])?.name ?? '';
     st.set({ buy: null });
