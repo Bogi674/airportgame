@@ -3,7 +3,7 @@
 Status: asked for by the user on 2026-11-25. Values marked **Confirm** are proposals. The footprint of the check in desk was settled by the owner on 2026-11-25: whole cells only (section 1). Slice 1 (desk sizes, security level 1) is built, slice 2 (doors and windows, section 3) is open.
 Authority: this document overrides `docs/DESIGN_REVISION_5.md` decision 2 (same footprint for every level) for the check in desk, and `docs/TERMINAL_FIXTURES.md` sections 4.1 and 4.2 (level 1 look) and 6 (adds openings). Everything else in Revision 5 stays.
 
-Art lives in `docs/art/rev6/`. Sheet: `docs/art/rev6/sheet_rev6.png`. Generator: `docs/reference/sprite-prototypes/fixtures_rev6.py`. Draw ops: `ops_pack_rev6.json`. Catalog entries: `catalog_rev6.json`. Build task: `handoff/tasks/REV6-terminal-assets.md`.
+Art lives in `docs/art/rev6/`. Sheet: `docs/art/rev6/sheet_rev6.png`. Generator: `docs/reference/sprite-prototypes/fixtures_rev6.py`. Draw ops: `ops_pack_rev6.json`. Catalog entries: `catalog_rev6.json`. Built by T96 to T101 (closed 2026-12-01).
 
 ## 1. Check in desk, three sizes
 

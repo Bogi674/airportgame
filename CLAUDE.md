@@ -14,7 +14,7 @@ Scope: **2D top down only**, desktop browsers. The simulation never depends on t
 | --- | --- |
 | `ROADMAP.md` (repo root) | Always. What is built, the MVP 1 phases, task status and exit criteria. Work on one task at a time |
 | `docs/DESIGN_REVISION_6_UI.md` | First, for any menu, HUD, panel, build menu, popover, token, font or UI layout work. It overrides `docs/UI_DESIGN.md` sections 3, 4 and 5 where they disagree. Its renders are `docs/art/ui_rev6/*.png` and its reference markup is `docs/reference/ui-rev6/` |
-| `docs/DESIGN_REVISION_6.md` | First, for the check in desk sizes and footprint, the security lane level 1 look, and (slice 2, not built yet) doors and windows. It overrides revision 5 decision 2 for the check in desk |
+| `docs/DESIGN_REVISION_6.md` | First, for the check in desk sizes and footprint, the security lane level 1 look, and doors and windows. It overrides revision 5 decision 2 for the check in desk |
 | `docs/DESIGN_REVISION_5.md` | First, for any terminal fixture, prop, furniture, zone, security exit, baggage node or circulation work. It points to `docs/TERMINAL_FIXTURES.md`, `docs/TERMINAL_ZONING.md` and `docs/BAGGAGE.md` and overrides older docs on those subjects |
 | `docs/DESIGN_REVISION_4.md` | First, for any stand, flight planning, airline, ground handling, supporting building, passenger, staff, tenant or event work. It overrides the revisions and docs below where they disagree |
 | `docs/DESIGN_REVISION_3.md` | First, for any aircraft sprite, calibration, stand marking or jet bridge work. It overrides revision 2 and the older docs where they disagree |
