@@ -15,7 +15,7 @@ import { apronArea } from '@shared/apronGeom';
 import { ACCEPT_COMMERCIAL, APPROACHES, CODES, STAND_UPGRADE, SURFACES, type StandUpgrade, type Approach, type CodeLetter, type PadSide, type PushbackDir, type Runway, type Stand, type Surface, type Taxiway } from '@shared/airfield';
 import { AIRCRAFT } from '@data/aircraft';
 import { standRefusal } from '@shared/standSizes';
-import { standFork, standLeadOut } from '@shared/standFork';
+import { standFork, standLeadOut, taxiLanes } from '@shared/standFork';
 import { ClassHelp } from './ClassHelp';
 import { AcceptToggles } from './AcceptToggles';
 import { fixtureLabelAt } from './fixtureLabel';
@@ -237,7 +237,7 @@ function RunwayUpgrade({ r, send }: { r: Runway; send(cmd: Command): void }) {
 /** The taxiway connection line of a stand: the lead in taxiway by name, or a warning that flights cannot use it. */
 function StandLink({ stand, linked }: { stand: Stand; linked: boolean }) {
   const af = useGameStore((s) => s.airfield);
-  const lines = af.taxiways.map((t) => ({ pts: t.points }));
+  const lines = taxiLanes(af.taxiways, af.stands);
   const fork = linked ? standFork(stand, lines) : null;
   const out = fork ? standLeadOut(stand, lines) : null;
   if (!linked) {
@@ -831,7 +831,7 @@ export function ObjectPanel({ send }: Props) {
     const x = af.stands.find((o) => o.id === id);
     if (!x) return null;
     name = x.number;
-    const lines = af.taxiways.map((t) => ({ pts: t.points }));
+    const lines = taxiLanes(af.taxiways, af.stands);
     // A pass through stand with a lead out is left forward, so it has no push back side (T72).
     const leavesForward = standFork(x, lines) !== null && standLeadOut(x, lines) !== null;
     body = (

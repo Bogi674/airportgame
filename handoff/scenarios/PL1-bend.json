@@ -1,0 +1,17 @@
+{
+  "buy": [[2880, 4880, 4400, 5900]],
+  "commands": [
+    { "type": "buildRunway", "x": 3000, "y": 5000, "headingDeg": 90, "lengthM": 2600, "code": "C", "approach": "precision", "surface": "asphalt", "tier": 1 },
+    { "type": "buildTaxiway", "points": [{ "x": 3400, "y": 5200 }, { "x": 4000, "y": 5200 }, { "x": 4000, "y": 5800 }], "code": "C", "kind": "taxiway", "surface": "asphalt", "tier": 1 },
+    { "type": "buildApron", "polygon": [{ "x": 3900, "y": 5040 }, { "x": 4060, "y": 5040 }, { "x": 4060, "y": 5150 }, { "x": 3900, "y": 5150 }], "surface": "concrete", "tier": 1 },
+    { "type": "buildStands", "x": 3945, "y": 5090, "headingDeg": 0, "count": 2, "spacingM": 45, "standType": "remote", "size": "medium" }
+  ],
+  "camera": { "x": 3980, "y": 5150, "zoom": 8 },
+  "hideUi": true,
+  "actions": [
+    { "wait": 1500 },
+    { "shot": "bend-overview" },
+    { "camera": { "x": 3990, "y": 5160, "zoom": 16 } },
+    { "shot": "bend-close" }
+  ]
+}

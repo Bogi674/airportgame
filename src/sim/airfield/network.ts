@@ -3,14 +3,13 @@ import { AIRFIELD } from '@data/index';
 import { atan2Det } from '@shared/trig';
 import { roundCorners } from '@shared/pavement/fillet';
 import { closestOnSegment, segmentIntersection, type Pt } from '@shared/geom';
-import { nearestOnLines, standForks, standLeadOut } from '@shared/standFork';
+import { chooseLanes, nearestOnLines, SNAP_M, standForks, standLeadOut, taxiBendRadius } from '@shared/standFork';
 
 export const EdgeKind = { Taxiway: 0, Taxilane: 1, RapidExit: 2, Runway: 3, StandLeadIn: 4, StandFork: 5, StandLeadOut: 6 } as const;
 /** Taxiway, taxilane and rapid exit edges: the ones aircraft taxi along under their own power. */
 export const isTaxiEdge = (k: number): boolean => k === EdgeKind.Taxiway || k === EdgeKind.Taxilane || k === EdgeKind.RapidExit;
 export const SAMPLE_M = 2;
 const MERGE_M = 3.5;
-const SNAP_M = 7;
 const SURFACE_INDEX: Record<Surface, number> = { dirt: 0, gravel: 1, grass: 2, asphalt: 3, concrete: 4 };
 export const surfaceIndex = (s: Surface): number => SURFACE_INDEX[s];
 
@@ -40,15 +39,6 @@ interface Line {
 
 /** Arc point spacing of the bends inside an edge, finer than the 2 m movement samples. */
 const BEND_STEP_M = 1;
-/** Bends tighter than the half width plus this cannot be laid, as in `buildNode` (`pavement.ts`). */
-const MIN_RADIUS_MARGIN_M = 0.5;
-
-/** The centerline bend radius of a taxiway of this code and width, or 0 when the pavement draws a sharp corner. */
-function bendRadius(code: CodeLetter, widthM: number): number {
-  const r = AIRFIELD.codes[code].turnRadiusM;
-  return r < widthM / 2 + MIN_RADIUS_MARGIN_M ? 0 : r;
-}
-
 const isStandLine = (l: Line): boolean => l.edgeKind === EdgeKind.StandLeadIn || l.edgeKind === EdgeKind.StandFork || l.edgeKind === EdgeKind.StandLeadOut;
 
 /** Where aircraft hold before a runway entry. */
@@ -180,7 +170,7 @@ export class TaxiNetwork {
         standIdx: -1,
         forkStand: -1,
         forkSide: -1,
-        turnR: bendRadius(t.code, t.widthM),
+        turnR: taxiBendRadius(t.code, t.widthM),
       });
     }
     // Extend taxiway ends that touch a runway edge to the entry point on the centerline.
@@ -236,7 +226,16 @@ export class TaxiNetwork {
       forkStand: kind === EdgeKind.StandFork || kind === EdgeKind.StandLeadOut ? idx : -1,
       forkSide: side,
     });
-    const forks = standForks(af.stands, taxiLines);
+    // Forks are built on the lanes `chooseLanes` picks: a lane with a bend fork is rounded now so the fork ends
+    // sit on the network line, unless a branch ends on its bend vertex.
+    const { lanes, upfront } = chooseLanes(taxiLines.map((l) => ({ pts: l.pts, turnR: l.turnR ?? 0 })), af.stands);
+    const forks = standForks(af.stands, lanes);
+    const outs = af.stands.map((s, idx) => (forks[idx] ? standLeadOut(s, lanes) : null));
+    upfront.forEach((up, li) => {
+      if (!up) return;
+      taxiLines[li].pts = lanes[li].pts.map((p) => ({ x: p.x, y: p.y }));
+      taxiLines[li].turnR = 0;
+    });
     this.forkAwayX = new Float64Array(af.stands.length * 2);
     this.forkAwayY = new Float64Array(af.stands.length * 2);
     forks.forEach((f, st) => {
@@ -261,7 +260,7 @@ export class TaxiNetwork {
     // the centerline ahead, driven only forward and only by an aircraft leaving that stand.
     this.standOut = new Uint8Array(af.stands.length);
     af.stands.forEach((s, idx) => {
-      const out = forks[idx] ? standLeadOut(s, taxiLines) : null;
+      const out = outs[idx];
       if (!out) return;
       this.standOut[idx] = 1;
       lines.push(standLine(s, idx, [{ x: s.x, y: s.y }, out.fork], EdgeKind.StandLeadOut, -1));
