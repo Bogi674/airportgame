@@ -66,6 +66,11 @@
    "id": "backOfHouse",
    "name": "Back of house",
    "note": "Janitor room and cleaning kit"
+  },
+  {
+   "id": "openings",
+   "name": "Openings",
+   "note": "Doors and windows on the wall edge, Revision 6"
   }
  ],
  "assets": [
@@ -4352,6 +4357,198 @@
    "ramps": [],
    "sheet": "docs/art/terminal_office_infra_kit.png",
    "generator": "fixtures_building.wet_floor_sign"
+  },
+  {
+   "id": "door.s",
+   "name": "Door, small",
+   "category": "openings",
+   "family": "door",
+   "level": null,
+   "size": [
+    2,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.door_s",
+   "edgeSpan": 1,
+   "nominalOpeningM": 1.0,
+   "clearM": 0.9,
+   "swingRadiusM": 0.9,
+   "walkable": true
+  },
+  {
+   "id": "door.m",
+   "name": "Door, medium",
+   "category": "openings",
+   "family": "door",
+   "level": null,
+   "size": [
+    2,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.door_m",
+   "edgeSpan": 1,
+   "nominalOpeningM": 2.0,
+   "clearM": 1.88,
+   "swingRadiusM": 0.91,
+   "walkable": true
+  },
+  {
+   "id": "door.l",
+   "name": "Door, large",
+   "category": "openings",
+   "family": "door",
+   "level": null,
+   "size": [
+    4,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.door_l",
+   "edgeSpan": 2,
+   "nominalOpeningM": 4.0,
+   "clearM": 3.2,
+   "swingRadiusM": 0,
+   "walkable": true
+  },
+  {
+   "id": "window.s",
+   "name": "Window, small",
+   "category": "openings",
+   "family": "window",
+   "level": null,
+   "size": [
+    2,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.window_s",
+   "edgeSpan": 1,
+   "nominalOpeningM": 1.0,
+   "clearM": 0,
+   "swingRadiusM": 0,
+   "walkable": false
+  },
+  {
+   "id": "window.m",
+   "name": "Window, medium",
+   "category": "openings",
+   "family": "window",
+   "level": null,
+   "size": [
+    2,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.window_m",
+   "edgeSpan": 1,
+   "nominalOpeningM": 2.0,
+   "clearM": 0,
+   "swingRadiusM": 0,
+   "walkable": false
+  },
+  {
+   "id": "window.l",
+   "name": "Window, large",
+   "category": "openings",
+   "family": "window",
+   "level": null,
+   "size": [
+    4,
+    0.6
+   ],
+   "grid": "edge",
+   "mount": "edge",
+   "zones": [
+    "public",
+    "commercial",
+    "secure",
+    "international",
+    "staff"
+   ],
+   "gameKey": null,
+   "newKey": null,
+   "stats": {},
+   "confirm": [],
+   "ramps": [],
+   "sheet": null,
+   "generator": "fixtures_rev6.window_l",
+   "edgeSpan": 2,
+   "nominalOpeningM": 4.0,
+   "clearM": 0,
+   "swingRadiusM": 0,
+   "walkable": false
   }
  ]
 }

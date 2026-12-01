@@ -91,8 +91,8 @@ const assetSchema = z.strictObject({
   level: z.number().int().min(1).max(3).nullable(),
   /** Width and depth in meters, rotation 0. */
   size: z.tuple([z.number().positive(), z.number().positive()]),
-  /** cell snaps to the 2 m terminal grid, sub to the 0.5 m prop grid. */
-  grid: z.enum(['cell', 'sub']),
+  /** cell snaps to the 2 m terminal grid, sub to the 0.5 m prop grid, edge to a wall edge (openings). */
+  grid: z.enum(['cell', 'sub', 'edge']),
   mount: z.enum(['floor', 'floorLayer', 'wall', 'edge', 'overhead', 'desktop']),
   zones: z.array(z.enum(['public', 'commercial', 'secure', 'international', 'staff', 'apron'])).min(1),
   /** Existing entry of FIXTURE_KEYS in src/shared/business.ts, or null. */
@@ -109,6 +109,16 @@ const assetSchema = z.strictObject({
   cells: z.tuple([z.number().int().positive(), z.number().int().positive()]).optional(),
   /** Points where an agent and a passenger stand at a service desk, in meters of the sprite frame (Revision 6). */
   service: z.strictObject({ agent: pt, passenger: pt }).optional(),
+  /** Openings: wall length in 2 m cells the opening spans, 1 or 2 (Revision 6, docs/DESIGN_REVISION_6.md). */
+  edgeSpan: z.union([z.literal(1), z.literal(2)]).optional(),
+  /** Openings: clear opening width in meters. */
+  nominalOpeningM: z.number().nonnegative().optional(),
+  /** Openings: walkable clear width in meters, 0 for windows. */
+  clearM: z.number().nonnegative().optional(),
+  /** Openings: door leaf swing radius in meters, a no build zone. 0 when the opening has no swing. */
+  swingRadiusM: z.number().nonnegative().optional(),
+  /** Openings: true when people walk through the opening. */
+  walkable: z.boolean().optional(),
   /** Baggage ramp cells in 2 m cells relative to the footprint, see docs/BAGGAGE.md section 3.5. */
   ramps: z.array(z.strictObject({ cell: z.tuple([z.number().int(), z.number().int()]), dir: z.enum(['in', 'out']) })),
   sheet: z.string().nullable(),

@@ -6,6 +6,7 @@ import circulation from '../src/data/fixtures/sprites/circulation.json';
 import decoration from '../src/data/fixtures/sprites/decoration.json';
 import lounge from '../src/data/fixtures/sprites/lounge.json';
 import office from '../src/data/fixtures/sprites/office.json';
+import openings from '../src/data/fixtures/sprites/openings.json';
 import processing from '../src/data/fixtures/sprites/processing.json';
 import screens from '../src/data/fixtures/sprites/screens.json';
 import seating from '../src/data/fixtures/sprites/seating.json';
@@ -18,7 +19,7 @@ import { dropOutCell } from '../src/shared/baggageNodes';
 import { frontStep } from '../src/shared/useArea';
 import { fixtureCatalogSchema, fixtureSpritePackSchema, type FixtureOp } from '../src/data/schemas';
 
-const PACKS = { backOfHouse, baggage, circulation, decoration, lounge, office, processing, screens, seating, service, vending, washroom, zoning };
+const PACKS = { backOfHouse, baggage, circulation, decoration, lounge, office, openings, processing, screens, seating, service, vending, washroom, zoning };
 const catalog = fixtureCatalogSchema.parse(catalogJson);
 const packs = Object.fromEntries(Object.entries(PACKS).map(([k, v]) => [k, fixtureSpritePackSchema.parse(v)]));
 
@@ -156,5 +157,17 @@ describe('check in desk sizes (Revision 6)', () => {
     const sec = catalog.assets.filter((a) => a.family === 'security');
     expect(sec.map((a) => a.stats.staff)).toEqual([4, 5, 4]);
     expect(sec.map((a) => a.stats.throughputPerHour)).toEqual([300, 360, 450]);
+  });
+
+  it('holds the six Revision 6 openings on the wall edge with their clear widths and swings', () => {
+    const open = catalog.assets.filter((a) => a.category === 'openings');
+    expect(open.map((a) => a.id).sort()).toEqual(['door.l', 'door.m', 'door.s', 'window.l', 'window.m', 'window.s']);
+    for (const a of open) {
+      expect(a.grid, a.id).toBe('edge');
+      expect(a.edgeSpan, a.id).toBe(a.id.endsWith('.l') ? 2 : 1);
+      expect(a.walkable, a.id).toBe(a.family === 'door');
+      expect((a.swingRadiusM ?? 0) > 0, a.id).toBe(a.id === 'door.s' || a.id === 'door.m');
+      expect(packs.openings.assets[a.id].size, a.id).toEqual(a.size);
+    }
   });
 });

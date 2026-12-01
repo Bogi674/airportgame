@@ -22,6 +22,7 @@
   "glassPerEdge": 700,
   "doorPerEdge": 1500,
   "staffDoorPerEdge": 2500,
+  "openingCost": { "door.s": 1000, "door.m": 1500, "door.l": 6000, "window.s": 500, "window.m": 900, "window.l": 1800 },
   "atcRangeM": 3500,
   "transitionPadCells": 2,
   "airsideProbeM": 40,

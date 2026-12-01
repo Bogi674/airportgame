@@ -40,6 +40,7 @@ CATEGORIES = [
     ("office", "Airline offices", "Computers, desks, meeting, pantry and executive"),
     ("circulation", "Circulation", "Escalators, stairs, elevators and travelators"),
     ("backOfHouse", "Back of house", "Janitor room and cleaning kit"),
+    ("openings", "Openings", "Doors and windows on the wall edge, Revision 6"),
 ]
 
 E = []
@@ -347,6 +348,20 @@ for id_, name, fn, w, h, kw, mount in (
     add(f"boh.{id_}", name, "backOfHouse", fn, w, h, kw, mount=mount, zones=STAFF, sheet=S_O, newKey="bohProp",
         stats=dict(cleanerBase=2) if id_ == "janitorRoom" else {}, confirm=["cleanerBase"] if id_ == "janitorRoom"
         else [])
+
+# ---------------- openings (Revision 6, docs/DESIGN_REVISION_6.md) ---------------------------------------------------
+# Edge assets sit on a wall edge. edgeSpan is the count of 2 m wall cells, nominalOpeningM the clear opening and
+# clearM the walkable clear width (0 for windows). swingRadiusM is the door leaf swing, a no build zone.
+for id_, name, fn, w, h, kw, span, nominal, clear, swing, walk in (
+        ("door.s", "Door, small", r6.door_s, 2, 0.6, {}, 1, 1.0, 0.9, 0.9, True),
+        ("door.m", "Door, medium", r6.door_m, 2, 0.6, {}, 1, 2.0, 1.88, 0.91, True),
+        ("door.l", "Door, large", r6.door_l, 4, 0.6, {}, 2, 4.0, 3.2, 0, True),
+        ("window.s", "Window, small", r6.window_s, 2, 0.6, {}, 1, 1.0, 0, 0, False),
+        ("window.m", "Window, medium", r6.window_m, 2, 0.6, {}, 1, 2.0, 0, 0, False),
+        ("window.l", "Window, large", r6.window_l, 4, 0.6, {}, 2, 4.0, 0, 0, False)):
+    add(id_, name, "openings", _rev6(fn.__name__), w, h, dict(rev6=True), family=id_.split(".")[0], grid="edge",
+        mount="edge", zones=ALL,
+        extra=dict(edgeSpan=span, nominalOpeningM=nominal, clearM=clear, swingRadiusM=swing, walkable=walk))
 
 
 def _run(e, kw):
