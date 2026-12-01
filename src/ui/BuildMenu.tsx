@@ -21,9 +21,9 @@ import { PROP_CATEGORIES, propCost, propsOfCategory } from '@shared/props';
 import { useState } from 'preact/hooks';
 import { Chevron, TitleBar, type Group } from './kit';
 
-type ToolState = ReturnType<typeof useToolStore.getState>;
+export type ToolState = ReturnType<typeof useToolStore.getState>;
 
-interface Item {
+export interface Item {
   id: string;
   thumb: string;
   icon: IconName;
@@ -512,6 +512,28 @@ function itemName(c: Category, tab: Tab, it: Item): string {
   if (spec) return spec.name;
   if (it.name) return it.name;
   return tDynamic(`menu.${tabKey(c, tab)}.${it.id}` as StringKey);
+}
+
+/** The menu card the armed tool came from, for the right panel's title, thumbnail, size choice and price (UI revision 6 section 5.6). */
+export interface ArmedItem {
+  group: Group;
+  icon: IconName;
+  name: string;
+  item: Item;
+  variant: Variant | undefined;
+}
+
+/** Finds the card that is on for the tool state, looking in the open category first. */
+export function armedItem(s: ToolState): ArmedItem | null {
+  const cats = [...CATEGORIES.filter((c) => c.id === s.category), ...CATEGORIES.filter((c) => c.id !== s.category)];
+  for (const c of cats) {
+    for (const tab of c.tabs) {
+      for (const item of tab.items) {
+        if (item.active?.(s)) return { group: c.group, icon: c.icon, name: itemName(c, tab, item), item, variant: item.variants?.find((v) => v.on(s)) };
+      }
+    }
+  }
+  return null;
 }
 
 /** Coin glyph beside prices, the only use of the gold token. */

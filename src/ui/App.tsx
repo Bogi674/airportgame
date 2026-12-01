@@ -8,6 +8,7 @@ import type { Speed } from '@shared/time';
 import { SimClient } from '../worker/client';
 import { alertText, ALERT_CODES, parseEvent, severityOf } from './alerts';
 import { BuildMenu } from './BuildMenu';
+import { BuildPanel } from './BuildPanel';
 import { ConfirmPopup } from './ConfirmPopup';
 import { AreaBulldoze } from './AreaBulldoze';
 import { DemolishConfirm } from './DemolishConfirm';
@@ -494,6 +495,7 @@ export function App() {
           {!store.parcelOverlay && <ToolRail onUndo={() => client.send({ type: 'undo' })} onRedo={() => client.send({ type: 'redo' })} />}
           {!store.parcelOverlay && <Guide />}
           {!store.parcelOverlay && <ObjectPanel send={(c) => client.send(c)} />}
+          {!store.parcelOverlay && <BuildPanel />}
           {store.parcelOverlay && (
             <div data-testid="land-banner" class="pn" style="position:absolute;left:50%;top:64px;transform:translateX(-50%);padding:8px 14px;z-index:6;display:flex;gap:12px;align-items:center">
               <b style="letter-spacing:0.14em;text-transform:uppercase;font-size:11px;color:var(--accent)">{t('land.title')}</b>

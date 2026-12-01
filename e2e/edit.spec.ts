@@ -33,9 +33,10 @@ test('extends a runway with the runway tool and changes its class from the inspe
   await page.evaluate(() => {
     const c = window.__renderer?.camera;
     if (c) {
-      c.x = 4000;
+      // The right panel covers the map beside it, so the clicked points sit left of it.
+      c.x = 4300;
       c.y = 5000;
-      c.zoom = 0.5;
+      c.zoom = 0.45;
       c.rotation = 0;
     }
   });
@@ -53,6 +54,8 @@ test('extends a runway with the runway tool and changes its class from the inspe
   await page.keyboard.press('Escape');
   const mid = await screenOf(page, 3800, 5000);
   await page.mouse.click(box.x + mid.x, box.y + mid.y);
+  // The edit form opens from the Edit button of the Select panel.
+  await page.getByTestId('select-edit').click();
   await expect(page.getByTestId('runway-upgrade')).toBeVisible();
   await page.getByTestId('rw-class').selectOption('D');
   await page.getByTestId('rw-apply').click();

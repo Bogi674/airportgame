@@ -146,6 +146,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
 
     toolActions.confirm = () => controller.confirm();
     toolActions.cancel = () => controller.cancel();
+    toolActions.escape = () => void controller.key(new KeyboardEvent('keydown', { key: 'Escape' }));
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
@@ -232,6 +233,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
       unsubscribe();
       toolActions.confirm = () => undefined;
       toolActions.cancel = () => undefined;
+      toolActions.escape = () => undefined;
       unsubSelection();
       unsubAirfield();
       unsubGrid();
