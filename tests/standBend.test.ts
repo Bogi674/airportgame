@@ -67,8 +67,8 @@ describe('stand lead in on a taxiway bend (PL1)', () => {
   });
 });
 
-/** Ends 4.5 m from the bend vertex, inside SNAP_M of it but too far from the rounded curve to snap onto it. */
-const BRANCH: Pt[] = [{ x: 3996, y: 5204 }, { x: 4300, y: 5204 }];
+/** Starts exactly on the bend vertex, 7.5 m from the rounded curve (R of code C), so only the vertex joins it. */
+const BRANCH: Pt[] = [{ x: 4000, y: 5200 }, { x: 4300, y: 5200 }];
 
 function scene(opts: { standX?: number; extend?: boolean } = {}) {
   const sim = ownedSim();

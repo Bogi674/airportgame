@@ -37,7 +37,7 @@ import { planFor, smoothCorners } from '@render/markings/taxiPlan';
 import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type TaxiNode } from '@shared/pavement/snap';
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
-import { standLeadTaxiways } from '@shared/standFork';
+import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
 import { snapStandRow } from '@shared/standSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
@@ -1980,7 +1980,7 @@ export class ToolController {
   private standProblem(s: Stand): Problem | null {
     const slot = standSlot(s.size);
     if (!slot) return { code: 'stand.taxiwayClearance' };
-    if (standTaxiwayClash(standBox(s, slot), standLeadTaxiways(s, this.af.taxiways), this.af.taxiways, AIRFIELD.codes, STAND_SIZES[s.size].wingtipClearanceM)) return { code: 'stand.taxiwayClearance' };
+    if (standTaxiwayClash(standBox(s, slot), standLeadTaxiways(s, this.af.taxiways, taxiLanes(this.af.taxiways, this.af.stands)), this.af.taxiways, AIRFIELD.codes, STAND_SIZES[s.size].wingtipClearanceM)) return { code: 'stand.taxiwayClearance' };
     const half = STAND_SIZES[s.size].widthM / 2;
     for (const o of this.af.stands) {
       if (Math.hypot(o.x - s.x, o.y - s.y) < STAND_SIZES[o.size].widthM / 2 + half - 0.5) return { code: 'standOverlap' };

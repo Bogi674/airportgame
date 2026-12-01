@@ -108,6 +108,11 @@ export function chooseLanes(inputs: readonly LaneInput[], stands: readonly ForkS
   return { lanes, upfront };
 }
 
+/** The lanes of taxiways for a list of stands, uncached: for the sim, which must not depend on cache state. */
+export function chooseTaxiLanes(taxiways: readonly Taxiway[], stands: readonly ForkStand[]): Polyline[] {
+  return chooseLanes(taxiways.map((t) => ({ pts: t.points, turnR: taxiBendRadius(t.code, t.widthM) })), stands).lanes;
+}
+
 const laneCache = new WeakMap<object, WeakMap<object, Polyline[]>>();
 
 /** Lanes of an airfield's taxiways for a list of stands, cached per pair of lists. */
@@ -119,7 +124,7 @@ export function taxiLanes(taxiways: readonly Taxiway[], stands: readonly ForkSta
   }
   let lanes = byStands.get(stands);
   if (!lanes) {
-    lanes = chooseLanes(taxiways.map((t) => ({ pts: t.points, turnR: taxiBendRadius(t.code, t.widthM) })), stands).lanes;
+    lanes = chooseTaxiLanes(taxiways, stands);
     byStands.set(stands, lanes);
   }
   return lanes;
@@ -273,8 +278,7 @@ export function standLeadOut(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 
 }
 
 /** Ids of the taxiways a stand leads into: the lead in, and the lead out of a pass through stand. */
-export function standLeadTaxiways(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 'type'>, taxiways: readonly Taxiway[]): number[] {
-  const lines = taxiLanes(taxiways, [s]);
+export function standLeadTaxiways(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 'type'>, taxiways: readonly Taxiway[], lines: readonly Polyline[]): number[] {
   const out: number[] = [];
   const fork = standFork(s, lines);
   if (fork) out.push(taxiways[fork.lane].id);
