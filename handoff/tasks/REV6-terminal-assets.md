@@ -56,7 +56,7 @@ Art swap only. Footprint, stats, officers, throughput, ramp rules and upgrade pa
 5. Swing arcs (`swing: true`) are a no build zone for fixtures, props and ramp cells, and are walkable for people. Large doors and all windows have none.
 6. Walking: doors are walkable edges and windows are blocked edges. Edge capacity scales with `clearM`. Keep the current door rate for the medium door and scale from it. **Confirm** the rate with the owner, use the scaled value with a note in `handoff/QUESTIONS.md`.
 7. Zones: an opening between two zones follows the existing breach rules. A door is a breach unless it is a staff door or inside a transition fixture. A window never breaches, like glass. Large doors on an exterior wall are valid terminal entrances.
-8. Prices, upkeep and build time are not set. Put the six assets in `src/data/business.json` with a `TODO price` marker and add them to the decision batch.
+8. (Done, T100.) Prices set by the owner on 2026-12-01 in `src/data/business.json` `terminal.openingCost`; no upkeep, built at once.
 
 ## Step 4b: UI
 
