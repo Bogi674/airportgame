@@ -351,10 +351,10 @@ Every apron scene, in game and in reference art, must pass:
 | `docs/art/terminal_kit.png` | Floors, walls and fixtures |
 | `docs/art/apron_scene.png` | First airfield sample, superseded by the stand sheet for markings |
 | `docs/art/terminal_processing_kit.png` | Check in, passport control and gate desk in three levels, kiosk, self bag drop, automated passport gate, detail tiers |
-| `docs/art/terminal_security_kit.png` | Security lane in three levels |
+| `docs/art/terminal_security_kit.png` | Security lane in three levels, level 1 with the Revision 6 art |
 | `docs/art/terminal_furniture_kit.png` | Seating, lounge furniture, washrooms |
 | `docs/art/terminal_amenities_kit.png` | Decoration, vending, screens and signs, airport service items |
-| `docs/art/terminal_office_infra_kit.png` | Airline offices, escalators, stairs, elevators, travelators, janitor room |
+| `docs/art/terminal_office_infra_kit.png` | Airline offices, escalators, stairs, elevators, travelators, janitor room, doors and windows (Revision 6) |
 | `docs/art/terminal_zones_kit.png` | Zone types, transition fixtures, zoned terminal (`docs/TERMINAL_ZONING.md`) |
 | `docs/art/rev6/sheet_rev6.png` | Revision 6: check in desk in three sizes, security checkpoint level 1, doors and windows (`docs/DESIGN_REVISION_6.md`). Source `docs/art/rev6/sheet_rev6.svg`. Doors and windows are not in the game yet |
 | `docs/art/baggage_kit.png` | Ramp stubs, baggage nodes, link overlay, automatic chain (`docs/BAGGAGE.md`) |

@@ -1,6 +1,7 @@
 """Reference sheets for the terminal fixture kit. Writes SVG and PNG into docs/art/.
 
-Run from this folder:  python3 terminal_sheets.py  (needs rsvg-convert on the path)
+Run from this folder:  python3 terminal_sheets.py  (rsvg-convert on the path, or playwright on NODE_PATH and
+CHROME_PATH pointing at a Chrome binary as the fallback)
 """
 import math
 import os
@@ -17,6 +18,8 @@ import people2 as pp
 import air2
 import specs2
 import surfaces
+import export_fixtures as ex
+import fixture_ops as FO
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "art")
 BG, PANEL, CARD, MUTED, WHITE = "#1e232b", "#262d37", "#2e3642", "#aab3bf", "#ffffff"
@@ -153,15 +156,61 @@ def header(title, sub):
     return text(40, 52, title, 30, WHITE, "bold") + text(40, 82, sub, 15, MUTED)
 
 
+NODE_RASTER = """
+const fs = require('fs');
+const { chromium } = require('playwright');
+(async () => {
+  const [svgPath, pngPath] = process.argv.slice(1);
+  const svg = fs.readFileSync(svgPath, 'utf8');
+  const exe = process.env.CHROME_PATH;
+  const browser = await chromium.launch(exe ? { executablePath: exe, args: ['--no-sandbox'] } : {});
+  const page = await browser.newPage({ deviceScaleFactor: 1 });
+  await page.setContent('<html><body style="margin:0">' + svg + '</body></html>');
+  await page.locator('svg').first().screenshot({ path: pngPath });
+  await browser.close();
+})();
+"""
+
+
+def rasterize(svg_path, png_path):
+    """SVG to PNG at 1 px per unit. rsvg-convert first. Without it, headless Chrome through Playwright renders
+    the same file (playwright on NODE_PATH, CHROME_PATH for a system Chrome)."""
+    try:
+        subprocess.run(["rsvg-convert", svg_path, "-o", png_path], check=True)
+    except FileNotFoundError:
+        subprocess.run(["node", "-e", NODE_RASTER, svg_path, png_path], check=True)
+
+
 def write(name, W, H, body):
     import fixtures_zoning
-    defs = floor_defs() + fc.defs() + air2.defs() + surfaces.surface_defs() + fixtures_zoning.zone_defs()
+    defs = floor_defs() + fc.defs() + air2.defs() + surfaces.surface_defs() + fixtures_zoning.zone_defs() + FO.defs()
     doc = svg_doc(W, H, rect(0, 0, W, H, BG) + body, defs)
     svgp = os.path.join("/tmp", name + ".svg")
     open(svgp, "w").write(doc)
     pngp = os.path.join(OUT, name + ".png")
-    subprocess.run(["rsvg-convert", svgp, "-o", pngp], check=True)
+    rasterize(svgp, pngp)
     print("wrote", pngp)
+
+
+def livery_ops(ops, color):
+    """Recolors the livery parts. fLiv is the shade factor applied to the airline color, as in export_fixtures.ops_of."""
+    out = []
+    for o in ops:
+        if "fLiv" in o and "f" in o:
+            f = o["f"]
+            shaded = fc.shade(color, o["fLiv"])
+            o = dict(o, f=dict(f, c=shaded) if isinstance(f, dict) else shaded)
+        out.append(o)
+    return out
+
+
+def rev6_svg(asset_id, ppm, tier=3, livery=None):
+    """Revision 6 art of one asset (fixtures_rev6.py through export_fixtures.rev6_ops) in meters, baked like the
+    exported kit. Output is in meters, the same frame as fixture_core D.svg()."""
+    ops = ex.rev6_ops(asset_id)
+    if livery:
+        ops = livery_ops(ops, livery)
+    return FO.bake(ops, ppm, tier, 0, True)
 
 
 def flow(x0, y0, width, cards, gap=20, row_gap=26):
@@ -192,9 +241,9 @@ def sheet_processing():
                    "80 px per meter, baked shadow from the upper left. Dashed box is the placement footprint.")]
 
     def proc_card(fn, kw, fw, fh, title, ck, lines, people, ramp=False, floor="f_terrazzo", mat=None,
-                  ox=None, oy=None, ah=None, extra_back=""):
+                  ox=None, oy=None, ah=None, extra_back="", art=None, livery=None):
         def draw(x, y):
-            s, _ = bake(fn, px, **kw)
+            s = rev6_svg(art, px, livery=livery) if art else bake(fn, px, **kw)[0]
             pre = ""
             if mat:
                 pre = bake(mat, px)[0]
@@ -213,18 +262,19 @@ def sheet_processing():
     lv = [
         ("Check in desk", 1, ["2 x 2 m, 1 agent, 120 s per party",
                               "Laminate counter, flat scale plate, plain transfer belt, one monitor."]),
-        ("Check in desk", 2, ["2 x 2 m, 1 agent, 105 s per party",
+        ("Check in desk", 2, ["3 x 2 m, 1 agent, 105 s per party",
                               "Stone counters, powered weigh belt with rails, customer display, airline back panel, "
                               "glass divider."]),
-        ("Check in desk", 3, ["2 x 2 m, 1 agent, 95 s per party",
+        ("Check in desk", 3, ["4 x 2 m, 1 agent, 95 s per party",
                               "Curved walnut and stone counters, chrome belt, backlit airline panel, glass fins, "
                               "premium mat. Needed for business class."]),
     ]
     cards = []
     for name, l, lines in lv:
-        cards.append(proc_card(fp.checkin, dict(level=l, livery=fc.LIVERY[0], bag=True), 2, 2, name, l, lines,
+        fw = {1: 2, 2: 3, 3: 4}[l]
+        cards.append(proc_card(None, {}, fw, 2, name, l, lines,
                                [(0.3, 0.44, 180, STAFF["agent"]), (1.25, 1.86, 0, PAX[l - 1])], ramp=True,
-                               mat=fp.checkin_mat if l == 3 else None))
+                               art=f"checkIn.l{l}", livery=fc.LIVERY[0]))
     cards.append(proc_card(fp.kiosk_checkin, dict(livery=fc.LIVERY[1]), 2, 2, "Self check in kiosk", "auto",
                            ["2 x 2 m, no staff, 75 s",
                             "Touch screen in a branded crown, passport scanner, card reader, print slot, privacy "
@@ -328,6 +378,12 @@ def sheet_processing():
 # Sheet 2: security lanes
 # ================================================================================================================
 
+# callout names and positions (meters along the lane) for the Revision 6 level 1 art in fixtures_rev6.py
+SECURITY_L1_PARTS = [("ID check podium", 3.0), ("Tray table", 5.5), ("Walk through detector", 8.1),
+                     ("Single view x-ray", 9.0), ("Hand search mat", 10.1), ("Gravity reclaim", 12.5),
+                     ("Redress bench", 14.6)]
+
+
 def sheet_security():
     px = 70
     W = 1880
@@ -336,8 +392,8 @@ def sheet_security():
                    "conveyor, people walk below it. 70 px per meter, tier 3.")]
     info = {
         1: ("Level 1 Basic lane", ["About 300 passengers per hour (12 s)", "4 officers: pass check, divest, "
-                                   "x-ray operator, search", "Static divest table, single view x-ray, walk "
-                                   "through metal detector, gravity reclaim, tray cart"]),
+                                   "x-ray operator, search", "ID check podium, tray table, single view x-ray, "
+                                   "walk through metal detector, hand search mat, gravity reclaim, redress bench"]),
         2: ("Level 2 Standard lane", ["About 360 passengers per hour (10 s)", "5 officers, adds a bag search "
                                       "officer at the reject table", "Two divest positions, dual view x-ray, "
                                       "glass guides, trace detection table, powered reclaim"]),
@@ -361,8 +417,12 @@ def sheet_security():
     lane_x = 60
     LW = 16 * px
     for lvl in (1, 2, 3):
-        d = D(px, 3)
-        parts = fp.security(d, lvl)
+        if lvl == 1:
+            art, parts = rev6_svg("securityLane.l1", px), SECURITY_L1_PARTS
+        else:
+            d = D(px, 3)
+            parts = fp.security(d, lvl)
+            art = d.svg()
         ppl = "".join(person(*p) for p in people[lvl])
         sec_h = 4 * px + 120
         body.append(section(20, y, W - 40, sec_h, info[lvl][0], ""))
@@ -370,7 +430,7 @@ def sheet_security():
         body.append(g(c, f"translate({fmt(20 + 22 + tw(info[lvl][0], 20) * 1.08 + 14)} {fmt(y + 19)})"))
         ly = y + 56
         body.append(rect(lane_x - 10, ly - 10, LW + 20, 4 * px + 20, "#d9dee4", rx=8))
-        inner = rect(-10 / px, -10 / px, 16 + 20 / px, 4 + 20 / px, "url(#f_secure)") + d.svg() + ppl
+        inner = rect(-10 / px, -10 / px, 16 + 20 / px, 4 + 20 / px, "url(#f_secure)") + art + ppl
         inner += rect(0, 0, 16, 4, "none", "#5b6573", 1 / px, extra=f'stroke-dasharray="{fmt(5 / px)} '
                                                                      f'{fmt(4 / px)}" opacity="0.55"')
         body.append(g(inner, f"translate({lane_x} {ly}) scale({px})"))
@@ -589,6 +649,26 @@ def sheet_amenities():
     write("terminal_amenities_kit", W, int(y), "".join(body))
 
 
+def opening_card(oid, px=80):
+    """A door or window on a wall piece: Revision 6 art, opening and clear width from the exported data."""
+    e = next(a for a in ex.E if a["id"] == oid)
+    fw, _ = e["size"]
+    info = e["extra"]
+    ox, oy = 0.6, 0.4
+    cw = int((fw + 2 * ox) * px)
+    if info["walkable"]:
+        detail = f"swing radius {info['swingRadiusM']:g} m" if info["swingRadiusM"] else "sliding leaves, no swing"
+    else:
+        detail = "glass, not walkable"
+    lines = [f"Opening {info['nominalOpeningM']:g} m, clear width {info['clearM']:g} m", detail]
+
+    def draw(x, y):
+        wall = rect(-ox, 0, ox, 0.6, C["wall"]) + rect(fw, 0, ox, 0.6, C["wall"])
+        s = wall + rev6_svg(oid, px)
+        return card(x, y, cw, int(2.2 * px), px, "f_terrazzo", s, fw, 0.6, ox, oy, e["name"], None, lines)
+    return dict(w=cw, draw=draw)
+
+
 def sheet_building():
     W = 1880
     body = [header("Airline offices and building infrastructure",
@@ -664,6 +744,12 @@ def sheet_building():
                               rot=rot, pre=pre))
     s, yend = flow(40, y + 52, W - 80, cards)
     body.append(section(20, y, W - 40, yend - y + 24, "Building infrastructure"))
+    body.append(s)
+    y = yend + 50
+    openings = [opening_card(oid) for oid in ("door.s", "door.m", "door.l", "window.s", "window.m", "window.l")]
+    s, yend = flow(40, y + 52, W - 80, openings)
+    body.append(section(20, y, W - 40, yend - y + 24, "Doors and windows", "Revision 6 wall edge openings, 80 px per "
+                                                                          "meter, swing arcs dashed"))
     body.append(s)
     y = yend + 50
     write("terminal_office_infra_kit", W, int(y), "".join(body))

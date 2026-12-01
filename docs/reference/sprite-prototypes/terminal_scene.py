@@ -17,7 +17,7 @@ import air2
 import specs2
 import apron_stand
 import fixtures_zoning as fz
-from terminal_sheets import PAX, STAFF, nobag, person, header, BG, MUTED, WHITE, text as _t
+from terminal_sheets import PAX, STAFF, nobag, person, header, BG, MUTED, WHITE, text as _t, rev6_svg
 
 PX = 14.0
 TIER = 2
@@ -42,6 +42,16 @@ def put(fn, x, y, w, h, rot=0, **kw):
     else:
         t = f"translate({fmt(x)} {fmt(y + w)}) rotate(-90)"
     return g(s, t)
+
+
+def put_rev6(asset_id, x, y, livery=None):
+    """Revision 6 art at world (x, y), footprint from the exported catalog size, rotation 0."""
+    OBST.append((x, y, x + CHECKIN_W[asset_id], y + 2))
+    return g(rev6_svg(asset_id, PX, TIER, livery), f"translate({fmt(x)} {fmt(y)})")
+
+
+CHECKIN_W = {"checkIn.l1": 2, "checkIn.l2": 3, "checkIn.l3": 4}
+CHECKIN_PITCH = {"checkIn.l1": 2, "checkIn.l2": 4, "checkIn.l3": 4}
 
 
 def build(write, emit=True):
@@ -89,14 +99,16 @@ def build(write, emit=True):
         Wl.append(rect(111.6, gy, 0.8, 2, "#35557f"))
 
     # ---------------- check in hall -------------------------------------------------------------------------
-    islands = [(4, 3, 1, fc.LIVERY[3]), (12, 4, 2, fc.LIVERY[0]), (22, 4, 3, fc.LIVERY[1])]
+    # Revision 6 desks occupy whole 2 m cells: level 2 and 3 desks are 4 m pitch, so their islands hold fewer desks
+    islands = [(4, 3, 1, fc.LIVERY[3]), (12, 4, 2, fc.LIVERY[0]), (28, 2, 3, fc.LIVERY[1])]
     for x0, n, lvl, liv in islands:
+        asset = f"checkIn.l{lvl}"
+        pitch = CHECKIN_PITCH[asset]
         for k in range(n):
-            x = x0 + 2 * k
-            F.append(put(lambda d: fc.ramp_stub(d, 0, 0, True), x, 2, 2, 2))
-            if lvl == 3:
-                F.append(put(fp.checkin_mat, x, 4, 2, 2))
-            F.append(put(fp.checkin, x, 4, 2, 2, level=lvl, livery=liv, bag=(k % 2 == 0)))
+            x = x0 + pitch * k
+            for c in range(pitch // 2):
+                F.append(put(lambda d: fc.ramp_stub(d, 0, 0, True), x + 2 * c, 2, 2, 2))
+            F.append(put_rev6(asset, x, 4, liv))
             P.append(person(x + 0.3, 4.44, 180, STAFF["agent"] if k % 2 else STAFF["agent2"]))
             P.append(person(x + 1.25, 5.9, 0, PAX[(x0 + k) % 8]))
         qx = x0 + n - 1.8
@@ -163,9 +175,12 @@ def build(write, emit=True):
     }
     for i, lvl in enumerate((3, 2, 1)):
         ly = 13 + 4.4 * i
-        d = D(PX, TIER)
-        fp.security(d, lvl)
-        F.append(g(d.svg(), f"translate(37 {fmt(ly)})"))
+        if lvl == 1:
+            F.append(g(rev6_svg("securityLane.l1", PX, TIER), f"translate(37 {fmt(ly)})"))
+        else:
+            d = D(PX, TIER)
+            fp.security(d, lvl)
+            F.append(g(d.svg(), f"translate(37 {fmt(ly)})"))
         for (x, y, r, rc) in lane_people[lvl]:
             P.append(person(37 + x, ly + y, r, rc))
     # airline offices above security: open office (36 to 48), pantry (48 to 55), executive office (55 to 62)
