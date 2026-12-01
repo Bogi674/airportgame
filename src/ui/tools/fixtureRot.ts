@@ -1,4 +1,5 @@
-import { TRANSITION_KEYS, footprintOf, fixtureKey, type FixtureKey, type TerminalGrid } from '@shared/business';
+import { TRANSITION_KEYS, WALL, footprintOf, fixtureKey, type FixtureKey, type TerminalGrid } from '@shared/business';
+import { OPENING_IDS } from '@shared/openings';
 import { isLeveled } from '@shared/fixtureLevels';
 import { ACROSS, planEdit, ROT_STEP, type Env, type TerminalEdit } from '@shared/terminalOps';
 import { zoneAccess, zoneIssues } from '@shared/terminalZones';
@@ -32,8 +33,9 @@ export function fixtureEdit(x0: number, y0: number, x1: number, y1: number, fixt
   return { op: 'fixture', x0, y0, x1, y1, variant: fixtureId, rot, ...fixtureOptions(fixtureId, level, mode) };
 }
 
-/** Door edit on one grid edge: a plain door (WALL.Door) or a staff door (WALL.StaffDoor). */
+/** Door edit on one grid edge: a plain door becomes a medium door opening, a staff door stays a wall byte (WALL.StaffDoor). */
 export function doorEdit(x0: number, y0: number, x1: number, y1: number, doorType: number): TerminalEdit {
+  if (doorType === WALL.Door) return { op: 'opening', x0, y0, x1, y1, variant: OPENING_IDS.indexOf('door.m'), side: 0, flip: 0 };
   return { op: 'wall', x0, y0, x1, y1, variant: doorType };
 }
 

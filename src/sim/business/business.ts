@@ -38,7 +38,8 @@ import { growBlocked, growCells, growFixture } from '@shared/fixtureGrow';
 import { isLeveled, levelCost,MAX_FIXTURE_LEVEL, upgradeCost, upgradeDays, type FixtureWorks, type LeveledKey } from '@shared/fixtureLevels';
 import type { Pt } from '@shared/geom';
 import type { WalkGraphView } from '@shared/protocol';
-import { DIVERT_LABEL, FIXTURE_COUNT, GA_LABEL, TERMINAL_CELL_M, fixtureKey, isBaggageFixture, TERMINAL_LEVEL_MIN, ZONE, type Prop, type QueueLine, type StaffRow } from '@shared/business';
+import { DIVERT_LABEL, FIXTURE_COUNT, GA_LABEL, TERMINAL_CELL_M, fixtureKey, isBaggageFixture, TERMINAL_LEVEL_MIN, WALL, ZONE, type Prop, type QueueLine, type StaffRow } from '@shared/business';
+import { OPENING_IDS, insertOpening, openingAt } from '@shared/openings';
 import { PROP_STEP_M, cellsOfRect, convertLegacyFixtures, propAt, propCost, propRect, propSpec, propTotals } from '@shared/props';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, planQueueLine, queueFronts, type QueueFront } from '@shared/queueLines';
 import { AUD } from '@shared/terminalZones';
@@ -1009,6 +1010,29 @@ export class Business {
       this.serviceNodes[gi] = rebuildServiceNodes(this.serviceNodes[gi]!, g, this.walkGraphs[gi]!, this.closedCells(g));
     }
     if (n > 0) this.bumpTerminals();
+    return n;
+  }
+
+  /**
+   * Gives every plain Door byte of a save from before version 47 a medium door opening (T97), in array order. The wall
+   * bytes stay as they are, so no walk graph changes. Returns the number of openings added.
+   */
+  convertLegacyDoors(): number {
+    let n = 0;
+    for (const g of this.grids) {
+      for (const h of [1, 0] as const) {
+        const arr = h === 1 ? g.hWall : g.vWall;
+        const stride = h === 1 ? g.w : g.w + 1;
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] !== WALL.Door) continue;
+          const x = g.x0 + (i % stride);
+          const y = g.y0 + Math.floor(i / stride);
+          if (openingAt(g, h, x, y) >= 0) continue;
+          insertOpening(g, { h, x, y, kind: MEDIUM_DOOR, side: 0, flip: 0 });
+          n++;
+        }
+      }
+    }
     return n;
   }
 
@@ -1991,6 +2015,11 @@ export class Business {
         for (const v of q.pts) acc = foldU32(acc, Math.round(v * 2) + 65536);
       }
     }
+    // Openings hash in list order. A default medium door is implied by its Door byte, so it stays out and a converted
+    // version 46 save keeps the hash of the run it came from.
+    for (const g of this.grids) {
+      for (const o of g.openings) if (o.kind !== MEDIUM_DOOR || o.side !== 0 || o.flip !== 0) acc = foldU32(foldU32(foldU32(foldU32(foldU32(acc, o.h + o.kind * 2), o.x + 65536), o.y + 65536), o.side), o.flip);
+    }
     for (const w of this.fixtureWorks) acc = foldU32(foldU32(foldU32(foldU32(foldU32(acc, w.building), w.x + 65536), w.y + 65536), w.to), w.doneTick % 0xffffffff);
     // Queues only enter the hash once someone waits, so idle games keep their hashes.
     if (this.serviceNodes.some((sn) => sn.active > 0 || sn.evictedCount > 0)) {
@@ -2062,6 +2091,8 @@ interface SavedGrid {
   props?: Prop[];
   /** Queue lines, since version 46 (PX5). */
   queueLines?: QueueLine[];
+  /** Doors and windows as [h, x, y, kind, side, flip], since version 47. */
+  openings?: number[][];
   ox: number;
   oy: number;
   headingDeg: number;
@@ -2088,6 +2119,9 @@ interface SavedGrid {
   level?: number;
 }
 
+/** Kind index of the medium door, the one an old Door byte stands for. */
+const MEDIUM_DOOR = OPENING_IDS.indexOf('door.m');
+
 const cellCountOf = (g: TerminalGrid): number => cellCount(g);
 
 /** A stable 32 bit number for a prop asset id, folded character by character. */
@@ -2100,7 +2134,7 @@ function propHashId(asset: string): number {
 const LEGACY_GRID = 160;
 
 function saveGrid(g: TerminalGrid): SavedGrid {
-  return { id: g.id, building: g.building, level: g.level, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, x0: g.x0, y0: g.y0, w: g.w, h: g.h, floor: packTyped(g.floor), zone: packTyped(g.zone), fixture: packTyped(g.fixture), fixtureRot: packTyped(g.fixtureRot), fixtureOff: packTyped(g.fixtureOff), fixtureLevel: packTyped(g.fixtureLevel), fixtureNo: packTyped(g.fixtureNo), fixtureMode: packTyped(g.fixtureMode), hWall: packTyped(g.hWall), vWall: packTyped(g.vWall), leased: packTyped(g.leased), cost: g.cost, props: g.props.map((p) => ({ ...p })), queueLines: g.queueLines.map((q) => ({ pts: q.pts.slice(), cost: q.cost })) };
+  return { id: g.id, building: g.building, level: g.level, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, x0: g.x0, y0: g.y0, w: g.w, h: g.h, floor: packTyped(g.floor), zone: packTyped(g.zone), fixture: packTyped(g.fixture), fixtureRot: packTyped(g.fixtureRot), fixtureOff: packTyped(g.fixtureOff), fixtureLevel: packTyped(g.fixtureLevel), fixtureNo: packTyped(g.fixtureNo), fixtureMode: packTyped(g.fixtureMode), hWall: packTyped(g.hWall), vWall: packTyped(g.vWall), leased: packTyped(g.leased), cost: g.cost, props: g.props.map((p) => ({ ...p })), queueLines: g.queueLines.map((q) => ({ pts: q.pts.slice(), cost: q.cost })), openings: g.openings.map((o) => [o.h, o.x, o.y, o.kind, o.side, o.flip]) };
 }
 
 function loadGrid(sg: SavedGrid): TerminalGrid {
@@ -2126,6 +2160,7 @@ function loadGrid(sg: SavedGrid): TerminalGrid {
   g.cost = sg.cost;
   g.props = (sg.props ?? []).map((p) => ({ ...p }));
   g.queueLines = (sg.queueLines ?? []).map((q) => ({ pts: q.pts.slice(), cost: q.cost }));
+  g.openings = (sg.openings ?? []).map(([h, x, y, kind, side, flip]) => ({ h: h === 1 ? 1 : 0, x: x!, y: y!, kind: kind!, side: side === 1 ? 1 : 0, flip: flip === 1 ? 1 : 0 }));
   return g;
 }
 

@@ -26,6 +26,7 @@ import { cellsOfRect, janitorRooms, propRect } from './props';
 import { fixtureUseCells, fixtureUseProblem, useMask } from './useArea';
 import { labelRooms } from './terminalRooms';
 import { paintTransitionPads, transitionPads } from './transitionPads';
+import { OPENING_IDS, OPENING_WALL, insertOpening, openingAt, openingCost, openingEdges, openingSpan } from './openings';
 import { cosLut, sinLut } from './trig';
 import { travelatorCost } from './travelator';
 import { checkPoint, type BuildContext, type Problem } from './validate';
@@ -34,8 +35,10 @@ const CELL = TERMINAL_CELL_M;
 /** A wall edit spans at most this many edges, a guard against runaway input only. */
 const MAX_WALL_EDGES = 2000;
 const DEG = Math.PI / 180;
+/** Kind index of door.m in OPENING_IDS, the opening a plain Door byte stands for. */
+const MEDIUM_DOOR_KIND = OPENING_IDS.indexOf('door.m');
 
-export type TerminalOp = 'foundation' | 'floor' | 'erase' | 'wall' | 'removeWall' | 'fixture' | 'zone' | 'mode';
+export type TerminalOp = 'foundation' | 'floor' | 'erase' | 'wall' | 'removeWall' | 'fixture' | 'zone' | 'mode' | 'opening';
 
 export interface TerminalEdit {
   op: TerminalOp;
@@ -52,6 +55,10 @@ export interface TerminalEdit {
   level?: number;
   /** Fixture mode, 0 or 1, default 0. The mode op sets it from variant. */
   mode?: number;
+  /** Opening op: the wall side its door swings to, default 0. */
+  side?: 0 | 1;
+  /** Opening op: 1 mirrors the door along the wall, default 0. */
+  flip?: 0 | 1;
 }
 
 /** Column and row step from anchor to tail for each fixture rotation. */
@@ -130,7 +137,24 @@ export function gridAxes(headingDeg: number): { ux: number; uy: number; vx: numb
 
 /** An empty building. Its grid is allocated as edits reach into it. */
 export function newGrid(id: number, ox: number, oy: number, headingDeg: number): TerminalGrid {
-  return { id, building: id, level: 0, ox, oy, headingDeg, x0: 0, y0: 0, w: 0, h: 0, floor: new Uint8Array(0), zone: new Uint8Array(0), fixture: new Uint8Array(0), fixtureRot: new Uint8Array(0), fixtureOff: new Uint8Array(0), fixtureLevel: new Uint8Array(0), fixtureNo: new Uint16Array(0), fixtureMode: new Uint8Array(0), hWall: new Uint8Array(0), vWall: new Uint8Array(0), leased: new Uint8Array(0), cost: 0, props: [], queueLines: [] };
+  return { id, building: id, level: 0, ox, oy, headingDeg, x0: 0, y0: 0, w: 0, h: 0, floor: new Uint8Array(0), zone: new Uint8Array(0), fixture: new Uint8Array(0), fixtureRot: new Uint8Array(0), fixtureOff: new Uint8Array(0), fixtureLevel: new Uint8Array(0), fixtureNo: new Uint16Array(0), fixtureMode: new Uint8Array(0), hWall: new Uint8Array(0), vWall: new Uint8Array(0), leased: new Uint8Array(0), cost: 0, props: [], queueLines: [], openings: [] };
+}
+
+/** Removes the opening covering a logical edge and clears every edge it covered. Returns true when there was one. */
+function removeOpeningAt(g: TerminalGrid, h: 0 | 1, x: number, y: number): boolean {
+  const i = openingAt(g, h, x, y);
+  if (i < 0) return false;
+  const [o] = g.openings.splice(i, 1);
+  for (const [ex, ey] of openingEdges(o!)) {
+    if (h === 1) {
+      const k = hEdgeIndex(g, ex, ey);
+      if (k >= 0) g.hWall[k] = WALL.None;
+    } else {
+      const k = vEdgeIndex(g, ex, ey);
+      if (k >= 0) g.vWall[k] = WALL.None;
+    }
+  }
+  return true;
 }
 
 /** The grid of one floor of one building, or undefined. */
@@ -606,6 +630,37 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
   const horizontal = e.y0 === e.y1;
   const vertical = e.x0 === e.x1;
   if (horizontal === vertical) return none({ code: 'wallStraight' });
+
+  if (e.op === 'opening') {
+    const kind = e.variant;
+    if (!Number.isInteger(kind) || kind < 0 || kind >= OPENING_WALL.length) return none({ code: 'nothingThere' });
+    const span = openingSpan(kind);
+    const refused = span === 2 ? 'needsTwoWallEdges' : 'edgeTaken';
+    const hFlag = horizontal ? 1 : 0;
+    const wallArr = horizontal ? g.hWall : g.vWall;
+    const spots: { idx: number }[] = [];
+    for (let k = 0; k < span; k++) {
+      const x = horizontal ? x0 + k : e.x0;
+      const y = horizontal ? e.y0 : y0 + k;
+      const idx = horizontal ? hEdgeIndex(g, x, y) : vEdgeIndex(g, x, y);
+      const beside = horizontal ? hasFloor(g, x, y - 1) || hasFloor(g, x, y) : hasFloor(g, x - 1, y) || hasFloor(g, x, y);
+      if (idx < 0 || !beside) return none({ code: span === 2 ? 'needsTwoWallEdges' : 'terminalNeedsFoundation' });
+      const w = wallArr[idx]!;
+      if (w !== WALL.None && w !== WALL.Wall && w !== WALL.Glass) return none({ code: refused });
+      spots.push({ idx });
+    }
+    const price = openingCost(kind);
+    return {
+      problem: null,
+      cost: price,
+      changes: span,
+      apply: () => {
+        for (const s of spots) wallArr[s.idx] = OPENING_WALL[kind]!;
+        insertOpening(g, { h: hFlag, x: horizontal ? x0 : e.x0, y: horizontal ? e.y0 : y0, kind, side: e.side ?? 0, flip: e.flip ?? 0 });
+        g.cost += price;
+      },
+    };
+  }
   if (x1 - x0 + (y1 - y0) > MAX_WALL_EDGES) return none({ code: 'terminalTooLarge' });
   const type = e.op === 'removeWall' ? WALL.None : e.variant;
   if (e.op === 'wall' && type !== WALL.Wall && type !== WALL.Glass && type !== WALL.Door && type !== WALL.StaffDoor) return none({ code: 'nothingThere' });
@@ -631,8 +686,13 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
     if (type === WALL.None && arr[idx] === 0) continue;
     cost += edgeCost;
     const at = idx;
+    const ex = horizontal ? x0 + k : e.x0;
+    const ey = horizontal ? e.y0 : y0 + k;
     writes.push(() => {
+      removeOpeningAt(g, horizontal ? 1 : 0, ex, ey);
       arr[at] = type;
+      // A plain door byte always has its medium door opening, so the byte and the list never drift apart.
+      if (type === WALL.Door) insertOpening(g, { h: horizontal ? 1 : 0, x: ex, y: ey, kind: MEDIUM_DOOR_KIND, side: 0, flip: 0 });
     });
   }
   if (writes.length === 0) return none({ code: type === WALL.None ? 'nothingThere' : 'terminalNeedsFoundation' });
@@ -659,6 +719,16 @@ export function pruneWalls(g: TerminalGrid): void {
     for (let x = g.x0; x <= g.x0 + g.w; x++) {
       const i = vEdgeIndex(g, x, y);
       if (g.vWall[i] !== 0 && !hasFloor(g, x - 1, y) && !hasFloor(g, x, y)) g.vWall[i] = 0;
+    }
+  }
+  // An opening that lost an edge goes with the rest of its edges.
+  for (let i = g.openings.length - 1; i >= 0; i--) {
+    const o = g.openings[i]!;
+    const byte = OPENING_WALL[o.kind]!;
+    const whole = openingEdges(o).every(([x, y]) => (o.h === 1 ? g.hWall[hEdgeIndex(g, x, y)] : g.vWall[vEdgeIndex(g, x, y)]) === byte);
+    if (!whole) {
+      const [ex, ey] = openingEdges(o)[0]!;
+      removeOpeningAt(g, o.h, ex, ey);
     }
   }
 }

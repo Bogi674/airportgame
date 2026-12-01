@@ -583,13 +583,13 @@ describe('two cell fixture footprints', () => {
   });
 
   it('a version 11 save migrates to version 12 with a zero footprint layer', () => {
-    expect(SAVE_VERSION).toBe(46);
     const { sim } = airportWithTerminal();
     const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; business: { grids: { fixtureRot?: string }[] } };
     data.version = 11;
     for (const g of data.business.grids) delete g.fixtureRot;
     const c = new Sim('GOLDEN-0001', OPTIONS);
     c.restore(data);
+    expect(c.serialize().version).toBe(SAVE_VERSION);
     expect(c.business.grids.length).toBeGreaterThan(0);
     for (const g of c.business.grids) {
       expect(g.fixtureRot.length).toBe(g.fixture.length);

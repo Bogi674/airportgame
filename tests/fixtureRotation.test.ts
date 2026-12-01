@@ -63,7 +63,7 @@ describe('terminal edit command fields', () => {
   });
 
   it('carries the door type as the variant of a wall edit', () => {
-    expect(doorEdit(3, 4, 5, 4, 3)).toEqual({ op: 'wall', x0: 3, y0: 4, x1: 5, y1: 4, variant: 3 });
+    expect(doorEdit(3, 4, 5, 4, 3)).toEqual({ op: 'opening', x0: 3, y0: 4, x1: 5, y1: 4, variant: 1, side: 0, flip: 0 });
     expect(doorEdit(3, 4, 5, 4, 4)).toEqual({ op: 'wall', x0: 3, y0: 4, x1: 5, y1: 4, variant: 4 });
   });
 

@@ -1,4 +1,5 @@
 import type { Prop, QueueLine, TerminalGrid } from '@shared/business';
+import type { Opening } from '@shared/openings';
 import { cellIndex, ensureCells, hEdgeIndex, vEdgeIndex } from '@shared/terminalOps';
 
 /** Cell arrays an undo step restores. leased follows the tenant units, which keep their own state, so it is left out. */
@@ -30,6 +31,9 @@ export interface GridPatch {
   /** Queue lines before and after the edit (PX5). */
   linesBefore: QueueLine[];
   linesAfter: QueueLine[];
+  /** Doors and windows before and after the edit. */
+  openingsBefore: Opening[];
+  openingsAfter: Opening[];
 }
 
 const copyLine = (q: QueueLine): QueueLine => ({ pts: q.pts.slice(), cost: q.cost });
@@ -61,6 +65,7 @@ export function copyGrid(g: TerminalGrid): GridCopy {
     cost: g.cost,
     props: g.props.map((p) => ({ ...p })),
     queueLines: g.queueLines.map(copyLine),
+    openings: g.openings.map((o) => ({ ...o })),
   };
 }
 
@@ -82,6 +87,9 @@ const vAt = (g: TerminalGrid, x: number, y: number): number => {
 const sameProps = (a: readonly Prop[], b: readonly Prop[]): boolean =>
   a.length === b.length && a.every((p, i) => p.asset === b[i]!.asset && p.x === b[i]!.x && p.y === b[i]!.y && p.rot === b[i]!.rot);
 
+const sameOpenings = (a: readonly Opening[], b: readonly Opening[]): boolean =>
+  a.length === b.length && a.every((o, i) => o.h === b[i]!.h && o.x === b[i]!.x && o.y === b[i]!.y && o.kind === b[i]!.kind && o.side === b[i]!.side && o.flip === b[i]!.flip);
+
 const sameLines = (a: readonly QueueLine[], b: readonly QueueLine[]): boolean =>
   a.length === b.length && a.every((q, i) => q.cost === b[i]!.cost && q.pts.length === b[i]!.pts.length && q.pts.every((v, j) => v === b[i]!.pts[j]));
 
@@ -94,7 +102,7 @@ export function diffGrid(before: GridCopy, after: TerminalGrid): GridPatch | nul
   const y0 = Math.min(before.y0, after.y0);
   const x1 = Math.max(before.x0 + before.w, after.x0 + after.w);
   const y1 = Math.max(before.y0 + before.h, after.y0 + after.h);
-  const p: GridPatch = { id: after.id, cells: [], cellValues: [], hEdges: [], vEdges: [], costBefore: before.cost, costAfter: after.cost, propsBefore: before.props.map((q) => ({ ...q })), propsAfter: after.props.map((q) => ({ ...q })), linesBefore: before.queueLines.map(copyLine), linesAfter: after.queueLines.map(copyLine) };
+  const p: GridPatch = { id: after.id, cells: [], cellValues: [], hEdges: [], vEdges: [], costBefore: before.cost, costAfter: after.cost, propsBefore: before.props.map((q) => ({ ...q })), propsAfter: after.props.map((q) => ({ ...q })), linesBefore: before.queueLines.map(copyLine), linesAfter: after.queueLines.map(copyLine), openingsBefore: before.openings.map((o) => ({ ...o })), openingsAfter: after.openings.map((o) => ({ ...o })) };
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if (x < x1 && y < y1) {
@@ -118,7 +126,7 @@ export function diffGrid(before: GridCopy, after: TerminalGrid): GridPatch | nul
     }
   }
   const empty = p.cells.length === 0 && p.hEdges.length === 0 && p.vEdges.length === 0;
-  if (empty && p.costBefore === p.costAfter && sameProps(p.propsBefore, p.propsAfter) && sameLines(p.linesBefore, p.linesAfter)) return null;
+  if (empty && p.costBefore === p.costAfter && sameProps(p.propsBefore, p.propsAfter) && sameLines(p.linesBefore, p.linesAfter) && sameOpenings(p.openingsBefore, p.openingsAfter)) return null;
   return p;
 }
 
@@ -160,5 +168,6 @@ export function applyPatch(g: TerminalGrid, p: GridPatch, side: 'before' | 'afte
   g.cost = side === 'before' ? p.costBefore : p.costAfter;
   g.props = (side === 'before' ? p.propsBefore : p.propsAfter).map((q) => ({ ...q }));
   g.queueLines = (side === 'before' ? p.linesBefore : p.linesAfter).map(copyLine);
+  g.openings = (side === 'before' ? p.openingsBefore : p.openingsAfter).map((o) => ({ ...o }));
   return bx0 === Infinity ? null : [bx0, by0, bx1, by1];
 }

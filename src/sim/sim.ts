@@ -884,6 +884,7 @@ export class Sim {
       leased: g.leased.slice(),
       props: g.props.map((p) => ({ ...p })),
       queueLines: g.queueLines.map((q) => ({ pts: q.pts.slice(), cost: q.cost })),
+      openings: g.openings.map((o) => ({ ...o })),
       units: this.business.tenants.drawList(g),
     }));
   }
@@ -1041,6 +1042,7 @@ export class Sim {
       const n = this.business.convertBeltProps();
       if (n > 0) this.eventQueue.push(`beltsConverted|n=${n}`);
     }
+    if (save.convertDoors) this.business.convertLegacyDoors();
     if (save.convertDesks) {
       const { dropped, refund } = this.business.growLegacyDesks();
       if (dropped > 0) this.eventQueue.push(`desksDowngraded|n=${dropped}|cost=${refund}`);

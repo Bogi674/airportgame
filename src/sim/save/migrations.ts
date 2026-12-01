@@ -13,7 +13,7 @@ import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT, type ServiceSave
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 46;
+export const SAVE_VERSION = 47;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -47,6 +47,8 @@ export interface SaveData {
   convertDesks?: boolean;
   /** Set by the migration to version 46 (PX5): Queue belts props become drawn queue lines on restore. Never written by a save. */
   convertQueueBelts?: boolean;
+  /** Set by the migration to version 47 (T97): every plain Door wall byte gets a medium door opening on restore. Never written by a save. */
+  convertDoors?: boolean;
   /** Set by the migration to version 33 (T78): legacy belts become carousels on restore. Never written by a save. */
   convertBelts?: boolean;
   /**
@@ -509,6 +511,12 @@ export function migrate(raw: unknown): SaveData {
   if (save.version < 46) {
     (save as { convertQueueBelts?: boolean }).convertQueueBelts = true;
     save.version = 46;
+  }
+  // Version 46 to 47: doors and windows as grid openings (T97). Grids gain an openings list, and every plain Door byte
+  // gets a medium door opening on restore.
+  if (save.version < 47) {
+    (save as { convertDoors?: boolean }).convertDoors = true;
+    save.version = 47;
   }
   return save as SaveData;
 }

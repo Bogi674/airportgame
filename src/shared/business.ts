@@ -1,6 +1,7 @@
 /** Business state shared with the UI: terminals, airlines, the ledger, the loan and the rating. */
 
 import type { BagDrawNode } from './baggageNodes';
+import type { Opening } from './openings';
 import { TICKS_PER_GAME_MINUTE } from './time';
 
 /** Calendar ticks, derived from CLOCK_SCALE in time.ts: 50 ticks per game minute, 72000 per game day. */
@@ -150,7 +151,7 @@ export function footprintOf(key: FixtureKey, level: number): readonly [number, n
   return table[Math.min(Math.max(level, 1), table.length) - 1];
 }
 
-export const WALL = { None: 0, Wall: 1, Glass: 2, Door: 3, StaffDoor: 4 } as const;
+export const WALL = { None: 0, Wall: 1, Glass: 2, Door: 3, StaffDoor: 4, DoorS: 5, DoorL: 6, WindowS: 7, WindowM: 8, WindowL: 9 } as const;
 
 /** Terminal cells are 2 m in the local frame of a building. */
 export const TERMINAL_CELL_M = 2;
@@ -235,6 +236,8 @@ export interface TerminalGrid {
   props: Prop[];
   /** Queue lines on this floor in placement order (PX5). */
   queueLines: QueueLine[];
+  /** Doors and windows on the wall edges, sorted by (h, y, x). The wall bytes under them carry the kind too. */
+  openings: Opening[];
   /**
    * Zone an unzoned floor cell behaves as (T95): Secure on the apron side, Public on the landside, per cell. Derived
    * from the floor and the airfield by the sim, never saved; absent means every unzoned cell is Public.
