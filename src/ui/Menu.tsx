@@ -7,7 +7,11 @@ import { deleteSave, duplicateSave, listSaves, renameSave, storageAvailable, typ
 import { Settings } from './Settings';
 import { SitePreview } from './SitePreview';
 import { t, tDynamic, tFormat } from './strings';
-import { formatClock, formatInt } from './format';
+import { daySeconds, formatClock, formatDate, formatInt, formatMoneyShort, formatTime } from './format';
+import { Button, Chevron, Clock, LedBoard, Panel, Pill, Stat, Thumb } from './kit';
+import type { IconName } from './icons';
+import { Icon } from './icons';
+import './menu.css';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export function randomSeed(): string {
@@ -58,6 +62,24 @@ function byCareer(saves: SaveHeader[]): { career: string; manual: SaveHeader[]; 
   return [...groups.values()];
 }
 
+/** One main menu row: an icon chip, a title and a one line description. The primary row is the accent one. */
+function MenuButton(props: { icon: IconName; title: string; desc: string; onClick(): void; testid: string; primary?: boolean }) {
+  return (
+    <button class={`mb${props.primary ? ' pri' : ''}`} data-testid={props.testid} onClick={props.onClick}>
+      <span class="mb-ic">
+        <Icon name={props.icon} size={18} />
+      </span>
+      <span class="mb-tx">
+        <span class="mb-t">{props.title}</span>
+        <span class="mb-d" title={props.desc}>
+          {props.desc}
+        </span>
+      </span>
+      <Chevron />
+    </button>
+  );
+}
+
 /** Main menu over the demo airport, the two step new game panel, the load screen with save cards, settings and credits (T35). */
 export function Menu({ initialView, onStart, onLoad, onImport, onPreview, preview, autosave, onAutosave, error }: Props) {
   const [view, setView] = useState<MenuView>(initialView);
@@ -102,47 +124,98 @@ export function Menu({ initialView, onStart, onLoad, onImport, onPreview, previe
 
   const panel = 'padding:22px 26px;background:var(--surface);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box';
   const latest = saves[0];
+  const loadDesc = saves.length === 0 ? t('menu.loadDescNone') : saves.length === 1 ? t('menu.loadDescOne') : tFormat('menu.loadDesc', { n: saves.length });
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  const localSeconds = now.getHours() * 3600 + now.getMinutes() * 60;
+  const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return (
-    <div data-testid="menu" style="position:absolute;inset:0;background:color-mix(in srgb,var(--bg) 55%,transparent);z-index:50;overflow:auto">
+    <div data-testid="menu" style={`position:absolute;inset:0;${view === 'main' ? '' : 'background:color-mix(in srgb,var(--bg) 55%,transparent);'}z-index:50;overflow:auto`}>
       {view === 'main' && (
-        <div style={`${panel};position:absolute;left:48px;top:50%;transform:translateY(-50%);width:280px;max-width:calc(100vw - 32px)`}>
-          <div>
-            <div style="font-size:28px;font-weight:700">{t('menu.title')}</div>
-            <div style="color:var(--ink-2)">{t('menu.tagline')}</div>
-          </div>
-          {error && (
-            <div role="alert" style="color: var(--bad-text)">
-              {error}
+        <>
+          <div class="mm-left">
+            <LedBoard lines={[[{ text: 'AIRFIELD', lit: true }], [{ text: 'TYCOON' }]]} size={40} width={460} height={156} />
+            <div class="mm-tag">{t('menu.tagline')}</div>
+            {error && (
+              <div role="alert" style="color:var(--bad-text)">
+                {error}
+              </div>
+            )}
+            {!storage && <div style="color:var(--warn-text);font-size:12px">{t('menu.storageBlocked')}</div>}
+            <div class="mm-list">
+              {latest && (
+                <MenuButton primary testid="menu-continue" icon="play" title={t('menu.continue')} desc={tFormat('menu.continueFrom', { name: latest.name, date: formatClock(latest.tick) })} onClick={() => onLoad(latest)} />
+              )}
+              <MenuButton primary={!latest} testid="menu-new" icon="plane" title={t('menu.career')} desc={t('menu.careerDesc')} onClick={() => openNew('career')} />
+              <MenuButton testid="menu-sandbox" icon="build" title={t('menu.sandbox')} desc={t('menu.sandboxDesc')} onClick={() => openNew('sandbox')} />
+              <MenuButton testid="menu-load" icon="reports" title={t('menu.load')} desc={loadDesc} onClick={() => setView('load')} />
+              <MenuButton testid="menu-settings" icon="settings" title={t('menu.settings')} desc={t('menu.settingsDesc')} onClick={() => setView('settings')} />
+              <MenuButton testid="menu-credits" icon="star" title={t('menu.credits')} desc={t('menu.creditsDesc')} onClick={() => setView('credits')} />
             </div>
-          )}
-          {!storage && <div style="color: var(--warn-text);font-size:12px">{t('menu.storageBlocked')}</div>}
-          {latest && (
-            <button data-testid="menu-continue" onClick={() => onLoad(latest)} style="padding:8px;display:flex;gap:10px;align-items:center;text-align:left">
-              {latest.thumb ? <img src={latest.thumb} alt="" width={64} height={40} style="border-radius:6px;flex:none;object-fit:cover" /> : null}
-              <span style="display:flex;flex-direction:column;min-width:0">
-                <b>{t('menu.continue')}</b>
-                <span style="font-size:12px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{tFormat('menu.continueFrom', { name: latest.name, date: formatClock(latest.tick) })}</span>
-              </span>
-            </button>
-          )}
-          <button data-testid="menu-new" onClick={() => openNew('career')} style="padding:10px">
-            {t('menu.career')}
-          </button>
-          <button data-testid="menu-sandbox" onClick={() => openNew('sandbox')} style="padding:10px">
-            {t('menu.sandbox')}
-          </button>
-          <button data-testid="menu-load" onClick={() => setView('load')} style="padding:10px">
-            {t('menu.load')}
-          </button>
-          <button data-testid="menu-settings" onClick={() => setView('settings')} style="padding:10px">
-            {t('menu.settings')}
-          </button>
-          <button data-testid="menu-credits" onClick={() => setView('credits')} style="padding:10px">
-            {t('menu.credits')}
-          </button>
-          <div style="color:var(--ink-2);font-size:12px">{t('menu.offline')}</div>
-          <div data-testid="menu-version" style="color:var(--ink-2);font-size:11px">{tFormat('menu.version', { v: pkg.version })}</div>
-        </div>
+          </div>
+          <div class="mm-right">
+            {latest && (
+              <Panel win class="mm-pass" testid="menu-pass" role="region" label={t('menu.latestSave')}>
+                <div class="tbar g-air">
+                  <span class="tbar-t">{t('menu.latestSave')}</span>
+                  <span class="tbar-tag">{tFormat('menu.savedAt', { time: new Date(latest.savedAt).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false }) })}</span>
+                </div>
+                <div class="mm-pass-body">
+                  <div>
+                    <span class="cap">{t('menu.passAirport')}</span>
+                    <div class="mm-pass-name" title={latest.airport ?? latest.name}>
+                      {latest.airport ?? latest.name}
+                    </div>
+                  </div>
+                  <div class="mm-pass-row">
+                    <div>
+                      <b class="mm-pass-time">{formatTime(latest.tick)}</b>
+                      <span class="cap">{formatDate(latest.tick)}</span>
+                    </div>
+                    {latest.mode === 'sandbox' && <span class="chip">{t('save.sandbox')}</span>}
+                  </div>
+                  <div class="mm-grid">
+                    <Stat label={t('menu.passCash')} value={formatMoneyShort(latest.cash)} />
+                    {latest.paxYear !== undefined && <Stat label={t('menu.passPax')} value={formatInt(latest.paxYear)} />}
+                  </div>
+                  {latest.thumb ? <img class="mm-thumb" src={latest.thumb} alt="" /> : <Thumb w="100%" h={110} />}
+                </div>
+                <div class="mm-perf" aria-hidden="true" />
+                <div class="mm-bars" aria-hidden="true" />
+                <div class="mm-resume">
+                  <Button size="lg" icon="play" testid="menu-resume" onClick={() => onLoad(latest)}>
+                    {t('menu.resume')}
+                  </Button>
+                </div>
+              </Panel>
+            )}
+            <Panel class="mm-clock" testid="menu-clock">
+              <Clock seconds={latest ? daySeconds(latest.tick) : localSeconds} size={64} still />
+              <div>
+                <span class="cap">{t('menu.localTime')}</span>
+                <b class="mm-clock-v">{localTime}</b>
+              </div>
+              {latest && (
+                <>
+                  <span class="mm-clock-sep" />
+                  <div>
+                    <span class="cap">{t('menu.gameTime')}</span>
+                    <b class="mm-clock-v">{formatTime(latest.tick)}</b>
+                  </div>
+                </>
+              )}
+            </Panel>
+          </div>
+          <div class="mm-foot">
+            <Pill>
+              <span data-testid="menu-version">{tFormat('menu.version', { v: pkg.version })}</span>
+            </Pill>
+            <Pill>{t('menu.offlineShort')}</Pill>
+          </div>
+        </>
       )}
       {view !== 'main' && (
         <div style="min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px 16px;box-sizing:border-box">

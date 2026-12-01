@@ -11,6 +11,7 @@
 //   "commands": [{ "type": "buildRunway", ... }],   sim commands, sent in order (see src/sim/commands.ts)
 //   "camera": { "x": 4000, "y": 5000, "zoom": 1.5, "rotation": 0 },   zoom is pixels per meter
 //   "dpr": 2,                                 device pixel ratio of the page, 1 by default
+//   "menu": true,                            stay on the main menu instead of starting a game; drive it with "tool" clicks
 //   "hideUi": false,                          hide every panel so only the map shows
 //   "viewport": { "w": 1600, "h": 1000 },
 //   "actions": [                             pointer and keyboard input, world coordinates in meters

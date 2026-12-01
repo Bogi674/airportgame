@@ -65,6 +65,16 @@ test('sandbox from the wizard, save as twice, cards rename, duplicate and load, 
   expect(errors).toEqual([]);
 });
 
+test('main menu without a save hides continue and the boarding pass', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByTestId('menu-continue')).toHaveCount(0);
+  await expect(page.getByTestId('menu-pass')).toHaveCount(0);
+  await expect(page.getByTestId('menu-new')).toHaveClass(/pri/);
+  await expect(page.getByTestId('menu-clock')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('credits and settings from the main menu', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');

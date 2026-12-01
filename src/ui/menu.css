@@ -1,0 +1,37 @@
+.mm-left { position: absolute; left: 56px; top: 56px; bottom: 56px; width: 460px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 16px; overflow-y: auto; padding: 0 6px 6px 0; box-sizing: border-box; }
+.mm-tag { align-self: flex-start; background: var(--surface); color: var(--ink); border-radius: var(--r-pill); box-shadow: inset 0 0 0 1.5px var(--line), 0 3px 0 var(--line); padding: 10px 20px; font: 500 calc(11px * var(--ui)) var(--font-ui); max-width: 100%; box-sizing: border-box; }
+.mm-list { display: flex; flex-direction: column; gap: 12px; width: 340px; max-width: 100%; }
+button.mb { display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 0 14px 0 8px; border: 0; border-radius: var(--r-card); background: var(--surface); color: var(--ink); text-align: left; box-shadow: inset 0 0 0 1.5px var(--line), 0 3px 0 var(--line); box-sizing: border-box; }
+button.mb:hover:not(:disabled) { background: var(--surface-2); border: 0; }
+button.mb:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+button.mb.pri, button.mb.pri:hover:not(:disabled) { background: var(--accent); color: #fff; box-shadow: 0 3px 0 var(--accent-deep); }
+.mb-ic { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-3); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.mb.pri .mb-ic { background: rgba(255, 255, 255, .22); color: #fff; }
+.mb-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mb-t { font: 700 calc(13px * var(--ui)) var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mb-d { font: 500 var(--fs-xs) var(--font-ui); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mb.pri .mb-d { color: rgba(255, 255, 255, .86); }
+.mm-foot { position: absolute; left: 56px; bottom: 16px; display: flex; gap: 12px; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+.mm-right { position: absolute; right: 56px; top: 56px; width: 330px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 16px; }
+.mm-pass .tbar { justify-content: space-between; }
+.mm-pass-body { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.mm-pass-name { font: 800 calc(22px * var(--ui)) var(--font-ui); line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mm-pass-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.mm-pass-row > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mm-pass-time { font: 800 calc(16px * var(--ui)) var(--font-ui); font-variant-numeric: tabular-nums; }
+.mm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding-top: 10px; border-top: 1.5px solid var(--line-soft); }
+.mm-thumb { width: 100%; aspect-ratio: 8 / 5; border-radius: var(--r-card); object-fit: cover; display: block; }
+.mm-perf { position: relative; margin: 14px 0 0; border-top: 2px dotted var(--line); }
+.mm-perf::before, .mm-perf::after { content: ''; position: absolute; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--line); }
+.mm-perf::before { left: -9px; }
+.mm-perf::after { right: -9px; }
+.mm-bars { height: 40px; margin: 14px 16px 0; background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 5px, transparent 5px 8px, var(--ink) 8px 11px, transparent 11px 13px); border-radius: 2px; }
+.mm-resume { padding: 14px 16px 16px; }
+.mm-resume .btn { width: 100%; }
+.mm-clock { display: flex; align-items: center; gap: 16px; padding: 16px 20px; }
+.mm-clock > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mm-clock-v { font: 800 calc(20px * var(--ui)) var(--font-ui); font-variant-numeric: tabular-nums; }
+.mm-clock-sep { width: 1.5px; align-self: stretch; background: var(--line-soft); }
+@media (max-width: 1100px) {
+  .mm-right { display: none; }
+}
