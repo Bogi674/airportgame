@@ -8,7 +8,7 @@ Last restructured on 2026-11-12, after the revamp brief.
 
 1. Read `CLAUDE.md`, then this file.
 2. Phases 1, 2, 3, 3b and 4 are done. T81, T32, T82 (prop effects), T50 (events) and T45 (asset sharpness) closed on 2026-11-23; T83 moved to MVP 2 (owner, 2026-11-23). T35 (menus) closed on 2026-11-23, T36 (flyouts, alert center, overlay list) on 2026-11-24. T37 (three engines) closed on 2026-11-24. Next is **T38** (acceptance): the automated part is done, see `handoff/work/T38.md`; it waits for the owner's 3 hour session. Run the `grill-me` skill and write the spec first.
-   Phase 6 (Blue Hangar UI): R6-01 to R6-08 and DEM1 to DEM3 closed on 2026-11-25; R6-07b and R6-09 to R6-11 on 2026-12-01. Next in that phase is R6-12, the map placeholder palette, then R6-13.
+   Phase 6 (Blue Hangar UI): R6-01 to R6-08 and DEM1 to DEM3 closed on 2026-11-25; R6-07b and R6-09 to R6-11 on 2026-12-01. R6-12 closed the same day. Next in that phase is R6-12b, then R6-13.
    Passenger flow (phase 3 follow up, owner 2026-12-01): PX5 (drawn queue lines) closed on 2026-12-01. Next is PX6, individual passengers in the sim, which rewrites hard rule 6 with the owner's approval logged in `handoff/QUESTIONS.md`.
 3. Build on what T59 and T47 left: `src/shared/standSnap.ts` (single stand snapping), `Stand.accepts`, the marking layout in `src/render/markings/standLayout.ts` (`sheetFunnel`, `frontZones`) with its painter in `standPaint.ts`, and the map badges in `src/render/standStates.ts`.
 6. Known leftovers are in `handoff/BACKLOG.md`, known limits in `docs/ARCHITECTURE.md` section 13.
@@ -219,7 +219,8 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | R6-09 | Main menu |  | R6-02 | done 85f8441 18738de d5d269e 64cafb9 |
 | R6-10 | New career wizard |  | R6-09 | done 2a085e7 ea9d4a6 a25abcb |
 | R6-11 | Pause menu |  | R6-02 | done a02a353 3d8c41f acd0bce |
-| R6-12 | Map placeholder palette |  |  | todo |
+| R6-12 | Map placeholder palette: selection, ghost and area bulldoze feedback in theme colors, runway and taxiway edge lights, stand ids on every stand (the rest moved to R6-12b) |  |  | done eda78ea 5fe5928 3d181da 9a84f4d 202b3ea ccb3594 10b11b1 |
+| R6-12b | Map placeholder details left from section 6: terminal roof band with skylights, landside curb canopy, cars on roads, trees with a shade side, people as 7 px dots and staff in navy (needs the owner's call against hard rule 12) |  | R6-12 | todo |
 | R6-13 | Screenshot scenarios per render |  | all R6 | todo |
 | PL1 | Stand lead in on a taxiway bend: the fork arcs and centerline follow the real taxiway instead of a straight tangent at the hit point (owner 2026-11-26) |  |  | done dc7951e ae6911d e66902a 0f13a77 |
 | PL2 | Stand snap on an apron: apron edge, construction grid and the next stand (owner 2026-11-26) |  | T42 | todo |
