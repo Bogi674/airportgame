@@ -296,8 +296,8 @@ export const paintSchema = z.strictObject({
     /** Dark outline outside the light ring. */
     outlineM: positive,
     runway: z.strictObject({ color: hexColor, diameterM: positive, spacingM: positive, stripeInsetM: positive, outsideStripeM: positive }),
-    /** Taxiway dots sit this far past the outer edge of the paved shoulder. */
-    taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive, outsetFromShoulderM: nonnegative }),
+    /** Taxiway dots sit this far past the outer edge of the paved shoulder. Only 0 is built: the lights follow the shoulder outline itself. */
+    taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive, outsetFromShoulderM: z.literal(0) }),
   }),
   tower: z.strictObject({
     shadowPerM: positive,

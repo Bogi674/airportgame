@@ -4,7 +4,7 @@ import { compassVector, type AirfieldPayload, type Apron, type Runway, type Surf
 import type { Pt } from '@shared/geom';
 import { taxiGraph } from '@shared/pavement/fromAirfield';
 import { padCurve } from '@shared/turnPad';
-import { buildPavement, type EndTrim, type Sign } from '@shared/pavement/pavement';
+import { buildPavement, isPavedSurface, type EndTrim, type Sign } from '@shared/pavement/pavement';
 
 /**
  * Plans taxiway and runway paint from the built geometry. Everything the player builds is turned
@@ -58,8 +58,10 @@ export interface Plan {
   centerlines: Line[];
   redCenterlines: Line[];
   edges: Line[];
-  /** Taxiway edge light lines past the outer shoulder, off runways and aprons (R6-12). */
-  lights: Line[];
+  /** Taxiway edge light dots past the outer shoulder, off runways and aprons (R6-12). */
+  lights: Pt[];
+  /** Runway edge light dots on paved runways (R6-12). */
+  runwayLights: Pt[];
   /** Dashed edge lines where a taxiway borders an apron (T84). */
   apronEdges: Line[];
   /** Pavement in the apron's surface between a taxiway's edge and an apron beside it, over the shoulder (T84). */
@@ -255,7 +257,60 @@ function runsOutside(pts: readonly Pt[], excluded: (x: number, y: number) => boo
   return runs;
 }
 
-const emptyPlan = (): Plan => ({ smooth: new Map(), shoulders: [], areas: [], patches: [], centerlines: [], redCenterlines: [], edges: [], lights: [], apronEdges: [], apronJoins: [], enhanced: [], stripes: [], markers: [], joints: [], signs: [], holds: [], padCurves: [] });
+/** Edge light centers on both sides of a runway, every `spacingM` from threshold A, just outside the edge stripe (R6-12). */
+export function runwayLightPoints(r: Runway): Pt[] {
+  const L = PAINT.lights.runway;
+  const off = r.widthM / 2 - L.stripeInsetM + L.outsideStripeM;
+  const a = (r.headingDeg * Math.PI) / 180 - Math.PI / 2;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const pts: Pt[] = [];
+  for (let k = 0; k * L.spacingM <= r.lengthM; k++) {
+    const x = k * L.spacingM;
+    for (const side of [-1, 1]) {
+      const y = side * off;
+      pts.push({ x: r.x1 + x * cos - y * sin, y: r.y1 + x * sin + y * cos });
+    }
+  }
+  return pts;
+}
+
+/** Float noise tolerance for a bend test on the sine of the turn. It is not a design value. */
+const BEND_TOLERANCE = 1e-9;
+
+/** Whether the polyline turns at vertex k. The first and last vertices never turn. */
+function turnsAt(p: readonly Pt[], k: number): boolean {
+  if (k <= 0 || k >= p.length - 1) return false;
+  const ax = p[k].x - p[k - 1].x;
+  const ay = p[k].y - p[k - 1].y;
+  const bx = p[k + 1].x - p[k].x;
+  const by = p[k + 1].y - p[k].y;
+  return Math.abs(ax * by - ay * bx) > BEND_TOLERANCE * Math.hypot(ax, ay) * Math.hypot(bx, by);
+}
+
+/** Taxiway edge light centers along an edge polyline: every `straightSpacingM`, or `bendSpacingM` on a segment that meets a bend (R6-12). */
+export function edgeLightPoints(p: readonly Pt[]): Pt[] {
+  const T = PAINT.lights.taxiway;
+  const pts: Pt[] = [];
+  let acc = 0;
+  let next = 0;
+  for (let i = 1; i < p.length; i++) {
+    const seg = Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+    if (seg === 0) continue;
+    const end = acc + seg;
+    const bend = turnsAt(p, i - 1) || turnsAt(p, i);
+    while (next <= end) {
+      const t = (next - acc) / seg;
+      pts.push({ x: p[i - 1].x + (p[i].x - p[i - 1].x) * t, y: p[i - 1].y + (p[i].y - p[i - 1].y) * t });
+      next += bend ? T.bendSpacingM : T.straightSpacingM;
+    }
+    acc = end;
+  }
+  return pts;
+}
+
+
+const emptyPlan = (): Plan => ({ smooth: new Map(), shoulders: [], areas: [], patches: [], centerlines: [], redCenterlines: [], edges: [], lights: [], runwayLights: [], apronEdges: [], apronJoins: [], enhanced: [], stripes: [], markers: [], joints: [], signs: [], holds: [], padCurves: [] });
 
 const cache = new WeakMap<AirfieldPayload, Plan>();
 
@@ -624,8 +679,20 @@ export function buildPlan(af: AirfieldPayload): Plan {
   for (const e of pave.edgeLines) {
     for (const run of runsOutside(e.pts, onRunway)) if (run.length >= 2) apronEdgeRuns(af, plan, run, e.outlined);
   }
+  // A run whose first dot lies within half a straight spacing of a dot already placed drops that dot, so a
+  // junction mouth carries one dot where two runs meet (R6-12).
+  const mouthReach = PAINT.lights.taxiway.straightSpacingM / 2;
   for (const l of pave.lightLines) {
-    for (const run of runsOutside(l.pts, onRunwayOrApron)) if (run.length >= 2) plan.lights.push(mkLine(run));
+    for (const run of runsOutside(l.pts, onRunwayOrApron)) {
+      if (run.length < 2) continue;
+      const dots = edgeLightPoints(run);
+      const first = dots[0];
+      if (first && plan.lights.some((d) => Math.hypot(d.x - first.x, d.y - first.y) <= mouthReach)) dots.shift();
+      for (const d of dots) plan.lights.push(d);
+    }
+  }
+  for (const r of af.runways) {
+    if (isPavedSurface(r.surface)) for (const d of runwayLightPoints(r)) plan.runwayLights.push(d);
   }
   for (const x of extraCenter) plan.centerlines.push(mkLine(x.pts, x.outlined));
   for (const st of pave.stripes) plan.stripes.push(mkLine(st.pts, st.outlined));

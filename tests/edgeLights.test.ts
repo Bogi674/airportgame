@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRFIELD, PAINT } from '@data/index';
 import type { Runway } from '@shared/airfield';
-import { edgeLightPoints, runwayLightPoints } from '@render/markings/airfieldPaint';
-import { planFor } from '@render/markings/taxiPlan';
+import { edgeLightPoints, planFor, runwayLightPoints } from '@render/markings/taxiPlan';
 import { ownedSim, run } from './helpers';
 
 /** Edge lights are baked dots in meters: runway dots every 60 m per side, taxiway dots every 30 m or 15 m on bends (R6-12). */
@@ -52,7 +51,7 @@ describe('taxiway edge lights', () => {
     expect(errors).toEqual([]);
     const code = AIRFIELD.codes.C;
     const outer = code.taxiwayWidthM / 2 + code.taxiwayShoulderM + PAINT.lights.taxiway.outsetFromShoulderM;
-    const dots = planFor(sim.airfield.data).lights.flatMap((l) => l.pts);
+    const dots = planFor(sim.airfield.data).lights;
     expect(dots.length).toBeGreaterThan(0);
     for (const p of dots) expect(Math.abs(Math.abs(p.y - 5190) - outer)).toBeLessThan(1e-6);
     expect(dots.some((p) => p.y > 5190)).toBe(true);

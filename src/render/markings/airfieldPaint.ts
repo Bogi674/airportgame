@@ -214,8 +214,7 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   paintTaxiPlan(ctx, af, plan, win);
   for (const h of plan.holds) paintHold(ctx, h, win);
   for (const r of af.runways) paintRunwayMarks(ctx, r, win);
-  for (const r of af.runways) paintRunwayLights(ctx, r, win);
-  paintTaxiLights(ctx, plan.lights, win);
+  paintEdgeLights(ctx, plan, win);
   for (const g of terminals) paintTerminal(ctx, g, win);
   paintStands(ctx, af, af.stands, win);
   paintTowers(ctx, af.towers ?? [], win);
@@ -542,58 +541,6 @@ function stencil(ctx: Ctx, ch: string, cx: number, cy: number): void {
 /** Whether a light dot of `diameterM` is at least `minDotPx` device pixels across at this zoom. */
 const lightsVisible = (win: Window, diameterM: number): boolean => win.scale * diameterM >= PAINT.lights.minDotPx;
 
-/** Edge light centers on both sides of a runway, every `spacingM` from threshold A, just outside the edge stripe (R6-12). */
-export function runwayLightPoints(r: Runway): Pt[] {
-  const L = PAINT.lights.runway;
-  const off = r.widthM / 2 - L.stripeInsetM + L.outsideStripeM;
-  const a = (r.headingDeg * Math.PI) / 180 - Math.PI / 2;
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
-  const pts: Pt[] = [];
-  for (let k = 0; k * L.spacingM <= r.lengthM; k++) {
-    const x = k * L.spacingM;
-    for (const side of [-1, 1]) {
-      const y = side * off;
-      pts.push({ x: r.x1 + x * cos - y * sin, y: r.y1 + x * sin + y * cos });
-    }
-  }
-  return pts;
-}
-
-/** Float noise tolerance for a bend test on the sine of the turn. It is not a design value. */
-const BEND_TOLERANCE = 1e-9;
-
-/** Whether the polyline turns at vertex k. The first and last vertices never turn. */
-function turnsAt(p: readonly Pt[], k: number): boolean {
-  if (k <= 0 || k >= p.length - 1) return false;
-  const ax = p[k].x - p[k - 1].x;
-  const ay = p[k].y - p[k - 1].y;
-  const bx = p[k + 1].x - p[k].x;
-  const by = p[k + 1].y - p[k].y;
-  return Math.abs(ax * by - ay * bx) > BEND_TOLERANCE * Math.hypot(ax, ay) * Math.hypot(bx, by);
-}
-
-/** Taxiway edge light centers along an edge polyline: every `straightSpacingM`, or `bendSpacingM` on a segment that meets a bend (R6-12). */
-export function edgeLightPoints(p: readonly Pt[]): Pt[] {
-  const T = PAINT.lights.taxiway;
-  const pts: Pt[] = [];
-  let acc = 0;
-  let next = 0;
-  for (let i = 1; i < p.length; i++) {
-    const seg = Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
-    if (seg === 0) continue;
-    const end = acc + seg;
-    const bend = turnsAt(p, i - 1) || turnsAt(p, i);
-    while (next <= end) {
-      const t = (next - acc) / seg;
-      pts.push({ x: p[i - 1].x + (p[i].x - p[i - 1].x) * t, y: p[i - 1].y + (p[i].y - p[i - 1].y) * t });
-      next += bend ? T.bendSpacingM : T.straightSpacingM;
-    }
-    acc = end;
-  }
-  return pts;
-}
-
 /**
  * Light dots in meters: the lamp, a light rim around it and a dark outline outside the rim, so a
  * colored dot reads on dark asphalt and on grass. Dots outside the window are skipped.
@@ -620,22 +567,12 @@ function paintLightDots(ctx: Ctx, dots: readonly Pt[], color: string, diameterM:
   }
 }
 
-/** Runway edge lights on a paved runway. Unpaved runways keep their edge markers. */
-function paintRunwayLights(ctx: Ctx, r: Runway, win: Window): void {
-  const b = runwayBounds(r);
+/** Runway and taxiway edge lights from the plan, which holds the dot positions per airfield. Each dot is culled by the window. */
+function paintEdgeLights(ctx: Ctx, plan: Plan, win: Window): void {
   const L = PAINT.lights.runway;
-  if (!isPaved(r.surface) || !lightsVisible(win, L.diameterM) || !overlaps(win, b[0], b[1], b[2], b[3])) return;
-  paintLightDots(ctx, runwayLightPoints(r), L.color, L.diameterM, win);
-}
-
-/** Blue taxiway edge lights just past the outer edge of the shoulder, skipped across junction mouths and aprons. */
-function paintTaxiLights(ctx: Ctx, lines: readonly Line[], win: Window): void {
+  if (lightsVisible(win, L.diameterM)) paintLightDots(ctx, plan.runwayLights, L.color, L.diameterM, win);
   const T = PAINT.lights.taxiway;
-  if (!lightsVisible(win, T.diameterM)) return;
-  for (const l of lines) {
-    if (!overlaps(win, l.minX, l.minY, l.maxX, l.maxY)) continue;
-    paintLightDots(ctx, edgeLightPoints(l.pts), T.color, T.diameterM, win);
-  }
+  if (lightsVisible(win, T.diameterM)) paintLightDots(ctx, plan.lights, T.color, T.diameterM, win);
 }
 
 /** Pairs of touchdown zone marks by usable length (ICAO Annex 14). */

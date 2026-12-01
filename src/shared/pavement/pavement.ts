@@ -521,7 +521,11 @@ function buildCluster(pieces: readonly Piece[], caps: readonly Cap[], info: Clus
     out.fills.push({ surface: s, polys: toPts(fill) });
     if (isPavedSurface(s)) {
       const sh = unionAll(own.flatMap((p) => p.make((hw, code) => hw + shoulderOf(code))));
-      if (sh.length > 0) out.shoulders.push({ surface: s, polys: toPts(sh) });
+      if (sh.length > 0) {
+        out.shoulders.push({ surface: s, polys: toPts(sh) });
+        // Edge light lines run on the outer edge of this shoulder outline (R6-12).
+        if (pieces.some((p) => p.painted)) for (const pts of outlineRuns(sh, caps)) out.lightLines.push({ pts, outlined: info.outlined });
+      }
     } else {
       const spacing = SURFACE_SPEC[s].unpavedMarkerSpacingM ?? 0;
       for (const run of outlineRuns(fill, caps)) out.markers.push(...samplesAlong(run, spacing).map((q) => ({ x: q.x, y: q.y })));
@@ -532,8 +536,6 @@ function buildCluster(pieces: readonly Piece[], caps: readonly Cap[], info: Clus
   for (const inset of TW.edgeLineInsetsM) {
     for (const pts of outlineRuns(unionAll(painted.flatMap((p) => p.make((hw) => hw - inset))), caps)) out.edgeLines.push({ pts, outlined: info.outlined });
   }
-  const lightOutset = PAINT.lights.taxiway.outsetFromShoulderM;
-  for (const pts of outlineRuns(unionAll(painted.flatMap((p) => p.make((hw, code) => hw + shoulderOf(code) + lightOutset))), caps)) out.lightLines.push({ pts, outlined: info.outlined });
   if (info.junctions.length === 0) return out;
   // Shoulder stripes on the fillets (`junction2` in fig6.py): every few meters along the pavement edge,
   // not beside straight arms and not far from the junction, across the shoulder from just off the edge.
