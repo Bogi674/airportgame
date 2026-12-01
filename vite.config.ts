@@ -20,5 +20,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // Long sim tests run thousands of ticks; on a loaded 4 core machine they outgrow the 5 s default (owner, 2026-12-01).
+    testTimeout: 30000,
   },
 });

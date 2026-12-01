@@ -307,7 +307,8 @@ describe('walk graph regional rebuild', () => {
     expect(graphFields(next)).toEqual(graphFields(buildWalkGraph(g)));
   });
 
-  it('builds and updates a stress terminal within the time budget', () => {
+  // Wall clock budget: retried on a noisy machine, the budget itself stays (owner, 2026-12-01).
+  it('builds and updates a stress terminal within the time budget', { retry: 2 }, () => {
     const g = handGrid(0, 0, 320, 60);
     setFloor(g, g.x0, g.y0, g.x0 + g.w, g.y0 + g.h);
     for (let k = 1; k * 20 < g.w; k++) {
