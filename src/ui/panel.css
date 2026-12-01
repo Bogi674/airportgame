@@ -24,3 +24,31 @@
 .opt-note { font-size: var(--fs-sm); color: var(--ink-2); }
 .opt-warn { color: var(--warn-text); }
 .bp-cost.gain { color: var(--good-text); }
+
+/* Right panel Select mode (UI revision 6 section 5.6). */
+.sp { overflow: hidden; }
+.sp-body { display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }
+.sp-hero { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.sp-hero .led { flex: none; }
+.sp-hero-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.sp-pill { align-self: flex-start; padding: 1px 9px; border-radius: var(--r-pill); font: 700 var(--fs-xs) var(--font-ui); color: #fff; background: var(--good); }
+.sp-pill.warn { background: var(--warn); }
+.sp-pill.bad { background: var(--bad); }
+.sp-sub { font-size: var(--fs-sm); color: var(--ink-2); }
+.sp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+.sp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sp-actions > .btn { flex: 1 1 auto; }
+.sp-section { display: flex; flex-direction: column; gap: 8px; }
+.sp-alert { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-sm); }
+.sp-alert-head { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+.sp-alert-head > span { flex: 1; }
+.sp-alert.warn .sp-alert-head { color: var(--warn-text); }
+.sp-alert.bad .sp-alert-head { color: var(--bad-text); }
+.sp-alert.info .sp-alert-head { color: var(--ink); }
+.sp-alert-note { font-size: var(--fs-xs); color: var(--ink-2); }
+.sp-bar { height: 8px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.sp-bar > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.sp-alert.warn .sp-bar > span { background: var(--warn); }
+.sp-alert.bad .sp-bar > span { background: var(--bad); }
+.sp-props { display: flex; flex-direction: column; gap: 8px; }
+.sp-props label, .sp-props-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }

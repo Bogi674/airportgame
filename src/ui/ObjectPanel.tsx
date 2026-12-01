@@ -29,6 +29,7 @@ import { useState } from 'preact/hooks';
 import { Coin } from './BuildMenu';
 import { Icon } from './icons';
 import { Button, Panel, TitleBar } from './kit';
+import { AlertRow, closeSelection, Hero, SelectShell, StatGrid } from './SelectParts';
 import { useGameStore } from './stores/gameStore';
 import { useToolStore } from './stores/toolStore';
 import { buildPanelOpen } from './BuildPanel';
@@ -190,19 +191,20 @@ function TaxiwayActions({ x, send }: { x: Taxiway; send(cmd: Command): void }) {
   };
   return (
     <>
-      <button data-testid="tw-reverse" onClick={() => send({ type: 'reverseTaxiway', id: x.id })}>
+      <Button kind="secondary" size="sm" testid="tw-reverse" onClick={() => send({ type: 'reverseTaxiway', id: x.id })}>
         {t('inspector.reverse')}
-      </button>
-      <button data-testid="tw-extend" onClick={extend}>
+      </Button>
+      <Button kind="secondary" size="sm" testid="tw-extend" onClick={extend}>
         {t('inspector.extendEnd')}
-      </button>
-      <button
-        class="btn br sm"
-        data-testid="tw-demolish-section"
+      </Button>
+      <Button
+        kind="secondary"
+        size="sm"
+        testid="tw-demolish-section"
         onClick={() => useToolStore.getState().set({ tool: 'lineDemolish', lineKind: 'taxiway', category: 'taxiway', menuTab: 'build', menuOpen: true, selection: null, hint: null, problem: null })}
       >
         {t('inspector.demolishSection')}
-      </button>
+      </Button>
     </>
   );
 }
@@ -478,8 +480,7 @@ function BagNodePanel({ id, send }: { id: number; send(cmd: Command): void }) {
     return { kind: o ? t(`inspector.bag.kind.${o.kind}`) : '', n: bagNodeNumber(nodes, other) };
   };
   return (
-    <div data-testid="bag-panel" class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5">
-      <div style="font-weight:600">{t(`inspector.bag.kind.${node.kind}`)}</div>
+    <SelectShell testid="bag-panel" title={t(`inspector.bag.kind.${node.kind}`)} icon="fixture" group="trm">
       <div style="color:var(--ink-2);font-size:11px" data-testid="bag-id">
         {tFormat('inspector.bag.id', { id: node.id })}
       </div>
@@ -521,7 +522,7 @@ function BagNodePanel({ id, send }: { id: number; send(cmd: Command): void }) {
           </button>
         )}
       </div>
-    </div>
+    </SelectShell>
   );
 }
 
@@ -606,8 +607,7 @@ export function ObjectPanel({ send }: Props) {
     if (placed && oGrid) {
       const spec = FIXTURE_CATALOG.assets.find((a) => a.id === OPENING_IDS[placed.kind]);
       return (
-        <div data-testid="opening-panel" class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5">
-          <div data-testid="opening-title" style="font-weight:600">{spec?.name}</div>
+        <SelectShell testid="opening-panel" title={spec?.name ?? ''} icon="door" group="trm">
           <div style="color:var(--ink-2);font-size:12px">{tFormat('inspector.inTerminal', { id: term.id })}</div>
           <div data-testid="opening-width">{tFormat('inspector.openingWidth', { m: spec?.nominalOpeningM ?? 0 })}</div>
           {!isWindowKind(placed.kind) && <div data-testid="opening-clear">{tFormat('inspector.openingClear', { m: spec?.clearM ?? 0 })}</div>}
@@ -622,7 +622,7 @@ export function ObjectPanel({ send }: Props) {
           <button data-testid="show-terminal" style="margin-top:8px;margin-left:6px" onClick={() => useToolStore.getState().set({ openingPick: null })}>
             {t('inspector.showTerminal')}
           </button>
-        </div>
+        </SelectShell>
       );
     }
     // A picked fixture or prop is the selection on its own (T88): the panel is titled with the item and names the
@@ -632,8 +632,7 @@ export function ObjectPanel({ send }: Props) {
     if ((pick && grid && cell >= 0 && fixtureName !== null) || (pp && pGrid && picked)) {
       const title = picked ? (propSpec(picked.asset)?.name ?? picked.asset) : (fixtureLabelAt(grid!, cell, biz.fixtureNames) ?? tDynamic(`fixture.${fixtureId}`));
       return (
-        <div data-testid="item-panel" class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5">
-          <div data-testid="item-title" style="font-weight:600">{title}</div>
+        <SelectShell testid="item-panel" title={title} icon="fixture" group="trm">
           <div style="color:var(--ink-2);font-size:12px">{tFormat('inspector.inTerminal', { id: term.id })}</div>
           {picked ? (
             <div data-testid="prop-block">{itemBlock}</div>
@@ -667,12 +666,11 @@ export function ObjectPanel({ send }: Props) {
           <button data-testid="show-terminal" style="margin-top:8px" onClick={showTerminal}>
             {t('inspector.showTerminal')}
           </button>
-        </div>
+        </SelectShell>
       );
     }
     return (
-      <div data-testid="terminal-panel" class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5">
-        <div style="font-weight:600">{t('inspector.terminal')} {term.id}</div>
+      <SelectShell testid="terminal-panel" title={`${t('inspector.terminal')} ${term.id}`} icon="terminal" group="trm">
         <div>{tFormat('terminal.summary', { cells: term.cells, area: term.cells * 4 })}</div>
         <div>{tFormat('terminal.arrivals', { n: biz.arrDay[0] ?? 0 })}</div>
         <div>{tFormat('terminal.leased', { n: term.leased })}</div>
@@ -697,7 +695,7 @@ export function ObjectPanel({ send }: Props) {
         ))}
         <div style="margin-top:4px;color:var(--ink-2);font-size:12px">{t('inspector.terminalHint')}</div>
         <button
-          data-testid="demolish"
+          data-testid="demolish" class="btn br sm"
           style="margin-top:8px"
           onClick={() => {
             const g = grids.find((x) => x.id === id);
@@ -706,7 +704,7 @@ export function ObjectPanel({ send }: Props) {
         >
           {t('inspector.demolishTerminal')}
         </button>
-      </div>
+      </SelectShell>
     );
   }
   if (kind === 'building') {
@@ -714,11 +712,7 @@ export function ObjectPanel({ send }: Props) {
     if (!b) return null;
     const m3 = (l: number): string => formatNumber(Math.round(l / 1000));
     return (
-      <div
-        data-testid="object-panel"
-        class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5"
-      >
-        <div style="font-weight:600">{tDynamic(`building.${b.kind}`)}</div>
+      <SelectShell testid="object-panel" title={tDynamic(`building.${b.kind}`)} icon="stand" group="ops">
         <div data-testid="building-upkeep">{tFormat('inspector.upkeep', { cost: formatMoney(Math.round(b.cost * GROUND.buildingUpkeepShare)) })}</div>
         {b.kind === 'fire' && (
           <>
@@ -734,7 +728,7 @@ export function ObjectPanel({ send }: Props) {
         {b.kind === 'catering' && <div>{tFormat('inspector.cateringTrucks', { n: GROUND.catering.trucks })}</div>}
         {(b.kind === 'staff' || b.kind === 'cleaning' || b.kind === 'workshop') && <div style="color:var(--ink-2);font-size:11px">{t('inspector.buildingLater')}</div>}
         <button
-          data-testid="demolish"
+          data-testid="demolish" class="btn br sm"
           style="margin-top:6px"
           onClick={() => {
             const r = objectDemolish(af, 'building', id, () => useToolStore.getState().set({ selection: null }));
@@ -743,7 +737,7 @@ export function ObjectPanel({ send }: Props) {
         >
           {t('inspector.demolish')}
         </button>
-      </div>
+      </SelectShell>
     );
   }
   if (kind === 'road' || kind === 'depot') {
@@ -753,16 +747,12 @@ export function ObjectPanel({ send }: Props) {
     const owned = (biz?.fleet ?? []).reduce((a, b) => a + b, 0);
     const reached = standsReached(af).filter((r) => r).length;
     return (
-      <div
-        data-testid="object-panel"
-        class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5"
-      >
-        <div style="font-weight:600">{t(road ? 'inspector.road' : 'inspector.depot')}</div>
+      <SelectShell testid="object-panel" title={t(road ? 'inspector.road' : 'inspector.depot')} icon="taxiway" group="ops">
         {road && <div data-testid="road-length">{tFormat('inspector.roadLength', { len: Math.round(polylineLength(road.points)) })}</div>}
         {depot && <div data-testid="depot-fleet">{tFormat('inspector.depotFleet', { owned, capacity: (af.depots?.length ?? 0) * GROUND.depot.capacity })}</div>}
         <div data-testid="road-stands">{tFormat('inspector.depotStands', { n: reached, total: af.stands.length })}</div>
         <button
-          data-testid="demolish"
+          data-testid="demolish" class="btn br sm"
           style="margin-top:6px"
           onClick={() => {
             const r = objectDemolish(af, kind, id, () => useToolStore.getState().set({ selection: null }));
@@ -771,7 +761,7 @@ export function ObjectPanel({ send }: Props) {
         >
           {t('inspector.demolish')}
         </button>
-      </div>
+      </SelectShell>
     );
   }
   if (kind === 'tower') {
@@ -782,11 +772,7 @@ export function ObjectPanel({ send }: Props) {
     const outrankedBy = biz?.towerLevel ?? 0;
     const cap = runwayCapOf(tw.level);
     return (
-      <div
-        data-testid="object-panel"
-        class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5"
-      >
-        <div style="font-weight:600">{tFormat('inspector.title', { kind: t('inspector.tower'), name: '' }).trim()}</div>
+      <SelectShell testid="object-panel" title={tFormat('inspector.title', { kind: t('inspector.tower'), name: '' }).trim()} icon="tower" group="ops">
         <div data-testid="tower-level">
           {t('inspector.towerLevel')}: {tFormat('inspector.towerLevelValue', { level: tw.level, max })}
         </div>
@@ -805,7 +791,7 @@ export function ObjectPanel({ send }: Props) {
             {tFormat('inspector.towerUpgrade', { cost: formatMoney(BUSINESS.tower.upgradeCost) })}
           </button>
           <button
-            data-testid="demolish"
+            data-testid="demolish" class="btn br sm"
             onClick={() => {
               const r = objectDemolish(af, 'tower', id, () => useToolStore.getState().set({ selection: null }));
               if (r) askDemolish(r);
@@ -814,11 +800,18 @@ export function ObjectPanel({ send }: Props) {
             {t('inspector.demolish')}
           </button>
         </div>
-      </div>
+      </SelectShell>
     );
   }
-  let body;
-  let name;
+  let hero: ComponentChildren;
+  let stats: ComponentChildren;
+  let body: ComponentChildren;
+  let alerts: ComponentChildren;
+  let upgrades: ComponentChildren = null;
+  let name: string;
+  const wear = (condition: number): ComponentChildren => (
+    <AlertRow title={t('panel.alert.wear')} tone="info" value={`${Math.round(condition)}%`} progress={condition} testid="select-wear" />
+  );
   if (kind === 'runway') {
     const r = af.runways.find((x) => x.id === id);
     if (!r) return null;
@@ -828,75 +821,94 @@ export function ObjectPanel({ send }: Props) {
     // Usable approach per landing direction after the obstacle surfaces (docs/GAME_DESIGN.md section 6).
     const dirLine = (des: string, ap: typeof r.approach): string =>
       tFormat(ap === r.approach ? 'inspector.approachDir' : 'inspector.approachDirLimited', { des, approach: tDynamic(`approach.${ap}`) });
+    hero = <Hero chip={name} status={r.works ? { label: t('panel.status.works'), tone: 'warn' } : { label: t('panel.status.open'), tone: 'good' }} subtitle={`${r.code}, ${tDynamic(`approach.${r.approach}`)}, ${String(r.headingDeg).padStart(3, '0')}°`} />;
+    stats = (
+      <StatGrid
+        items={[
+          { label: t('panel.stat.length'), value: formatNumber(r.lengthM), unit: 'm' },
+          { label: t('panel.stat.width'), value: String(r.widthM), unit: 'm' },
+          { label: t('panel.stat.strength'), value: tFormat('opt.pcr', { n: r.pcr }) },
+          { label: t('panel.stat.surface'), value: tDynamic(`surface.${r.surface}`) },
+          { label: t('panel.stat.holding'), value: String(af.holding.filter((h) => h.runwayId === r.id).length) },
+        ]}
+      />
+    );
     body = (
       <>
-        <div>{tFormat('inspector.size', { len: r.lengthM, w: r.widthM })}</div>
-        <div>
-          {r.code}, {tDynamic(`approach.${r.approach}`)}, {String(r.headingDeg).padStart(3, '0')}°
-        </div>
-        <div>{tFormat('inspector.pcr', { n: r.pcr, surface: tDynamic(`surface.${r.surface}`) })}</div>
-        <div>{tFormat('inspector.condition', { n: Math.round(r.condition) })}</div>
-        <div>{tFormat('inspector.holding', { n: af.holding.filter((h) => h.runwayId === r.id).length })}</div>
         <div data-testid="runway-pads">
           {tFormat('inspector.turnPads', { a: padText(r.nameA, r.pads?.a), b: padText(r.nameB, r.pads?.b) })}
         </div>
         {(r.pads?.a || r.pads?.b) && (
-          <div style="font-size:11px" data-testid="runway-pad-remove">
+          <div class="sp-actions" data-testid="runway-pad-remove">
             {(['a', 'b'] as const).map((end) => {
               if (!r.pads?.[end]) return null;
               return (
-                <button key={end} data-testid={`pad-remove-${end}`} style="margin-right:6px" onClick={() => send({ type: 'turnPad', runwayId: r.id, end, side: null })}>
+                <Button key={end} kind="secondary" size="sm" testid={`pad-remove-${end}`} onClick={() => send({ type: 'turnPad', runwayId: r.id, end, side: null })}>
                   {tFormat('inspector.removePad', { des: end === 'a' ? r.nameA : r.nameB })}
-                </button>
+                </Button>
               );
             })}
           </div>
         )}
+        <div class="opt-note">
+          {entries.map((e, i) => {
+            const tw = af.taxiways.find((x) => x.id === e.taxiwayId);
+            return (
+              <div key={i}>
+                {tw?.name ?? ''}: {e.todaTowardB} m / {e.todaTowardA} m
+              </div>
+            );
+          })}
+        </div>
+      </>
+    );
+    alerts = (
+      <>
+        {wear(r.condition)}
         {obs && (
           <div data-testid="runway-obstacles" style={obs.penetrations.length > 0 ? 'color: var(--warn-text)' : undefined}>
             <div>{dirLine(r.nameA, obs.approachA)}</div>
             <div>{dirLine(r.nameB, obs.approachB)}</div>
-            {obs.penetrations.length > 0 && <div style="font-size:11px">{tFormat('inspector.obstacles', { n: obs.penetrations.length, m: obs.penetrations[0].byM })}</div>}
+            {obs.penetrations.length > 0 && <div class="opt-note">{tFormat('inspector.obstacles', { n: obs.penetrations.length, m: obs.penetrations[0].byM })}</div>}
           </div>
         )}
-        {entries.map((e, i) => {
-          const tw = af.taxiways.find((x) => x.id === e.taxiwayId);
-          return (
-            <div key={i} style="font-size:11px">
-              {tw?.name ?? ''}: {e.todaTowardB} m / {e.todaTowardA} m
-            </div>
-          );
-        })}
       </>
     );
   } else if (kind === 'taxiway') {
     const x = af.taxiways.find((o) => o.id === id);
     if (!x) return null;
     name = x.name;
+    hero = <Hero status={x.closed ? { label: t('inspector.closed'), tone: 'bad' } : x.works ? { label: t('panel.status.works'), tone: 'warn' } : { label: t('panel.status.open'), tone: 'good' }} subtitle={`${tDynamic(`tool.${x.kind}`)}, ${x.code}, ${x.widthM} m`} />;
+    stats = (
+      <StatGrid
+        items={[
+          { label: t('panel.stat.width'), value: String(x.widthM), unit: 'm' },
+          { label: t('panel.stat.strength'), value: tFormat('opt.pcr', { n: x.pcr }) },
+          { label: t('panel.stat.surface'), value: tDynamic(`surface.${x.surface}`) },
+        ]}
+      />
+    );
     body = (
-      <>
-        <div>
-          {tDynamic(`tool.${x.kind}`)}, {x.code}, {x.widthM} m
-        </div>
+      <div class="sp-props">
         <div>{tFormat('inspector.maxCode', { n: x.maxCode })}</div>
-        <div>{tFormat('inspector.pcr', { n: x.pcr, surface: tDynamic(`surface.${x.surface}`) })}</div>
-        <div>{tFormat('inspector.condition', { n: Math.round(x.condition) })}</div>
-        <label style="display:block">
-          <input data-testid="prop-oneway" type="checkbox" checked={x.oneWay} onChange={(e) => send({ type: 'setTaxiwayProps', id, oneWay: (e.target as HTMLInputElement).checked })} /> {t('inspector.oneWay')}
+        <label>
+          <span class="clip">{t('inspector.oneWay')}</span>
+          <input data-testid="prop-oneway" type="checkbox" checked={x.oneWay} onChange={(e) => send({ type: 'setTaxiwayProps', id, oneWay: (e.target as HTMLInputElement).checked })} />
         </label>
-        <label style="display:flex;gap:6px;align-items:center">
-          {t('inspector.preferred')}
+        <label>
+          <span class="clip">{t('inspector.preferred')}</span>
           <select data-testid="prop-preferred" value={x.preferred ?? 0} onChange={(e) => send({ type: 'setTaxiwayProps', id, preferred: Number((e.target as HTMLSelectElement).value) })}>
             <option value={0}>{t('inspector.preferred.none')}</option>
             <option value={1}>{t('inspector.preferred.forward')}</option>
             <option value={-1}>{t('inspector.preferred.reverse')}</option>
           </select>
         </label>
-        <label style="display:block">
-          <input data-testid="prop-closed" type="checkbox" checked={x.closed} onChange={(e) => send({ type: 'setTaxiwayProps', id, closed: (e.target as HTMLInputElement).checked })} /> {t('inspector.closed')}
+        <label>
+          <span class="clip">{t('inspector.closed')}</span>
+          <input data-testid="prop-closed" type="checkbox" checked={x.closed} onChange={(e) => send({ type: 'setTaxiwayProps', id, closed: (e.target as HTMLInputElement).checked })} />
         </label>
-        <label style="display:flex;gap:6px;align-items:center">
-          {t('opt.code')}
+        <label>
+          <span class="clip">{t('opt.code')}</span>
           <select value={x.userMaxCode} onChange={(e) => send({ type: 'setTaxiwayProps', id, userMaxCode: (e.target as HTMLSelectElement).value as CodeLetter })}>
             {CODES.filter((c) => CODES.indexOf(c) <= CODES.indexOf(x.code)).map((c) => (
               <option key={c} value={c}>
@@ -905,23 +917,29 @@ export function ObjectPanel({ send }: Props) {
             ))}
           </select>
         </label>
-        <label style="display:flex;gap:6px;align-items:center">
-          {tFormat('inspector.speed', { n: x.speedKmh })}
+        <label>
+          <span class="clip">{tFormat('inspector.speed', { n: x.speedKmh })}</span>
           <input type="range" min="5" max="80" step="5" value={x.speedKmh} onChange={(e) => send({ type: 'setTaxiwayProps', id, speedKmh: Number((e.target as HTMLInputElement).value) })} />
         </label>
-      </>
+      </div>
     );
+    alerts = wear(x.condition);
   } else if (kind === 'apron') {
     const x = af.aprons.find((o) => o.id === id);
     if (!x) return null;
     name = x.name ?? String(x.id);
-    body = (
-      <>
-        <div data-testid="apron-area">{tFormat('inspector.apronArea', { area: formatNumber(Math.round(apronArea(x))) })}</div>
-        <div>{tFormat('inspector.pcr', { n: x.pcr, surface: tDynamic(`surface.${x.surface}`) })}</div>
-        <div>{tFormat('inspector.condition', { n: Math.round(x.condition) })}</div>
-      </>
+    hero = <Hero status={{ label: t('panel.status.open'), tone: 'good' }} subtitle={tDynamic('inspector.apron')} />;
+    stats = (
+      <StatGrid
+        items={[
+          { label: t('panel.stat.area'), value: formatNumber(Math.round(apronArea(x))), unit: 'm²', testid: 'apron-area' },
+          { label: t('panel.stat.strength'), value: tFormat('opt.pcr', { n: x.pcr }) },
+          { label: t('panel.stat.surface'), value: tDynamic(`surface.${x.surface}`) },
+        ]}
+      />
     );
+    body = null;
+    alerts = wear(x.condition);
   } else {
     const x = af.stands.find((o) => o.id === id);
     if (!x) return null;
@@ -929,31 +947,38 @@ export function ObjectPanel({ send }: Props) {
     const lines = af.taxiways.map((t) => ({ pts: t.points }));
     // A pass through stand with a lead out is left forward, so it has no push back side (T72).
     const leavesForward = standFork(x, lines) !== null && standLeadOut(x, lines) !== null;
+    const linked = biz?.standLinked[af.stands.indexOf(x)] === 1;
+    hero = (
+      <Hero
+        chip={x.number}
+        status={linked ? { label: t('panel.status.open'), tone: 'good' } : { label: t('panel.status.unlinked'), tone: 'warn' }}
+        subtitle={tFormat('inspector.standInfo', { type: tDynamic(`standType.${x.type}`), size: tDynamic(`standSize.${x.size}`), surface: tDynamic(`surface.${x.surface}`) })}
+      />
+    );
+    stats = (
+      <StatGrid
+        items={[
+          { label: t('opt.standType'), value: tDynamic(`standType.${x.type}`) },
+          { label: t('opt.standSize'), value: tDynamic(`menu.variant.${x.size}`) },
+          { label: t('panel.stat.surface'), value: tDynamic(`surface.${x.surface}`) },
+        ]}
+      />
+    );
     body = (
       <>
-        <div>
-          {tFormat('inspector.standInfo', { type: tDynamic(`standType.${x.type}`), size: tDynamic(`standSize.${x.size}`), surface: tDynamic(`surface.${x.surface}`) })}
-        </div>
         {/* Types this stand cannot take, with the reason (docs/DESIGN_REVISION_2.md section 3.1). */}
         {AIRCRAFT.filter((a) => standRefusal(x, a) === 'surface').length > 0 && (
-          <div style="color:var(--ink-2);font-size:11px" data-testid="stand-refused">
+          <div class="opt-note" data-testid="stand-refused">
             {tFormat('inspector.standSurfaceRefused', { types: AIRCRAFT.filter((a) => standRefusal(x, a) === 'surface').map((a) => a.icaoType).join(', ') })}
           </div>
         )}
-        {/* Connection states (docs/DESIGN_REVISION_4.md section 2.3): the taxiway lead in decides whether the stand can be booked. */}
-        <StandLink stand={x} linked={biz?.standLinked[af.stands.indexOf(x)] === 1} />
-        {af.clearanceBreaches?.includes(x.id) && (
-          <div style="color: var(--warn-text)" data-testid="stand-clearance-breach">
-            {t('inspector.stand.clearanceBreach')}
-          </div>
-        )}
-        <div style="margin-top:4px">
+        <div>
           <div>{t('inspector.accepts')}</div>
           <AcceptToggles stand={x} send={send} />
         </div>
         {!leavesForward && (
-          <label style="display:flex;justify-content:space-between;gap:6px;margin-top:4px">
-            {t('inspector.pushback')}
+          <label class="sp-props-row">
+            <span class="clip">{t('inspector.pushback')}</span>
             <select data-testid="stand-pushback" value={x.pushback} onChange={(e) => send({ type: 'setStandProps', id: x.id, pushback: (e.target as HTMLSelectElement).value as PushbackDir })}>
               {(['auto', 'left', 'right'] as const).map((d) => (
                 <option key={d} value={d}>
@@ -963,10 +988,21 @@ export function ObjectPanel({ send }: Props) {
             </select>
           </label>
         )}
-        <StandAccess stand={x} index={af.stands.indexOf(x)} send={send} />
+      </>
+    );
+    // Connection states (docs/DESIGN_REVISION_4.md section 2.3): the taxiway lead in decides whether the stand can be booked.
+    alerts = (
+      <>
+        <StandLink stand={x} linked={linked} />
+        {af.clearanceBreaches?.includes(x.id) && (
+          <div style="color: var(--warn-text)" data-testid="stand-clearance-breach">
+            {t('inspector.stand.clearanceBreach')}
+          </div>
+        )}
         {x.type === 'contact' && biz?.standContact[af.stands.indexOf(x)] !== 1 && <div style="color: var(--warn-text)">{t('inspector.contactWarn')}</div>}
       </>
     );
+    upgrades = <StandAccess stand={x} index={af.stands.indexOf(x)} send={send} />;
   }
   const canResurface = kind !== 'stand';
   const surfaceOf = (): { surface: Surface; pcr: number } | null => {
@@ -980,45 +1016,54 @@ export function ObjectPanel({ send }: Props) {
   const tiers = cur ? SURFACE_SPEC[cur.surface].pcrTiers : [];
   const tierIdx = cur ? Math.max(0, tiers.indexOf(cur.pcr)) : 0;
   return (
-    <div
-      data-testid="object-panel"
-      class="pn z-right rp" style="overflow-y:auto;padding:12px;line-height:1.5"
-    >
-      <div style="font-weight:600">{tFormat('inspector.title', { kind: tDynamic(`inspector.${kind}`), name })}</div>
+    <SelectShell testid="object-panel" title={tFormat('inspector.title', { kind: tDynamic(`inspector.${kind}`), name })} icon={kind === 'stand' ? 'stand' : kind === 'apron' ? 'apron' : kind === 'taxiway' ? 'taxiway' : 'runway'}>
+      {hero}
+      {stats}
       {body}
-      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+      <div class="sp-actions">
         {(kind === 'runway' || kind === 'taxiway') && (
-          <button data-testid="select-edit" onClick={() => useToolStore.getState().set({ editSel: selection })}>
+          <Button kind="secondary" size="sm" testid="select-edit" onClick={() => useToolStore.getState().set({ editSel: selection })}>
             {t('inspector.edit')}
-          </button>
+          </Button>
         )}
         {kind === 'runway' && (
-          <button
-            data-testid="rw-extend"
+          <Button
+            kind="secondary"
+            size="sm"
+            testid="rw-extend"
             onClick={() => useToolStore.getState().set({ tool: 'runway', runwayMode: 'extend', category: 'runway', menuTab: 'build', menuOpen: true, selection: null, hint: null, problem: null })}
           >
             {t('inspector.extendEnd')}
-          </button>
+          </Button>
         )}
         {taxi && <TaxiwayActions x={taxi} send={send} />}
         {canResurface && cur && (
-          <button
-            data-testid="resurface"
+          <Button
+            kind="secondary"
+            size="sm"
+            testid="resurface"
             onClick={() => send({ type: 'resurface', kind: kind as 'runway' | 'taxiway' | 'apron', id, surface: cur.surface, tier: Math.min(tierIdx + (cur.pcr === tiers[tiers.length - 1] ? 0 : 1), tiers.length - 1) })}
           >
             {t('inspector.resurface')}
-          </button>
+          </Button>
         )}
-        <button
-          data-testid="demolish"
+        <Button kind="secondary" size="sm" testid="select-close" onClick={closeSelection}>
+          {t('sheet.close')}
+        </Button>
+        <Button
+          kind="danger"
+          size="sm"
+          testid="demolish"
           onClick={() => {
             const r = objectDemolish(af, kind as 'runway' | 'taxiway' | 'apron' | 'stand', id, () => useToolStore.getState().set({ selection: null }));
             if (r) askDemolish(r);
           }}
         >
           {t('inspector.demolish')}
-        </button>
+        </Button>
       </div>
-    </div>
+      {alerts}
+      {upgrades}
+    </SelectShell>
   );
 }
