@@ -51,7 +51,7 @@ import { t, tDynamic, tFormat, type StringKey } from '../strings';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
-import { GRID_TOOLS, snapModeOf, useToolStore, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
+import { GRID_TOOLS, snapModeOf, useToolStore, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
@@ -3113,10 +3113,29 @@ export class ToolController {
     const y0 = Math.min(box.y0, box.y1);
     const y1 = Math.max(box.y0, box.y1);
     const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(x1 - x0)), h: formatNumber(Math.round(y1 - y0)) }) } : undefined;
-    // Whole objects inside the box show in danger tint, for the rows the panel has checked.
-    const items: GhostShape[] = [];
-    for (const o of areaObjects(this.af, { x0, y0, x1, y1 })) if (st.areaFilter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
+    const items = this.areaItems(x0, y0, x1, y1, st.areaFilter);
     this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }], items, label });
+  }
+
+  /** The last tinted item list with what it was built from, so a pointer move with nothing changed does no work. */
+  private areaCache: { af: AirfieldPayload; filter: Record<AreaKind, boolean>; x0: number; y0: number; x1: number; y1: number; items: GhostShape[] } | null = null;
+
+  /** Outlines of the whole objects inside the box, for the rows the panel has checked. */
+  private areaItems(x0: number, y0: number, x1: number, y1: number, filter: Record<AreaKind, boolean>): GhostShape[] {
+    const af = this.af;
+    const c = this.areaCache;
+    if (c && c.af === af && c.filter === filter && c.x0 === x0 && c.y0 === y0 && c.x1 === x1 && c.y1 === y1) return c.items;
+    const items: GhostShape[] = [];
+    for (const o of areaObjects(af, { x0, y0, x1, y1 })) if (filter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
+    this.areaCache = { af, filter, x0, y0, x1, y1, items };
+    return items;
+  }
+
+  /** Redraws the area box when the checklist, the box or the airfield changed under a resting cursor. */
+  refreshArea(): void {
+    const st = useToolStore.getState();
+    if (st.tool !== 'demolish' || st.bulldozeMode !== 'area' || !st.areaBox || this.dragging) return;
+    this.previewArea(this.cursor);
   }
 
   /** Releasing the area drag keeps the box; the right panel lists what is in it and asks. */

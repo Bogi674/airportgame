@@ -11,6 +11,8 @@ export interface FeedbackTheme {
   pill: string;
   surface: string;
   ink: string;
+  /** Text and glyphs on the accent and on the dark pill. */
+  onAccent: string;
 }
 
 /** The chip near the cursor or the bulldoze box: a placement fit chip or the bulldoze count and refund. */
@@ -38,6 +40,8 @@ export class FeedbackPainter {
   readonly dash: number[] = [0, 0];
   private theme: FeedbackTheme | null = null;
   private pillFill = TRANSPARENT;
+  private chipLip = TRANSPARENT;
+  private chipEdge = TRANSPARENT;
   private chip: MapChip | null = null;
   private readonly box: Box = { x: 0, y: 0, w: 0, h: 0 };
   private readonly widths: WidthCache;
@@ -51,7 +55,7 @@ export class FeedbackPainter {
 
   setTheme(theme: FeedbackTheme): void {
     const last = this.theme;
-    if (last && last.accent === theme.accent && last.bad === theme.bad && last.good === theme.good && last.pill === theme.pill && last.surface === theme.surface && last.ink === theme.ink) return;
+    if (last && last.accent === theme.accent && last.bad === theme.bad && last.good === theme.good && last.pill === theme.pill && last.surface === theme.surface && last.ink === theme.ink && last.onAccent === theme.onAccent) return;
     this.theme = theme;
     this.accent = theme.accent;
     this.bad = theme.bad;
@@ -62,6 +66,8 @@ export class FeedbackPainter {
     this.areaItemFill = withAlpha(theme.bad, FEEDBACK.areaItemAlpha);
     this.badFill = withAlpha(theme.bad, 0.3);
     this.pillFill = withAlpha(theme.pill, 0.94);
+    this.chipLip = withAlpha(theme.ink, 0.14);
+    this.chipEdge = withAlpha(theme.ink, 0.12);
   }
 
   setChip(chip: MapChip | null): void {
@@ -109,13 +115,13 @@ export class FeedbackPainter {
       const sy = b * sh.x + d * sh.y + f - (sh.r * zoom + FEEDBACK.pillGapPx + FEEDBACK.pillHeightPx / 2) * k;
       clampBox(centeredBox(sx, sy, w, h, this.box), viewW, viewH, FEEDBACK.marginPx * k);
       this.roundBox(this.box, this.pillFill);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = this.theme?.onAccent ?? TRANSPARENT;
       ctx.fillText(sh.text, this.box.x + FEEDBACK.pillPadPx * k, this.box.y + h / 2 + 0.5 * k);
     }
     if (!handles) return;
     ctx.lineWidth = FEEDBACK.handleRingPx * k;
     ctx.strokeStyle = this.accent;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = this.theme?.onAccent ?? TRANSPARENT;
     for (const sh of shapes) {
       if (sh.k !== 'handle') continue;
       ctx.beginPath();
@@ -190,12 +196,12 @@ export class FeedbackPainter {
     const theme = this.theme;
     if (!theme) return;
     const ctx = this.ctx;
-    ctx.fillStyle = withAlpha(theme.ink, 0.14);
+    ctx.fillStyle = this.chipLip;
     ctx.beginPath();
     ctx.roundRect(box.x, box.y + 2 * k, box.w, box.h, box.h / 2);
     ctx.fill();
     this.roundBox(box, theme.surface);
-    ctx.strokeStyle = withAlpha(theme.ink, 0.12);
+    ctx.strokeStyle = this.chipEdge;
     ctx.lineWidth = k;
     ctx.stroke();
   }
@@ -209,7 +215,7 @@ export class FeedbackPainter {
     ctx.beginPath();
     ctx.arc(x, cy, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = this.theme?.onAccent ?? TRANSPARENT;
     ctx.lineWidth = 1.6 * k;
     ctx.lineCap = 'round';
     ctx.beginPath();

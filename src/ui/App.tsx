@@ -343,7 +343,7 @@ export function App() {
       const cs = getComputedStyle(document.documentElement);
       const token = (name: string): string => cs.getPropertyValue(name).trim();
       renderer.setOverlayTheme(token('--good'), token('--warn'), token('--bad'), token('--ink-2'));
-      renderer.setFeedbackTheme({ accent: token('--accent'), bad: token('--bad'), good: token('--good-text'), pill: token('--led-bg'), surface: token('--surface'), ink: token('--ink') });
+      renderer.setFeedbackTheme({ accent: token('--accent'), bad: token('--bad'), good: token('--good-text'), pill: token('--led-bg'), surface: token('--surface'), ink: token('--ink'), onAccent: token('--accent-text') });
       renderer.setZoneColors({
         public: token('--zone-public'),
         commercial: token('--zone-commercial'),

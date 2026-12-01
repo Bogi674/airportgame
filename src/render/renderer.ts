@@ -133,6 +133,8 @@ export class Renderer {
   /** Last pointer position over the canvas in CSS pixels. `known` is false until the first move. */
   private readonly pointer = { x: 0, y: 0, known: false };
   private readonly feedback: FeedbackPainter;
+  /** Name tags of the highlights, refilled every frame. */
+  private readonly nameTags: Extract<GhostShape, { k: 'nameTag' }>[] = [];
   private readonly readoutAt = { x: 0, y: 0 };
   /** Snap tip box in device pixels, rewritten each frame while a tip shows. */
   private readonly tipRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -846,8 +848,10 @@ export class Renderer {
    */
   private drawHighlights(a: number, b: number, cc: number, d: number, e: number, f: number): void {
     const ctx = this.ctx;
-    const tags: Extract<GhostShape, { k: 'nameTag' }>[] = [];
-    for (const list of [this.selected, this.hover]) if (list) for (const sh of list) if (sh.k === 'nameTag') tags.push(sh);
+    const tags = this.nameTags;
+    tags.length = 0;
+    if (this.selected) for (const sh of this.selected) if (sh.k === 'nameTag') tags.push(sh);
+    if (this.hover) for (const sh of this.hover) if (sh.k === 'nameTag') tags.push(sh);
     const fb = this.feedback;
     fb.setZoom(this.camera.zoom);
     if (this.hover) this.paintShapes(this.hover, 'rgba(110,190,255,0.16)', 'rgba(150,215,255,0.85)', 1.5, 0, false, a, b, cc, d, e, f);
@@ -859,6 +863,19 @@ export class Renderer {
     ctx.setLineDash([]);
   }
 
+  /** Strokes the current path: the halo of `haloPx` beyond the line first, then the line, both in screen pixels. */
+  private strokeOutline(stroke: string, lw: number, haloPx: number, edges: boolean, zoom: number): void {
+    const ctx = this.ctx;
+    if (haloPx > 0) {
+      ctx.lineWidth = (lw + 2 * haloPx) / zoom;
+      ctx.strokeStyle = this.feedback.halo;
+      ctx.stroke();
+    }
+    ctx.lineWidth = edges ? lw / zoom : Math.max(lw / zoom, 0.3);
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+
   /**
    * Paints outline shapes in screen pixel widths. With `edges` a strip, polygon, box or ring gets a real outline: a
    * halo of `haloPx` beyond the line, then the line. Without it a strip is a tinted band, as the hover shows.
@@ -866,16 +883,6 @@ export class Renderer {
   private paintShapes(shapes: readonly GhostShape[], fill: string, stroke: string, lw: number, haloPx: number, edges: boolean, a: number, b: number, cc: number, d: number, e: number, f: number): void {
     const ctx = this.ctx;
     const zoom = this.camera.zoom;
-    const outline = (): void => {
-      if (haloPx > 0) {
-        ctx.lineWidth = (lw + 2 * haloPx) / zoom;
-        ctx.strokeStyle = this.feedback.halo;
-        ctx.stroke();
-      }
-      ctx.lineWidth = edges ? lw / zoom : Math.max(lw / zoom, 0.3);
-      ctx.strokeStyle = stroke;
-      ctx.stroke();
-    };
     ctx.lineJoin = 'round';
     for (const sh of shapes) {
       ctx.setTransform(a, b, cc, d, e, f);
@@ -889,7 +896,7 @@ export class Renderer {
         if (edges) {
           traceStrip(ctx, sh.pts, sh.w / 2);
           ctx.fill();
-          outline();
+          this.strokeOutline(stroke, lw, haloPx, edges, zoom);
           continue;
         }
         ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
@@ -905,19 +912,19 @@ export class Renderer {
         for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
         ctx.closePath();
         ctx.fill();
-        outline();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
       } else if (sh.k === 'box') {
         ctx.translate(sh.x, sh.y);
         ctx.rotate((sh.headingDeg * Math.PI) / 180 - Math.PI / 2);
         ctx.beginPath();
         ctx.rect(0, -sh.w / 2, sh.len, sh.w);
         ctx.fill();
-        outline();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
       } else if (sh.k === 'ring') {
         ctx.beginPath();
         ctx.arc(sh.x, sh.y, sh.r, 0, Math.PI * 2);
         ctx.fill();
-        outline();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
       } else if (sh.k === 'surfaces') {
         this.drawSurfaces(sh, a, b, cc, d, e, f);
       } else if (sh.k === 'link') {
