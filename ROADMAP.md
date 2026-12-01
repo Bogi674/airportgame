@@ -218,7 +218,7 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | DEM3 | Bulldoze tool with Selection and Area modes, type checklist with counts |  | DEM1, R6-07 | done 8eeb4cd |
 | R6-09 | Main menu |  | R6-02 | todo |
 | R6-10 | New career wizard |  | R6-09 | todo |
-| R6-11 | Pause menu |  | R6-02 | todo |
+| R6-11 | Pause menu |  | R6-02 | done a02a353 3d8c41f acd0bce |
 | R6-12 | Map placeholder palette |  |  | todo |
 | R6-13 | Screenshot scenarios per render |  | all R6 | todo |
 | PL1 | Stand lead in on a taxiway bend: the fork arcs and centerline follow the real taxiway instead of a straight tangent at the hit point (owner 2026-11-26) |  |  | todo |
