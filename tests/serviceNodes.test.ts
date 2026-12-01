@@ -1,12 +1,12 @@
 import { grid, paint, put } from './zoningGrid';
 import { describe, expect, it } from 'vitest';
-import { ARRIVALS, BUSINESS, PROFILES } from '@data/index';
+import { ARRIVALS, BUSINESS } from '@data/index';
 import { FIXTURE_KEYS, WALL, ZONE, fixtureKey, type FixtureKey, type TerminalGrid } from '../src/shared/business';
 import { cellIndex, ensureCells, hEdgeIndex, newGrid, vEdgeIndex } from '../src/shared/terminalOps';
-import { buildServiceNodes, expSeries, lnSeries, lognormalFactor, type ServiceNodes } from '../src/sim/terminal/serviceNodes';
+import { buildServiceNodes, expSeries, lnSeries, lognormalFactor, serviceJoin, serviceUpdate, serviceWait, type ServiceNodes } from '../src/sim/terminal/serviceNodes';
 import { buildWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
-import { propSpec } from '../src/shared/props';
 import { Rng } from '../src/sim/rng';
+import { CLOCK_SCALE } from '../src/shared/time';
 
 /** A grid with logical cells from (x0, y0) to (x0 + w, y0 + h), rounded to whole chunks by ensureCells. */
 function handGrid(x0: number, y0: number, w: number, h: number): TerminalGrid {
@@ -158,74 +158,66 @@ describe('service nodes', () => {
     for (let i = 0; i < nodes.qCellLen[0]!; i++) expect(nodes.qCellX[first + i]).toBeLessThan(11);
   });
 
-  it('draws a single file line that runs back from the entrance and folds (PX1)', () => {
+  it('draws a short straight stub back from the entrance of a fixture without a drawn line (PX5)', () => {
     const g = grid(20, 20);
     paint(g, 11, 0, 20, 20, ZONE.Secure);
     put(g, 'security', 10, 10, 1);
     const { nodes } = nodesOf(g);
-    const slots = nodes.qLineX.length / nodes.count;
     const len = nodes.qLineLen[0]!;
-    expect(len).toBe(slots);
+    expect(len).toBe(Math.min(BUSINESS.queueLine.stubCells, 3));
     const first = nodes.qCellOffset[0]!;
     expect([nodes.qLineX[0], nodes.qLineY[0]]).toEqual([nodes.qCellX[first], nodes.qCellY[first]]);
-    // Straight back to the west edge of the grid, then the line folds and keeps going.
-    expect(nodes.qLineX[1]).toBe(1);
-    expect(nodes.qLineX[2]).toBe(0);
-    expect(nodes.qLineY[1]).toBe(nodes.qLineY[0]);
-    const seen = new Set<string>();
-    for (let i = 0; i < len; i++) {
-      expect(nodes.qLineX[i]).toBeLessThan(11);
-      const key = `${nodes.qLineX[i]},${nodes.qLineY[i]}`;
-      expect(seen.has(key)).toBe(false);
-      seen.add(key);
-      if (i > 0) expect(Math.abs(nodes.qLineX[i]! - nodes.qLineX[i - 1]!) + Math.abs(nodes.qLineY[i]! - nodes.qLineY[i - 1]!)).toBe(1);
+    for (let i = 1; i < len; i++) {
+      expect(nodes.qLineY[i]).toBe(nodes.qLineY[0]);
+      expect(nodes.qLineX[i]).toBe(nodes.qLineX[i - 1]! - 1);
     }
   });
 
-  it('carries the line along queue belts placed in front of the desk (PX4)', () => {
-    const g = grid(20, 20);
-    paint(g, 11, 0, 20, 20, ZONE.Secure);
-    put(g, 'security', 10, 10, 1);
-    expect(propSpec(PROFILES.walkSample.beltAsset)?.size).toEqual([3.9, 2.4]);
-    g.props.push({ asset: PROFILES.walkSample.beltAsset, x: 0, y: 22, rot: 0 });
+  it('carries the queue of a whole desk bank along its drawn line and on past its end (PX5)', () => {
+    const g = grid(30, 20);
+    for (let x = 4; x < 8; x++) put(g, 'checkIn', x, 5, 0);
+    // Head on the front of desk (5, 5), down 2 m, then 6 m to the east.
+    g.queueLines.push({ pts: [11, 13, 11, 15, 17, 15], cost: 0 });
     const { nodes } = nodesOf(g);
-    const first = nodes.qCellOffset[0]!;
-    expect([nodes.qLineX[0], nodes.qLineY[0]]).toEqual([nodes.qCellX[first], nodes.qCellY[first]]);
-    // Lanes of 3 m, a 1.1 m turn and 3 m back, a spot every 1.2 m: six spots after the front cell.
-    expect(nodes.qLineLen[0]).toBe(7);
-    // The line enters the belts at the open end nearer the desk, the upper lane.
-    expect(nodes.qLineX[1]).toBeCloseTo(0.2 / 2 - 0.5, 5);
-    expect(nodes.qLineY[1]).toBeCloseTo(22.75 / 2 - 0.5, 5);
-    for (let i = 1; i < nodes.qLineLen[0]!; i++) {
-      const xm = (nodes.qLineX[i]! + 0.5) * 2;
-      const ym = (nodes.qLineY[i]! + 0.5) * 2;
-      expect(xm).toBeGreaterThanOrEqual(0);
-      expect(xm).toBeLessThanOrEqual(4);
-      expect(ym).toBeGreaterThanOrEqual(22);
-      expect(ym).toBeLessThanOrEqual(24.5);
-      if (i > 1) expect(Math.hypot(nodes.qLineX[i]! - nodes.qLineX[i - 1]!, nodes.qLineY[i]! - nodes.qLineY[i - 1]!) * 2).toBeLessThanOrEqual(1.2 + 1e-5);
+    const lead = nodeAt(nodes, 4, 5);
+    for (let x = 4; x < 8; x++) expect(nodes.qLead[nodeAt(nodes, x, 5)]).toBe(lead);
+    expect(nodes.qLineDrawn[lead]).toBe(1);
+    expect(nodes.qLineLen[nodeAt(nodes, 6, 5)]).toBe(0);
+    // Spots every slotM from the head along the corners.
+    expect(nodes.qLineX[lead * nodes.slots]).toBeCloseTo(11 / 2 - 0.5, 5);
+    expect(nodes.qLineY[lead * nodes.slots]).toBeCloseTo(13 / 2 - 0.5, 5);
+    const step = BUSINESS.queueLine.slotM;
+    const drawn = Math.floor(8 / step) + 1;
+    for (let i = 1; i < drawn; i++) {
+      const d = Math.hypot(nodes.qLineX[lead * nodes.slots + i]! - nodes.qLineX[lead * nodes.slots + i - 1]!, nodes.qLineY[lead * nodes.slots + i]! - nodes.qLineY[lead * nodes.slots + i - 1]!) * 2;
+      expect(d).toBeLessThanOrEqual(step + 1e-5);
     }
+    // Past the drawn end the line goes on east, one cell at a time, never back level with the desks.
+    expect(nodes.qLineLen[lead]).toBeGreaterThan(drawn);
+    for (let i = drawn; i < nodes.qLineLen[lead]!; i++) expect(nodes.qLineY[lead * nodes.slots + i]).toBeGreaterThanOrEqual(7);
+    // Each desk of the bank still serves at its own front.
+    expect([nodes.passX0[nodeAt(nodes, 6, 5)], nodes.passY0[nodeAt(nodes, 6, 5)]]).toEqual([6.5, 6.5]);
+    // The bank holds the queue room of all four desks.
+    expect(nodes.queueCap[lead]).toBeGreaterThan(nodes.queueCap[nodeAt(nodes, 5, 5)]!);
   });
 
-  it('turns the belt lanes with the prop and ignores belts too far from any desk (PX4)', () => {
-    const g = grid(20, 20);
-    paint(g, 11, 0, 20, 20, ZONE.Secure);
-    put(g, 'security', 10, 10, 1);
-    g.props.push({ asset: PROFILES.walkSample.beltAsset, x: 1, y: 22, rot: 1 });
-    const turned = nodesOf(g).nodes;
-    expect(turned.qLineLen[0]).toBe(7);
-    for (let i = 1; i < 7; i++) {
-      const xm = (turned.qLineX[i]! + 0.5) * 2;
-      const ym = (turned.qLineY[i]! + 0.5) * 2;
-      expect(xm).toBeGreaterThanOrEqual(1);
-      expect(xm).toBeLessThanOrEqual(3.5);
-      expect(ym).toBeGreaterThanOrEqual(22);
-      expect(ym).toBeLessThanOrEqual(26);
-    }
-    g.props[0] = { asset: PROFILES.walkSample.beltAsset, x: 0, y: 32, rot: 0 };
-    const far = nodesOf(g).nodes;
-    expect(far.qLineLen[0]).toBe(far.qLineX.length / far.count);
-    expect(far.qLineX[1]).toBe(1);
+  it('serves a bank from one shared queue in join order (PX5)', () => {
+    const g = grid(30, 20);
+    for (let x = 4; x < 7; x++) put(g, 'checkIn', x, 5, 0);
+    g.queueLines.push({ pts: [9, 13, 9, 19], cost: 0 });
+    const { nodes } = nodesOf(g);
+    const a = nodeAt(nodes, 4, 5);
+    const c = nodeAt(nodes, 6, 5);
+    for (let i = 0; i < 5; i++) expect(serviceJoin(nodes, i % 2 === 0 ? c : a, 100 + i, 1)).toBe(true);
+    expect(nodes.qCount[a]).toBe(5);
+    expect(nodes.qCount[c]).toBe(0);
+    serviceUpdate(nodes, 0, new Rng(1));
+    // Three desks take the first three in order.
+    expect([nodes.serving[a], nodes.serving[nodeAt(nodes, 5, 5)], nodes.serving[c]]).toEqual([100, 101, 102]);
+    expect(nodes.qCount[a]).toBe(2);
+    // The wait spreads the two still queued over three desks.
+    const left = (Math.max(nodes.busyUntil[a]!, nodes.busyUntil[c]!) * CLOCK_SCALE) / 10;
+    expect(serviceWait(nodes, c, 0)).toBeLessThanOrEqual(left + (2 * nodes.meanS[a]!) / 3 + 1e-6);
   });
 
   it('a fixture boxed in by walls has no queue', () => {

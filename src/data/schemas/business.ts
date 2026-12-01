@@ -123,6 +123,7 @@ export const businessSchema = z.object({
     stubCells: z.number().int().positive(),
     maxPoints: z.number().int().min(2),
     headSnapM: z.number().positive(),
+    crowdRingCells: z.number().int().positive(),
   }),
   useAreas: z.strictObject({
     note: z.string(),

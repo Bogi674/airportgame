@@ -1,4 +1,4 @@
-import { BUSINESS, FIXTURE_CATALOG } from '@data/index';
+import { BUSINESS, FIXTURE_CATALOG, PROFILES } from '@data/index';
 import type { FixtureAsset } from '@data/schemas';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, TRANSITION_KEYS, WALL, ZONE, ZONES, fixtureKey, type JanitorRooms, type Prop, type TerminalGrid } from './business';
 import { TWO_PI, cosLut, sinLut } from './trig';
@@ -31,10 +31,10 @@ export function propSpec(asset: string): FixtureAsset | undefined {
   return SPECS.get(asset);
 }
 
-/** Every prop asset of a category, in catalog order. */
+/** Every prop asset of a category that the player may place, in catalog order. Queue belts come with drawn queue lines (PX5). */
 export function propsOfCategory(cat: PropCategory): FixtureAsset[] {
   const out: FixtureAsset[] = [];
-  for (const a of SPECS.values()) if (a.category === cat) out.push(a);
+  for (const a of SPECS.values()) if (a.category === cat && a.id !== PROFILES.walkSample.beltAsset) out.push(a);
   return out;
 }
 

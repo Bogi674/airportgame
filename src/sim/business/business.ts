@@ -796,6 +796,8 @@ export class Business {
   placeProp(building: number, p: Prop): string | null {
     const g = this.grids.find((q) => q.id === building);
     if (!g) return 'nothingThere';
+    // Queue belts are drawn with the queue line tool since PX5; the kit prop only stands for old saves.
+    if (p.asset === PROFILES.walkSample.beltAsset) return 'queueBeltsDrawn';
     const prop: Prop = { asset: p.asset, x: p.x, y: p.y, rot: p.rot };
     const plan = planPropWithUse(g, prop);
     if (plan.problem) return plan.problem.code + argsOf(plan.problem.args);

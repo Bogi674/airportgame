@@ -1156,6 +1156,7 @@
   "notice.queueLineFloor": "A queue line needs terminal floor under all of it.",
   "notice.queueLineBlocked": "The line runs into a desk or fixture.",
   "notice.queueLineWall": "The line crosses a wall.",
+  "notice.queueBeltsDrawn": "Queue belts come with a drawn queue line. Use the Queue line tool.",
   "notice.lanesRemoved": "{n} old one cell security lanes were removed and refunded. Security lanes are now 16 m long: build new ones.",
   "notice.shopsConverted": "{n} old shop fixtures became tenant units with a tenant each. Find them in the Tenants sheet.",
   "notice.useUnitTool": "Shops are tenant units now. Pick a shop card and drag a unit.",

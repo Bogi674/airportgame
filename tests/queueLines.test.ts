@@ -89,6 +89,22 @@ function simWithLine(): { sim: Sim; pts: number[] } {
 }
 
 describe('queue line commands (PX5)', () => {
+  it('is deterministic with a line and passengers', () => {
+    const go = (): number => {
+      const { sim, pts } = simWithLine();
+      run(sim, { type: 'placeQueueLine', building: sim.business.grids[0]!.id, pts });
+      sim.enqueue({ type: 'setTestTraffic', perHour: 60, turnScale: 0.1 });
+      for (let t = 0; t < 2000; t++) sim.step();
+      return sim.stateHash();
+    };
+    expect(go()).toBe(go());
+  });
+
+  it('refuses the old Queue belts prop', () => {
+    const { sim } = simWithLine();
+    expect(run(sim, { type: 'placeProp', building: sim.business.grids[0]!.id, asset: PROFILES.walkSample.beltAsset, x: 100, y: 100, rot: 0 })).toEqual(['queueBeltsDrawn']);
+  });
+
   it('places and removes a line with its price and undo', () => {
     const { sim, pts } = simWithLine();
     const g = sim.business.grids[0]!;
