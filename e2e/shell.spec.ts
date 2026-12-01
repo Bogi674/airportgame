@@ -65,6 +65,40 @@ test('sandbox from the wizard, save as twice, cards rename, duplicate and load, 
   expect(errors).toEqual([]);
 });
 
+test('main menu without a save hides continue and the boarding pass', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await expect(page.getByTestId('menu-continue')).toHaveCount(0);
+  await expect(page.getByTestId('menu-pass')).toHaveCount(0);
+  await expect(page.getByTestId('menu-new')).toHaveClass(/pri/);
+  await expect(page.getByTestId('menu-clock')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('main menu with a save shows continue and a boarding pass with the header fields', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByTestId('menu-new').click();
+  await page.getByTestId('menu-start').click();
+  await expect(page.getByTestId('top-bar')).toBeVisible();
+  await expect(page.getByTestId('airport')).toContainText('GIO');
+  await expect.poll(() => page.evaluate(() => window.__store?.getState().business != null)).toBe(true);
+  await page.getByTestId('open-pause').click();
+  await page.getByTestId('pause-save').click();
+  await expect(page.getByTestId('pause-menu')).toContainText('Game saved');
+  await page.getByTestId('pause-exit').click();
+  await page.reload();
+  await expect(page.getByTestId('menu-continue')).toHaveClass(/pri/);
+  await expect(page.getByTestId('menu-new')).not.toHaveClass(/pri/);
+  await expect(page.getByTestId('menu-pass')).toBeVisible();
+  await expect(page.getByTestId('menu-resume')).toBeVisible();
+  await expect(page.getByTestId('menu-pass')).toContainText('GIO');
+  await expect(page.getByTestId('menu-pass')).toContainText('2027');
+  await expect(page.getByTestId('menu-pass')).toContainText('Rating');
+  await expect(page.getByTestId('menu-pass')).toContainText('0 / 0');
+  expect(errors).toEqual([]);
+});
+
 test('credits and settings from the main menu', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');

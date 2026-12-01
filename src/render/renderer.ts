@@ -1,5 +1,5 @@
 import { CHUNK_SIZE_M } from '@shared/math';
-import { CELL_M, GRID_N } from '@shared/site';
+import { CELL_M, GRID_N, SITE_M } from '@shared/site';
 import { SNAPSHOT_VEHICLE_CAPACITY, SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import type { SitePayload } from '@shared/site';
 import { EMPTY_AIRFIELD, type AirfieldPayload } from '@shared/airfield';
@@ -174,17 +174,44 @@ export class Renderer {
   private bagColors: BagOverlayColors | null = null;
   private bagBlocked: Uint8Array[] = [];
 
-  /** A small JPEG of the current view, cropped to fill w by h, for the save cards (T35). Empty when the canvas cannot be read. */
+  /**
+   * A small JPEG of the current view, cropped to fill w by h, for the save cards (T35). The crop stays inside the site:
+   * beyond its edge the canvas holds only the void color, which would show as a dark band. Empty when the canvas cannot be read.
+   */
   thumbnail(w: number, h: number): string {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
-    if (!ctx || this.canvas.width === 0 || this.canvas.height === 0) return '';
-    const s = Math.max(w / this.canvas.width, h / this.canvas.height);
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    if (!ctx || cw === 0 || ch === 0) return '';
+    let x0 = 0;
+    let y0 = 0;
+    let x1 = cw;
+    let y1 = ch;
+    if (this.camera.rotation === 0) {
+      const lo = { x: 0, y: 0 };
+      const hi = { x: 0, y: 0 };
+      this.camera.worldToScreen(0, 0, lo);
+      this.camera.worldToScreen(SITE_M, SITE_M, hi);
+      const fx0 = Math.max(x0, lo.x * this.dpr);
+      const fy0 = Math.max(y0, lo.y * this.dpr);
+      const fx1 = Math.min(x1, hi.x * this.dpr);
+      const fy1 = Math.min(y1, hi.y * this.dpr);
+      if (fx1 - fx0 >= cw / 4 && fy1 - fy0 >= ch / 4) {
+        x0 = fx0;
+        y0 = fy0;
+        x1 = fx1;
+        y1 = fy1;
+      }
+    }
+    const rw = x1 - x0;
+    const rh = y1 - y0;
+    const s = Math.max(w / rw, h / rh);
     const sw = w / s;
     const sh = h / s;
-    ctx.drawImage(this.canvas, (this.canvas.width - sw) / 2, (this.canvas.height - sh) / 2, sw, sh, 0, 0, w, h);
+    ctx.drawImage(this.canvas, x0 + (rw - sw) / 2, y0 + (rh - sh) / 2, sw, sh, 0, 0, w, h);
     return c.toDataURL('image/jpeg', 0.7);
   }
 

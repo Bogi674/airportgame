@@ -11,6 +11,7 @@
 //   "commands": [{ "type": "buildRunway", ... }],   sim commands, sent in order (see src/sim/commands.ts)
 //   "camera": { "x": 4000, "y": 5000, "zoom": 1.5, "rotation": 0 },   zoom is pixels per meter
 //   "dpr": 2,                                 device pixel ratio of the page, 1 by default
+//   "menu": true,                            stay on the main menu instead of starting a game; drive it with "tool" clicks
 //   "hideUi": false,                          hide every panel so only the map shows
 //   "viewport": { "w": 1600, "h": 1000 },
 //   "actions": [                             pointer and keyboard input, world coordinates in meters
@@ -55,13 +56,15 @@ try {
   await browser.close();
   process.exit(2);
 }
-await page.getByTestId('menu-new').click();
-if (sc.preset) await page.getByTestId(`preset-${sc.preset}`).click();
-await page.getByTestId('menu-start').click();
-await page.getByTestId('top-bar').waitFor();
-await page.waitForFunction(() => (window.__store?.getState().site?.parcelCount ?? 0) > 0);
+if (!sc.menu) {
+  await page.getByTestId('menu-new').click();
+  if (sc.preset) await page.getByTestId(`preset-${sc.preset}`).click();
+  await page.getByTestId('menu-start').click();
+  await page.getByTestId('top-bar').waitFor();
+  await page.waitForFunction(() => (window.__store?.getState().site?.parcelCount ?? 0) > 0);
+}
 
-for (const r of sc.buy ?? []) {
+for (const r of sc.menu ? [] : sc.buy ?? []) {
   await page.evaluate((rect) => {
     const site = window.__store.getState().site;
     const ids = new Set();
@@ -73,7 +76,7 @@ for (const r of sc.buy ?? []) {
   }, r);
   await page.waitForTimeout(300);
 }
-for (const c of sc.commands ?? []) {
+for (const c of sc.menu ? [] : sc.commands ?? []) {
   await page.evaluate((cmd) => window.__send(cmd), c);
   await page.waitForTimeout(150);
 }
@@ -95,7 +98,7 @@ const settle = async () => {
   await page.waitForFunction(() => window.__renderer?.chunksReady === true, null, { timeout: 20000 }).catch(() => console.log('warning: chunks still baking'));
   await page.waitForTimeout(300);
 };
-await settle();
+if (!sc.menu) await settle();
 
 const box = await page.getByTestId('map').boundingBox();
 const toScreen = async ([x, y]) => {

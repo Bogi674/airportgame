@@ -35,3 +35,4 @@ Bugs passed with notice or skipped as minor (see the bug triage rule in `CLAUDE.
 * PX5 (minor): a placed queue line cannot be picked with the select tool, so it has no item popup; it is removed with the remove card, a bulldoze click or the bulldoze area. Implication: one more step to remove a line than a prop.
 * PX5 (minor): queued groups stand every slotM (1.2 m) along a line, and a group of three or more is packed in its 2 m cell, so its figures can overlap the belts or the next group. Implication: visual only until PX7 gives every person a spot of their own.
 * R6-11 (minor): the pause menu omits the Help and guide (F1) and Controls rows until their screens exist. Implication: the render shows two more rows than the game does.
+* R6-09: the main menu has no What's new pill because no release notes exist. Implication: the pill from `Main.png` is omitted until release notes exist.

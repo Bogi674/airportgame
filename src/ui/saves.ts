@@ -22,6 +22,12 @@ export interface SaveHeader {
   career?: string;
   thumb?: string;
   paxYear?: number;
+  /** Since R6-09, for the boarding pass of the main menu: the airport code, the game start year, the rating (0 to 100) and the stands in use of the total. */
+  iata?: string;
+  foundedYear?: number;
+  rating?: number;
+  standsUsed?: number;
+  standsTotal?: number;
 }
 
 interface SaveRecord extends SaveHeader {
