@@ -325,8 +325,8 @@ function paintStand(ctx: Ctx, s: Stand, fork: StandFork | null, out: StandFork |
       if (l.through) paintThrough(ctx, l, l.through, w, !STAND_SIZES[s.size].hydrants, hasBusBay);
     }
   }
-  // Stand number box on the centerline inside the stand; unpaved stands have a signboard instead.
-  if (paved && s.size !== 'small') labelBox(ctx, l, at(0, l.D + MK.numberBeyondDM), s.number, MK.numberHeightM, C.yellow, C.signBlack);
+  // Stand number box on the centerline inside the stand, paved or unpaved, connected or not (small stands label in paintSmall).
+  if (s.size !== 'small') labelBox(ctx, l, at(0, l.D + MK.numberBeyondDM), s.number, MK.numberHeightM, C.yellow, C.signBlack);
 }
 
 /** A stand with no lead in: its box as a dashed red outline and its number, so the player sees what is unconnected. */

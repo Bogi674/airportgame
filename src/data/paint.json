@@ -34,6 +34,12 @@
     "apronEdgeGapM": 7.5,
     "apronTouchM": 3
   },
+  "lights": {
+    "minDotPx": 2,
+    "rimM": 0.1,
+    "runway": { "color": "#fff4d6", "diameterM": 0.6, "spacingM": 60, "stripeInsetM": 0.6, "outsideStripeM": 1.5 },
+    "taxiway": { "color": "#4fa3ff", "diameterM": 0.5, "straightSpacingM": 30, "bendSpacingM": 15 }
+  },
   "tower": {
     "shadowPerM": 0.4,
     "shadowColor": "rgba(0,0,0,0.24)",
