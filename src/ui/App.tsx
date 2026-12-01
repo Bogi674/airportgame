@@ -64,6 +64,8 @@ export function App() {
   const [autosave, setAutosave] = useState(readAutosave);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  /** Game tick of the latest autosave of the running game, for the pause menu footer. */
+  const [lastAutoTick, setLastAutoTick] = useState<number | null>(null);
   const pending = useRef(new Map<number, Pending>());
   const saveId = useRef(1);
   /** The manual slot the game was loaded from or last saved to, which Save overwrites (T35). */
@@ -142,6 +144,7 @@ export function App() {
           const slotId = auto ? `auto-${career.current}-${day % 3}` : (keep?.id ?? `manual-${Date.now()}`);
           const name = auto ? tFormat('save.autoName', { n: day }) : (keep?.name ?? p.name ?? tFormat('save.manualName', { seed: s.game.airport.name, n: day }));
           if (!auto) slot.current = { id: slotId, name };
+          else setLastAutoTick(tick);
           const header = {
             id: slotId,
             name,
@@ -186,6 +189,7 @@ export function App() {
       s.setSpeed(1);
       useToolStore.getState().set({ tool: 'select', selection: null, hint: null, problem: null, buy: null });
       lastAutoDay.current = -1;
+      setLastAutoTick(null);
       setMenuError(null);
       const options: GameOptions = { preset, mode, airport };
       client.init(seed, options, saveData);
@@ -416,6 +420,9 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
         e.preventDefault();
         client.send({ type: 'redo' });
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        requestSave('save');
       } else if (e.key === 'p' || e.key === 'P') s.toggleParcelOverlay();
       else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey) useToolStore.getState().set({ tool: 'select', category: null, menuOpen: false, hint: null, problem: null, buy: null, barOpen: true });
       else if ((e.key === 'x' || e.key === 'X') && !e.ctrlKey && !e.metaKey && !e.altKey) useToolStore.getState().set({ tool: 'demolish', category: null, menuOpen: false, selection: null, hint: null, problem: null, buy: null, barOpen: true });
@@ -456,8 +463,8 @@ export function App() {
   const resume = (): void => {
     const s = useGameStore.getState();
     s.setPauseOpen(false);
-    client.setSpeed(s.speed === 0 ? speedBefore.current || 1 : s.speed);
-    if (s.speed === 0) s.setSpeed(speedBefore.current || 1);
+    client.setSpeed(s.speed === 0 ? speedBefore.current : s.speed);
+    if (s.speed === 0) s.setSpeed(speedBefore.current);
   };
 
   const inGame = store.screen === 'game';
@@ -516,6 +523,7 @@ export function App() {
           )}
           <PauseMenu
             saved={savedFlash}
+            lastAutoTick={lastAutoTick}
             defaultName={tFormat('save.manualName', { seed: store.game.airport.name, n: day })}
             autosave={autosave}
             onAutosave={changeAutosave}

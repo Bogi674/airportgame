@@ -8,9 +8,9 @@ import './kit.css';
 export type Group = 'air' | 'trm' | 'ops' | 'tool' | 'bad';
 
 /** White window with the solid lip of UI revision 6 section 3.3. `win` gives the modal radius. */
-export function Panel(props: { children: ComponentChildren; win?: boolean; class?: string; style?: CSSProperties | string; testid?: string; role?: 'dialog' | 'region' | 'complementary'; label?: string }) {
+export function Panel(props: { children: ComponentChildren; win?: boolean; class?: string; style?: CSSProperties | string; testid?: string; role?: 'dialog' | 'region' | 'complementary'; label?: string; modal?: boolean }) {
   return (
-    <div class={`pn${props.win ? ' win' : ''}${props.class ? ` ${props.class}` : ''}`} style={props.style} data-testid={props.testid} role={props.role} aria-label={props.label}>
+    <div class={`pn${props.win ? ' win' : ''}${props.class ? ` ${props.class}` : ''}`} style={props.style} data-testid={props.testid} role={props.role} aria-label={props.label} aria-modal={props.modal ? 'true' : undefined}>
       {props.children}
     </div>
   );
