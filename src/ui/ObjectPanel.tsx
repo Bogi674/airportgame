@@ -27,6 +27,7 @@ import type { Command } from '@sim/commands';
 import { useState } from 'preact/hooks';
 import { useGameStore } from './stores/gameStore';
 import { useToolStore } from './stores/toolStore';
+import { buildPanelOpen } from './BuildPanel';
 import { t, tDynamic, tFormat } from './strings';
 import { askDemolish } from './stores/demolishStore';
 import { objectDemolish, terminalDemolish } from './demolishTargets';
@@ -480,7 +481,8 @@ export function ObjectPanel({ send }: Props) {
   const fixturePick = useToolStore((s) => s.fixturePick);
   const propPick = useToolStore((s) => s.propPick);
   const openingPick = useToolStore((s) => s.openingPick);
-  if (!selection) return null;
+  const building = useToolStore(buildPanelOpen);
+  if (!selection || building) return null;
   const { kind, id } = selection;
   if (kind === 'bagNode') return <BagNodePanel id={id} send={send} />;
   if (kind === 'terminal') {

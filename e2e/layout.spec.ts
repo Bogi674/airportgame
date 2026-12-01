@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { startNewGame, watchErrors } from './helpers';
 
 /** HUD zones of UI revision 6 section 4.1. Popovers are the only layer allowed over them, so they are not listed. */
-const ZONES = ['top-bar', 'tool-rail', 'build-menu', 'guide', 'minimap', 'minimap-show', 'task-bar', 'context-bar', 'item-panel', 'parcel'];
+const ZONES = ['top-bar', 'tool-rail', 'build-menu', 'guide', 'minimap', 'minimap-show', 'task-bar', 'context-bar', 'item-panel', 'object-panel', 'build-panel', 'area-bulldoze', 'parcel'];
 
 interface Box {
   id: string;
@@ -57,6 +57,8 @@ for (const [w, h] of [
     await page.getByTestId('card-contact').click();
     await expect(page.getByTestId('tray-contact')).toBeVisible();
     await expectApart(page, 'flyout with tray');
+    await expect(page.getByTestId('build-panel')).toBeVisible();
+    await expectApart(page, 'build panel');
 
     // The stations flyout with a level tray.
     await page.getByTestId('tool-stations').click();
