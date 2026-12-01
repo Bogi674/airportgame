@@ -8,7 +8,7 @@ import { AIRCRAFT } from '@data/aircraft';
 import { GSE } from '@data/index';
 import { AcState, DIVERT_AIRLINE, FlState, GA_AIRLINE } from '../ops/traffic';
 import { takeoffWeight } from '../ops/performance';
-import { BAGGAGE, BUSINESS, GROUND, MARKET, STAFF, STAND_ACCESS, SURFACE_SPEC, TURNAROUNDS } from '@data/index';
+import { BAGGAGE, BUSINESS, PROFILES, GROUND, MARKET, STAFF, STAND_ACCESS, SURFACE_SPEC, TURNAROUNDS } from '@data/index';
 import { CAUSE_CREW_LEAVING, isVehicleCause } from '@shared/turnaround';
 import { airportFireCategory, neededCategory } from '@shared/fireCover';
 import {
@@ -38,8 +38,9 @@ import { growBlocked, growCells, growFixture } from '@shared/fixtureGrow';
 import { isLeveled, levelCost,MAX_FIXTURE_LEVEL, upgradeCost, upgradeDays, type FixtureWorks, type LeveledKey } from '@shared/fixtureLevels';
 import type { Pt } from '@shared/geom';
 import type { WalkGraphView } from '@shared/protocol';
-import { DIVERT_LABEL, FIXTURE_COUNT, GA_LABEL, fixtureKey, isBaggageFixture, TERMINAL_LEVEL_MIN, ZONE, type Prop, type StaffRow } from '@shared/business';
-import { cellsOfRect, convertLegacyFixtures, propAt, propCost, propRect, propTotals } from '@shared/props';
+import { DIVERT_LABEL, FIXTURE_COUNT, GA_LABEL, TERMINAL_CELL_M, fixtureKey, isBaggageFixture, TERMINAL_LEVEL_MIN, ZONE, type Prop, type QueueLine, type StaffRow } from '@shared/business';
+import { PROP_STEP_M, cellsOfRect, convertLegacyFixtures, propAt, propCost, propRect, propSpec, propTotals } from '@shared/props';
+import { LINE_STEP_M, frontCentreM, frontNear, lineAt, planQueueLine, queueFronts, type QueueFront } from '@shared/queueLines';
 import { AUD } from '@shared/terminalZones';
 import { towerLevelOf } from '@shared/towerBudget';
 import { travelatorCostOf } from '@shared/travelator';
@@ -795,6 +796,8 @@ export class Business {
   placeProp(building: number, p: Prop): string | null {
     const g = this.grids.find((q) => q.id === building);
     if (!g) return 'nothingThere';
+    // Queue belts are drawn with the queue line tool since PX5; the kit prop only stands for old saves.
+    if (p.asset === PROFILES.walkSample.beltAsset) return 'queueBeltsDrawn';
     const prop: Prop = { asset: p.asset, x: p.x, y: p.y, rot: p.rot };
     const plan = planPropWithUse(g, prop);
     if (plan.problem) return plan.problem.code + argsOf(plan.problem.args);
@@ -834,6 +837,41 @@ export class Business {
     this.refreshProp(g, old!);
     this.refreshProp(g, moved);
     return null;
+  }
+
+  // Queue lines (PX5) -----------------------------------------------------------
+
+  /** Draws a queue line, paying its price per meter. Returns a problem code or null. */
+  placeQueueLine(building: number, pts: readonly number[]): string | null {
+    const g = this.grids.find((q) => q.id === building);
+    if (!g) return 'nothingThere';
+    const plan = planQueueLine(g, pts);
+    if (plan.problem) return plan.problem.code + argsOf(plan.problem.args);
+    if (plan.cost > this.host.getCash()) return `insufficientFunds|cost=${plan.cost}`;
+    if (plan.cost > 0) this.host.book('construction', -plan.cost);
+    g.queueLines.push({ pts: pts.slice(), cost: plan.cost });
+    this.refreshQueueLines(g);
+    return null;
+  }
+
+  /** Removes the topmost queue line under (x, y) in grid meters and refunds its price. */
+  removeQueueLine(building: number, x: number, y: number): string | null {
+    const g = this.grids.find((q) => q.id === building);
+    if (!g) return 'nothingThere';
+    const i = lineAt(g.queueLines, x, y);
+    if (i < 0) return 'nothingThere';
+    const [line] = g.queueLines.splice(i, 1);
+    this.host.book('construction', line!.cost);
+    this.refreshQueueLines(g);
+    return null;
+  }
+
+  /** Lines change only where queues stand, not the walking graph (PX5 decision 9): the service table is rebuilt. */
+  private refreshQueueLines(g: TerminalGrid): void {
+    const gi = this.grids.indexOf(g);
+    this.serviceNodes[gi] = rebuildServiceNodes(this.serviceNodes[gi]!, g, this.walkGraphs[gi]!, this.closedCells(g));
+    this.bumpTerminals();
+    this.onGridEdited?.(g.id);
   }
 
   // Placed fixtures (T85) ------------------------------------------------------
@@ -966,6 +1004,30 @@ export class Business {
       this.serviceNodes[gi] = rebuildServiceNodes(this.serviceNodes[gi]!, g, this.walkGraphs[gi]!, this.closedCells(g));
     }
     if (n > 0) this.bumpTerminals();
+    return n;
+  }
+
+  /**
+   * Turns the Queue belts props of a save from before version 46 into queue lines along their lanes (PX5). The lane end
+   * nearer a desk front within beltLinkM becomes the head, joined to the centre of that front; corners round to the
+   * 0.5 m grid. A belt with no desk front near it is removed and refunded. Returns the number of belts converted.
+   */
+  convertBeltProps(): number {
+    const ws = PROFILES.walkSample;
+    let n = 0;
+    for (const g of this.grids) {
+      const belts = g.props.filter((p) => p.asset === ws.beltAsset);
+      if (belts.length === 0) continue;
+      g.props = g.props.filter((p) => p.asset !== ws.beltAsset);
+      const fronts = queueFronts(g);
+      for (const p of belts) {
+        n++;
+        const line = beltAsLine(p, fronts);
+        if (line) g.queueLines.push({ pts: line, cost: propCost(p.asset) });
+        else this.host.book('construction', propCost(p.asset));
+      }
+      this.refreshQueueLines(g);
+    }
     return n;
   }
 
@@ -1917,6 +1979,13 @@ export class Business {
     for (const g of this.grids) {
       for (const p of g.props) acc = foldU32(foldU32(foldU32(foldU32(acc, propHashId(p.asset)), Math.round(p.x * 2) + 65536), Math.round(p.y * 2) + 65536), p.rot);
     }
+    // Queue lines hash in placement order (PX5). Grids without lines keep their hash.
+    for (const g of this.grids) {
+      for (const q of g.queueLines) {
+        acc = foldU32(foldU32(acc, q.pts.length), q.cost % 0xffffffff);
+        for (const v of q.pts) acc = foldU32(acc, Math.round(v * 2) + 65536);
+      }
+    }
     for (const w of this.fixtureWorks) acc = foldU32(foldU32(foldU32(foldU32(foldU32(acc, w.building), w.x + 65536), w.y + 65536), w.to), w.doneTick % 0xffffffff);
     // Queues only enter the hash once someone waits, so idle games keep their hashes.
     if (this.serviceNodes.some((sn) => sn.active > 0 || sn.evictedCount > 0)) {
@@ -1944,6 +2013,37 @@ function dayStartOffset(): number {
   return (24 * 60 - 6 * 60) * TICKS_PER_MINUTE;
 }
 
+/**
+ * The queue line a Queue belts prop of an old save stands for (PX5): its lanes turned as the props layer draws them,
+ * corners on the 0.5 m grid, headed at the nearest desk front within beltLinkM of either lane end. Null when no front is near.
+ */
+function beltAsLine(p: Prop, fronts: readonly QueueFront[]): number[] | null {
+  const ws = PROFILES.walkSample;
+  const spec = propSpec(p.asset)!;
+  const r = propRect(p)!;
+  const cx = ((r.sx0 + r.sx1) / 2) * PROP_STEP_M;
+  const cy = ((r.sy0 + r.sy1) / 2) * PROP_STEP_M;
+  const snap = (v: number): number => Math.round(v / LINE_STEP_M) * LINE_STEP_M;
+  const pts = ws.beltPathM.map(([lx, ly]): [number, number] => {
+    const dx = lx - spec.size[0] / 2;
+    const dy = ly - spec.size[1] / 2;
+    const q = p.rot;
+    const rx = q === 0 ? dx : q === 1 ? -dy : q === 2 ? -dx : dy;
+    const ry = q === 0 ? dy : q === 1 ? dx : q === 2 ? -dy : -dx;
+    return [snap(cx + rx), snap(cy + ry)];
+  });
+  const a = frontNear(fronts, pts[0]![0], pts[0]![1], ws.beltLinkM + TERMINAL_CELL_M);
+  const b = frontNear(fronts, pts[pts.length - 1]![0], pts[pts.length - 1]![1], ws.beltLinkM + TERMINAL_CELL_M);
+  if (a < 0 && b < 0) return null;
+  const da = a < 0 ? Infinity : Math.hypot(frontCentreM(fronts[a]!)[0] - pts[0]![0], frontCentreM(fronts[a]!)[1] - pts[0]![1]);
+  const db = b < 0 ? Infinity : Math.hypot(frontCentreM(fronts[b]!)[0] - pts[pts.length - 1]![0], frontCentreM(fronts[b]!)[1] - pts[pts.length - 1]![1]);
+  if (db < da) pts.reverse();
+  const head = frontCentreM(fronts[db < da ? b : a]!);
+  const out = [head[0], head[1]];
+  for (const [x, y] of pts) if (x !== out[out.length - 2] || y !== out[out.length - 1]) out.push(x, y);
+  return out.length >= 4 ? out : null;
+}
+
 const argsOf = (args?: Record<string, string | number>): string => {
   if (!args) return '';
   let out = '';
@@ -1955,6 +2055,8 @@ interface SavedGrid {
   id: number;
   /** Props, since version 36 (T76). */
   props?: Prop[];
+  /** Queue lines, since version 46 (PX5). */
+  queueLines?: QueueLine[];
   ox: number;
   oy: number;
   headingDeg: number;
@@ -1993,7 +2095,7 @@ function propHashId(asset: string): number {
 const LEGACY_GRID = 160;
 
 function saveGrid(g: TerminalGrid): SavedGrid {
-  return { id: g.id, building: g.building, level: g.level, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, x0: g.x0, y0: g.y0, w: g.w, h: g.h, floor: packTyped(g.floor), zone: packTyped(g.zone), fixture: packTyped(g.fixture), fixtureRot: packTyped(g.fixtureRot), fixtureOff: packTyped(g.fixtureOff), fixtureLevel: packTyped(g.fixtureLevel), fixtureNo: packTyped(g.fixtureNo), fixtureMode: packTyped(g.fixtureMode), hWall: packTyped(g.hWall), vWall: packTyped(g.vWall), leased: packTyped(g.leased), cost: g.cost, props: g.props.map((p) => ({ ...p })) };
+  return { id: g.id, building: g.building, level: g.level, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, x0: g.x0, y0: g.y0, w: g.w, h: g.h, floor: packTyped(g.floor), zone: packTyped(g.zone), fixture: packTyped(g.fixture), fixtureRot: packTyped(g.fixtureRot), fixtureOff: packTyped(g.fixtureOff), fixtureLevel: packTyped(g.fixtureLevel), fixtureNo: packTyped(g.fixtureNo), fixtureMode: packTyped(g.fixtureMode), hWall: packTyped(g.hWall), vWall: packTyped(g.vWall), leased: packTyped(g.leased), cost: g.cost, props: g.props.map((p) => ({ ...p })), queueLines: g.queueLines.map((q) => ({ pts: q.pts.slice(), cost: q.cost })) };
 }
 
 function loadGrid(sg: SavedGrid): TerminalGrid {
@@ -2018,6 +2120,7 @@ function loadGrid(sg: SavedGrid): TerminalGrid {
   unpackInto(sg.leased, g.leased, Uint8Array);
   g.cost = sg.cost;
   g.props = (sg.props ?? []).map((p) => ({ ...p }));
+  g.queueLines = (sg.queueLines ?? []).map((q) => ({ pts: q.pts.slice(), cost: q.cost }));
   return g;
 }
 

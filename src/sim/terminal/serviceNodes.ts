@@ -5,7 +5,8 @@ import { isLeveled, levelServiceSeconds } from '@shared/fixtureLevels';
 import { CLOCK_SCALE, gameSecondsToTicks } from '@shared/time';
 import { fixtureCells } from '@shared/terminalOps';
 import { AUD, flowStep, stepAud, transitionOf, type ZoneAccess } from '@shared/terminalZones';
-import { PROP_STEP_M, propRect, propSpec, washrooms, type Washroom } from '@shared/props';
+import { washrooms, type Washroom } from '@shared/props';
+import { frontNear, lineSpots, queueBank, queueFronts } from '@shared/queueLines';
 import { labelRooms } from '@shared/terminalRooms';
 import { nearestNode } from './walkDistance';
 import type { Rng } from '../rng';
@@ -66,11 +67,23 @@ export interface ServiceNodes {
   /**
    * Single file line of each node for the people sample (PX1): `slots` points per node at k * slots, as the corners of
    * logical cells (add half a cell for the spot), rank 0 at the desk front, running straight back and folding where
-   * blocked, or along the lanes of linked queue belts (PX4). qLineLen holds how many are set. Derived, not saved.
+   * blocked (a short stub, PX5), or along the drawn queue line of its bank (PX5). qLineLen holds how many are set.
+   * Derived, not saved.
    */
   qLineX: Float32Array;
   qLineY: Float32Array;
   qLineLen: Int32Array;
+  /** 1 on the lead node of a bank fed by a drawn queue line, whose line holds the bank's queue (PX5). Derived, not saved. */
+  qLineDrawn: Uint8Array;
+  /**
+   * Node whose queue ring this node serves from (PX5): the lead of its bank, the lowest open node of the desks a drawn
+   * line feeds, or the node itself. A join at any node of a bank joins the lead's ring. Derived, not saved.
+   */
+  qLead: Int32Array;
+  /** Next node of the same bank in ascending order, -1 after the last. Derived, not saved. */
+  qBankNext: Int32Array;
+  /** 1 on every array cell that holds a spot of any node's line, so a crowd never waits on a line (PX5). Derived, not saved. */
+  lineMask: Uint8Array;
   /**
    * Where the group being served is drawn, in logical cell units (cell centres): it moves from (passX0, passY0) to
    * (passX1, passY1) as its service runs. A transition fixture spans its entry to its exit cells, any other fixture
@@ -214,10 +227,10 @@ function queueCells(g: TerminalGrid, acc: ZoneAccess, effective: Uint8Array, sta
 }
 
 /**
- * Fills the single file line of node k (PX1): the cells a queue of `slots` steps may use, walked from the cell in front
- * of the fixture straight away from it for queueRunCells cells, then one cell to the side and back again, as a
- * serpentine. Cells a prop blocks, cells of the lines of earlier nodes (allow 3) and the front cells of other nodes
- * (`owner`, node + 1) are left out, so the lines of desks side by side never share a cell or block a desk. The line ends where it gets stuck. Runs only when the table is built.
+ * Fills the stub line of a node without a drawn line (PX5): from the cell in front of the fixture straight away from it
+ * for stubCells cells. Cells a prop blocks, cells of the lines of earlier nodes (allow 3) and the front cells of other
+ * nodes (`owner`, node + 1) are left out, so the stubs of desks side by side never share a cell or block a desk. The
+ * stub ends where it gets stuck. Runs only when the table is built.
  */
 function queueLine(
   g: TerminalGrid,
@@ -246,13 +259,10 @@ function queueLine(
     if (wg.blocked[c] !== 1 && allow[c] === 0 && (owner[c] === 0 || owner[c] === k + 1)) allow[c] = 1;
   }
   const from = queue[parent[seeds]!]!;
-  let bx = (first % W) - (from % W);
-  let by = Math.floor(first / W) - Math.floor(from / W);
-  let sx = 0;
-  let sy = 0;
+  const bx = (first % W) - (from % W);
+  const by = Math.floor(first / W) - Math.floor(from / W);
   let cur = allow[first] === 1 ? first : -1;
-  const run = PROFILES.walkSample.queueRunCells;
-  let steps = 0;
+  const run = Math.min(slots, BUSINESS.queueLine.stubCells);
   const take = (c: number): void => {
     allow[c] = 2;
     const x = c % W;
@@ -261,37 +271,11 @@ function queueLine(
     len++;
   };
   if (cur >= 0) take(cur);
-  while (cur >= 0 && len < slots) {
+  while (cur >= 0 && len < run) {
     const x = cur % W;
-    const y = (cur - x) / W;
-    const ahead = steps + 1 < run ? cellIndexArray(g, x + bx, y + by) : -1;
-    if (ahead >= 0 && allow[ahead] === 1) {
-      cur = ahead;
-      steps++;
-      take(cur);
-      continue;
-    }
-    // Fold: one cell to the side, the same way as the first fold, then run back the other way.
-    let next = -1;
-    if (sx === 0 && sy === 0) {
-      for (const s of [1, -1]) {
-        const c = cellIndexArray(g, x - by * s, y + bx * s);
-        if (c >= 0 && allow[c] === 1) {
-          next = c;
-          sx = -by * s;
-          sy = bx * s;
-          break;
-        }
-      }
-    } else {
-      const c = cellIndexArray(g, x + sx, y + sy);
-      if (c >= 0 && allow[c] === 1) next = c;
-    }
-    if (next < 0) break;
-    cur = next;
-    bx = -bx;
-    by = -by;
-    steps = 0;
+    const ahead = cellIndexArray(g, x + bx, (cur - x) / W + by);
+    if (ahead < 0 || allow[ahead] !== 1) break;
+    cur = ahead;
     take(cur);
   }
   // Cells of this line stay claimed (3) so the lines of later nodes go around them; the rest are freed.
@@ -303,97 +287,86 @@ function queueLine(
   nodes.qLineLen[k] = len;
 }
 
-/** Centre of array cell c of grid g in logical meters. */
-function cellCentreM(g: TerminalGrid, c: number): [number, number] {
-  const x = c % g.w;
-  return [(g.x0 + x + 0.5) * TERMINAL_CELL_M, (g.y0 + (c - x) / g.w + 0.5) * TERMINAL_CELL_M];
-}
-
 /**
- * Links queue belt props to the nodes they carry the line of (PX4): in placement order, each belt takes the nearest
- * node without belts whose front cell centre lies within beltLinkM of the belt's footprint, the lower node on a tie.
- * Returns the prop index per node, -1 for a node without belts.
+ * Fills the line of bank lead k from a drawn queue line (PX5): one spot every slotM from the head along the drawn
+ * corners, then single file on past the drawn end, straight along the last segment's main axis for queueRunCells
+ * cells and folding one cell aside where blocked, as far as the slots go. The extension keeps to open floor of the end
+ * cell's zone and skips cells other lines hold (allow 3), which it then holds itself.
  */
-function linkBelts(g: TerminalGrid, fronts: Int32Array): Int32Array {
-  const out = new Int32Array(fronts.length).fill(-1);
-  const ws = PROFILES.walkSample;
-  g.props.forEach((p, i) => {
-    if (p.asset !== ws.beltAsset) return;
-    const r = propRect(p);
-    if (!r) return;
-    const x0 = r.sx0 * PROP_STEP_M;
-    const y0 = r.sy0 * PROP_STEP_M;
-    const x1 = r.sx1 * PROP_STEP_M;
-    const y1 = r.sy1 * PROP_STEP_M;
-    let best = -1;
-    let bestD = ws.beltLinkM;
-    for (let k = 0; k < fronts.length; k++) {
-      if (fronts[k]! < 0 || out[k]! >= 0) continue;
-      const [fx, fy] = cellCentreM(g, fronts[k]!);
-      const d = Math.hypot(Math.max(x0 - fx, 0, fx - x1), Math.max(y0 - fy, 0, fy - y1));
-      if (d < bestD || (best < 0 && d === bestD)) {
-        best = k;
-        bestD = d;
-      }
+function drawnLine(g: TerminalGrid, wg: WalkGraph, nodes: ServiceNodes, k: number, pts: readonly number[], allow: Uint8Array, buf: Float64Array): void {
+  const slots = nodes.slots;
+  const base = k * slots;
+  const n = lineSpots(pts, BUSINESS.queueLine.slotM, slots, buf);
+  for (let i = 0; i < n; i++) {
+    nodes.qLineX[base + i] = buf[2 * i]! / TERMINAL_CELL_M - 0.5;
+    nodes.qLineY[base + i] = buf[2 * i + 1]! / TERMINAL_CELL_M - 0.5;
+  }
+  let len = n;
+  const m = pts.length;
+  const ex = pts[m - 2]!;
+  const ey = pts[m - 1]!;
+  const vx = ex - pts[m - 4]!;
+  const vy = ey - pts[m - 3]!;
+  let bx = Math.abs(vx) >= Math.abs(vy) ? Math.sign(vx) : 0;
+  let by = bx === 0 ? Math.sign(vy) : 0;
+  let x = Math.floor(ex / TERMINAL_CELL_M) - g.x0;
+  let y = Math.floor(ey / TERMINAL_CELL_M) - g.y0;
+  const start = cellIndexArray(g, x, y);
+  if (start < 0) {
+    nodes.qLineLen[k] = len;
+    return;
+  }
+  const zone = wg.effective[start]!;
+  const open = (cx: number, cy: number, d: number): number => {
+    const c = cellIndexArray(g, cx + DX[d]!, cy + DY[d]!);
+    if (c < 0 || allow[c] === 3 || g.floor[c] === 0 || g.fixture[c] !== 0 || wg.blocked[c] === 1 || wg.effective[c] !== zone) return -1;
+    return (stepAud(wg.access, g, cx, cy, d) & AUD.Pax) !== 0 ? c : -1;
+  };
+  const dirOf = (sx: number, sy: number): number => (sx < 0 ? 0 : sx > 0 ? 1 : sy < 0 ? 2 : 3);
+  const run = PROFILES.walkSample.queueRunCells;
+  let sx = 0;
+  let sy = 0;
+  let steps = 0;
+  allow[start] = 3;
+  while (len < slots) {
+    let next = steps < run ? open(x, y, dirOf(bx, by)) : -1;
+    if (next >= 0) {
+      x += bx;
+      y += by;
+      steps++;
+    } else {
+      // Fold: one cell to the side, the same way as the first fold, then run back the other way.
+      if (sx === 0 && sy === 0) {
+        for (const s of [1, -1]) {
+          next = open(x, y, dirOf(-by * s, bx * s));
+          if (next >= 0) {
+            sx = -by * s;
+            sy = bx * s;
+            break;
+          }
+        }
+      } else next = open(x, y, dirOf(sx, sy));
+      if (next < 0) break;
+      x += sx;
+      y += sy;
+      bx = -bx;
+      by = -by;
+      steps = 0;
     }
-    if (best >= 0) out[best] = i;
-  });
-  return out;
-}
-
-/**
- * Fills the line of node k along its queue belts (PX4): rank 0 on the front cell, then one spot every beltSlotM along
- * the belt lanes from the open end nearer that cell, as far as the lanes and the slots go.
- */
-function beltLine(g: TerminalGrid, nodes: ServiceNodes, k: number, front: number, prop: number): void {
-  const ws = PROFILES.walkSample;
-  const p = g.props[prop]!;
-  const spec = propSpec(p.asset)!;
-  const r = propRect(p)!;
-  const cx = ((r.sx0 + r.sx1) / 2) * PROP_STEP_M;
-  const cy = ((r.sy0 + r.sy1) / 2) * PROP_STEP_M;
-  // The sprite is centred in its footprint and turned clockwise by quarter turns, as the props layer draws it.
-  const pts = ws.beltPathM.map(([lx, ly]): [number, number] => {
-    const dx = lx - spec.size[0] / 2;
-    const dy = ly - spec.size[1] / 2;
-    const q = p.rot;
-    const rx = q === 0 ? dx : q === 1 ? -dy : q === 2 ? -dx : dy;
-    const ry = q === 0 ? dy : q === 1 ? dx : q === 2 ? -dy : -dx;
-    return [cx + rx, cy + ry];
-  });
-  const [fx, fy] = cellCentreM(g, front);
-  const head = pts[0]!;
-  const tail = pts[pts.length - 1]!;
-  if (Math.hypot(tail[0] - fx, tail[1] - fy) < Math.hypot(head[0] - fx, head[1] - fy)) pts.reverse();
-  const base = k * nodes.slots;
-  const x = front % g.w;
-  nodes.qLineX[base] = g.x0 + x;
-  nodes.qLineY[base] = g.y0 + (front - x) / g.w;
-  let len = 1;
-  // Distance along the current segment where the next spot falls.
-  let at = 0;
-  for (let i = 0; i + 1 < pts.length && len < nodes.slots; i++) {
-    const [ax, ay] = pts[i]!;
-    const [bx, by] = pts[i + 1]!;
-    const seg = Math.hypot(bx - ax, by - ay);
-    // A spot on a corner belongs to the next segment, except at the far end of the lanes.
-    while ((at < seg - 1e-6 || (i + 2 === pts.length && at <= seg + 1e-6)) && len < nodes.slots) {
-      const f = seg > 0 ? at / seg : 0;
-      nodes.qLineX[base + len] = (ax + (bx - ax) * f) / TERMINAL_CELL_M - 0.5;
-      nodes.qLineY[base + len] = (ay + (by - ay) * f) / TERMINAL_CELL_M - 0.5;
-      len++;
-      at += ws.beltSlotM;
-    }
-    at -= seg;
+    allow[next] = 3;
+    nodes.qLineX[base + len] = g.x0 + x;
+    nodes.qLineY[base + len] = g.y0 + y;
+    len++;
   }
   nodes.qLineLen[k] = len;
 }
 
 /**
  * Sets where node k draws the group it serves (PX1): through a transition fixture from the centre of its entry cells
- * to the centre of its exit cells, otherwise at the first cell of its line, or on the anchor without a line.
+ * to the centre of its exit cells, otherwise on its own front cell (`front`, an array cell or -1), else at the first
+ * cell of its line, or on the anchor without either.
  */
-function passPoints(g: TerminalGrid, nodes: ServiceNodes, k: number, slots: number): void {
+function passPoints(g: TerminalGrid, nodes: ServiceNodes, k: number, slots: number, front: number): void {
   const c = nodes.cell[k]!;
   const transition = transitionOf(fixtureKey(g.fixture[c]!), g.fixtureMode[c]!);
   if (transition) {
@@ -430,8 +403,9 @@ function passPoints(g: TerminalGrid, nodes: ServiceNodes, k: number, slots: numb
     }
   }
   const line = nodes.qLineLen[k]! > 0;
-  const x = line ? nodes.qLineX[k * slots]! + 0.5 : nodes.lx[k]! + 0.5;
-  const y = line ? nodes.qLineY[k * slots]! + 0.5 : nodes.ly[k]! + 0.5;
+  const fx = front % g.w;
+  const x = front >= 0 ? g.x0 + fx + 0.5 : line ? nodes.qLineX[k * slots]! + 0.5 : nodes.lx[k]! + 0.5;
+  const y = front >= 0 ? g.y0 + (front - fx) / g.w + 0.5 : line ? nodes.qLineY[k * slots]! + 0.5 : nodes.ly[k]! + 0.5;
   nodes.passX0[k] = x;
   nodes.passY0[k] = y;
   nodes.passX1[k] = x;
@@ -470,7 +444,7 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
   const allow = new Uint8Array(n);
   // The straight run in front of each node belongs to that node's line, so no other line folds over it.
   const owner = new Int32Array(n);
-  const run = PROFILES.walkSample.queueRunCells;
+  const run = BUSINESS.queueLine.stubCells;
   // The array cell in front of each node where its line starts, -1 for a washroom or a node with no queue cells.
   const fronts = new Int32Array(count).fill(-1);
   anchors.forEach((c, k) => {
@@ -491,7 +465,27 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     }
     for (let i = seeds; i < seeds + counted; i++) allow[queue[i]!] = 0;
   });
-  const belts = linkBelts(g, fronts);
+  // Banks fed by drawn queue lines (PX5): the lead is the lowest open node of the desks a line feeds.
+  const qFronts = queueFronts(g);
+  const nodeOf = new Map<number, number>();
+  anchors.forEach((c, k) => nodeOf.set(c, k));
+  const lead = new Int32Array(count);
+  for (let k = 0; k < count; k++) lead[k] = k;
+  const lineOf = new Int32Array(count).fill(-1);
+  g.queueLines.forEach((q, li) => {
+    const f = frontNear(qFronts, q.pts[0]!, q.pts[1]!);
+    if (f < 0) return;
+    const members: number[] = [];
+    for (const a of queueBank(g, qFronts, f)) {
+      const k = nodeOf.get(a);
+      // A node already in an earlier bank or closed for works stays out.
+      if (k !== undefined && lead[k] === k && lineOf[k] < 0 && !closed.includes(a)) members.push(k);
+    }
+    if (members.length === 0) return;
+    lineOf[members[0]!] = li;
+    for (const k of members) lead[k] = members[0]!;
+  });
+  const spotBuf = new Float64Array(slots * 2);
 
   const nodes: ServiceNodes = {
     count,
@@ -510,6 +504,10 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     qLineX: new Float32Array(count * slots),
     qLineY: new Float32Array(count * slots),
     qLineLen: new Int32Array(count),
+    qLineDrawn: new Uint8Array(count),
+    qLead: lead,
+    qBankNext: new Int32Array(count).fill(-1),
+    lineMask: new Uint8Array(n),
     passX0: new Float32Array(count),
     passY0: new Float32Array(count),
     passX1: new Float32Array(count),
@@ -563,11 +561,11 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
       // A queue cell reached from position p stores p - seeds, and one reached from a start cell stores -1.
       cellParent.push(parent[i]! < seeds ? -1 : parent[i]! - seeds);
     }
-    if (belts[k]! >= 0) {
-      beltLine(g, nodes, k, fronts[k]!, belts[k]!);
-      allow[fronts[k]!] = 3;
-    } else if (!w) queueLine(g, wg, c, slots, seen, dist, queue, parent, allow, owner, nodes, k);
-    passPoints(g, nodes, k, slots);
+    if (lineOf[k]! >= 0) {
+      drawnLine(g, wg, nodes, k, g.queueLines[lineOf[k]!]!.pts, allow, spotBuf);
+      nodes.qLineDrawn[k] = 1;
+    } else if (lead[k] === k && !w) queueLine(g, wg, c, slots, seen, dist, queue, parent, allow, owner, nodes, k);
+    passPoints(g, nodes, k, slots, fronts[k]!);
     // A washroom node stands on plain floor, which is a walk node only when it holds its lattice node.
     nodes.walkNode[k] = w ? nearestNode(wg, c) : wg.cellNode[c]!;
     if (closed.includes(c)) {
@@ -575,6 +573,21 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
       nodes.queueCap[k] = 0;
       nodes.staffNeed[k] = 0;
     }
+  }
+  for (let k = 0; k < count; k++) {
+    for (let i = 0; i < nodes.qLineLen[k]!; i++) {
+      const c = cellIndexArray(g, Math.floor(nodes.qLineX[k * slots + i]! + 0.5) - g.x0, Math.floor(nodes.qLineY[k * slots + i]! + 0.5) - g.y0);
+      if (c >= 0) nodes.lineMask[c] = 1;
+    }
+  }
+  // A bank lead holds the queue room of every desk it feeds, and the members chain in ascending order.
+  for (let k = 0; k < count; k++) {
+    const l = lead[k]!;
+    if (l === k) continue;
+    nodes.queueCap[l] += nodes.queueCap[k]!;
+    let m = l;
+    while (nodes.qBankNext[m]! >= 0) m = nodes.qBankNext[m]!;
+    nodes.qBankNext[m] = k;
   }
   nodes.qCellX = Int32Array.from(cellX);
   nodes.qCellY = Int32Array.from(cellY);
@@ -619,6 +632,7 @@ export function rebuildServiceNodes(prev: ServiceNodes, g: TerminalGrid, wg: Wal
     }
     next.active += prev.qCount[p]! + (prev.serving[p]! >= 0 ? 1 : 0);
   }
+  mergeBanks(next, evicted);
   next.evicted = Int32Array.from(evicted);
   next.evictedCount = evicted.length;
   return next;
@@ -674,13 +688,15 @@ function lognormalDraw(rng: Rng, sigma: number, s2: number): number {
 
 
 /**
- * Queues a cohort of `size` people at a node. False when the node is out of range, the cohort is empty, the
- * node has no queue room or the queue is full. Once people wait, a cohort may not take the queue past its cap,
+ * Queues a cohort of `size` people at a node, in the ring of its bank lead (PX5). False when the node is out of range,
+ * the cohort is empty, the node has no queue room or the queue is full. Once people wait, a cohort may not take the queue past its cap,
  * but an empty queue takes any size so one large cohort can always start.
  */
 // hot
-export function serviceJoin(sn: ServiceNodes, node: number, cohort: number, size: number, ahead?: (cohort: number) => boolean): boolean {
-  if (node < 0 || node >= sn.count || size < 1) return false;
+export function serviceJoin(sn: ServiceNodes, at0: number, cohort: number, size: number, ahead?: (cohort: number) => boolean): boolean {
+  if (at0 < 0 || at0 >= sn.count || size < 1) return false;
+  // Every desk of a bank queues in the ring of its lead (PX5).
+  const node = sn.qLead[at0]!;
   if (sn.queueCap[node] === 0 || sn.qCount[node] === sn.slots) return false;
   if (sn.queueLen[node] > 0 && sn.queueLen[node] + size > sn.queueCap[node]) return false;
   const base = node * sn.slots;
@@ -733,12 +749,14 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
         sn.serving[k] = -1;
         sn.active -= 1;
       }
-      if (sn.qCount[k] === 0 || sn.blocked[k] === 1 || sn.staffFactor[k] === 0) break;
-      const slot = k * sn.slots + sn.qHead[k];
+      // A desk of a bank takes the next cohort of its lead's ring (PX5); lower desks of the bank go first.
+      const l = sn.qLead[k];
+      if (sn.qCount[l] === 0 || sn.blocked[k] === 1 || sn.staffFactor[k] === 0) break;
+      const slot = l * sn.slots + sn.qHead[l];
       const size = sn.qSize[slot];
-      sn.qHead[k] = (sn.qHead[k] + 1) % sn.slots;
-      sn.qCount[k] -= 1;
-      sn.queueLen[k] -= size;
+      sn.qHead[l] = (sn.qHead[l] + 1) % sn.slots;
+      sn.qCount[l] -= 1;
+      sn.queueLen[l] -= size;
       const start = finish >= 0 ? finish : tick;
       const f = lognormalDraw(rng, sigma, s2);
       sn.serving[k] = sn.qCohort[slot];
@@ -755,10 +773,51 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
 // hot
 export function serviceWait(sn: ServiceNodes, node: number, tick: number): number {
   if (node < 0 || node >= sn.count) return Infinity;
-  const left = sn.serving[node] >= 0 ? (Math.max(0, sn.busyUntil[node] - tick) * CLOCK_SCALE) / 10 : 0;
-  const rate = sn.servers[node] * sn.staffFactor[node];
+  const l = sn.qLead[node];
+  if (l === node && sn.qBankNext[node] < 0) {
+    const left = sn.serving[node] >= 0 ? (Math.max(0, sn.busyUntil[node] - tick) * CLOCK_SCALE) / 10 : 0;
+    const rate = sn.servers[node] * sn.staffFactor[node];
+    if (rate === 0) return Infinity;
+    return left + (sn.queueLen[node] * sn.meanS[node]) / rate;
+  }
+  // A bank (PX5): the soonest desk to free up, then the shared queue over the summed rate of its desks.
+  let left = Infinity;
+  let rate = 0;
+  for (let m = l; m >= 0; m = sn.qBankNext[m]) {
+    const r = sn.servers[m] * sn.staffFactor[m];
+    if (r === 0) continue;
+    rate += r;
+    left = Math.min(left, sn.serving[m] >= 0 ? (Math.max(0, sn.busyUntil[m] - tick) * CLOCK_SCALE) / 10 : 0);
+  }
   if (rate === 0) return Infinity;
-  return left + (sn.queueLen[node] * sn.meanS[node]) / rate;
+  return left + (sn.queueLen[l] * sn.meanS[l]) / rate;
+}
+
+/**
+ * Moves the queue of every bank member into the ring of its lead after a rebuild or a load (PX5), in member order,
+ * each queue kept in its order. Cohorts the lead's ring has no slot for are added to `evicted`.
+ */
+function mergeBanks(sn: ServiceNodes, evicted: number[]): void {
+  for (let k = 0; k < sn.count; k++) {
+    const l = sn.qLead[k]!;
+    if (l === k || sn.qCount[k] === 0) continue;
+    for (let q = 0; q < sn.qCount[k]!; q++) {
+      const from = k * sn.slots + ((sn.qHead[k]! + q) % sn.slots);
+      if (sn.qCount[l]! >= sn.slots) {
+        evicted.push(sn.qCohort[from]!);
+        sn.active -= 1;
+        continue;
+      }
+      const to = l * sn.slots + ((sn.qHead[l]! + sn.qCount[l]!) % sn.slots);
+      sn.qCohort[to] = sn.qCohort[from]!;
+      sn.qSize[to] = sn.qSize[from]!;
+      sn.qCount[l] += 1;
+      sn.queueLen[l] += sn.qSize[from]!;
+    }
+    sn.queueLen[k] = 0;
+    sn.qCount[k] = 0;
+    sn.qHead[k] = 0;
+  }
 }
 
 /** The queue state of a service table as saved. Grid derived arrays are not saved, they come from the grid. */
@@ -815,10 +874,13 @@ export function serviceLoad(sn: ServiceNodes, s: ServiceSave): boolean {
   ];
   if (pairs.some(([src, dst]) => src.length !== dst.length)) return false;
   for (const [src, dst] of pairs) dst.set(src);
-  sn.evicted = evicted;
-  sn.evictedCount = evicted.length;
   sn.doneCount = 0;
   sn.active = 0;
   for (let k = 0; k < sn.count; k++) sn.active += sn.qCount[k]! + (sn.serving[k]! >= 0 ? 1 : 0);
+  // A save from before queue lines (version 45) may hold queues at desks that now share a bank.
+  const out = Array.from(evicted);
+  mergeBanks(sn, out);
+  sn.evicted = Int32Array.from(out);
+  sn.evictedCount = out.length;
   return true;
 }

@@ -7,7 +7,7 @@ import type { BagKind } from '@shared/baggageNodes';
 import type { BagRot } from '../tools/baggageTool';
 import type { FixtureRot } from '../tools/fixtureRot';
 
-export type Tool = 'select' | 'runway' | 'taxiway' | 'taxilane' | 'rapidExit' | 'parallel' | 'turnPad' | 'apron' | 'apronRemove' | 'apronExtend' | 'stands' | 'gaBlock' | 'terminal' | 'tower' | 'road' | 'depot' | 'building' | 'demolish' | 'lineDemolish';
+export type Tool = 'select' | 'runway' | 'taxiway' | 'taxilane' | 'rapidExit' | 'parallel' | 'turnPad' | 'apron' | 'apronRemove' | 'apronExtend' | 'stands' | 'gaBlock' | 'terminal' | 'tower' | 'road' | 'depot' | 'building' | 'demolish' | 'lineDemolish' | 'queueLine';
 
 export type TerminalSub = 'foundation' | 'floor' | 'wall' | 'door' | 'fixture' | 'zone' | 'bagNode' | 'prop' | 'unit' | 'move';
 

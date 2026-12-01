@@ -79,6 +79,10 @@ export type Command =
   | { type: 'cancelFixtureUpgrade'; building: number; x: number; y: number }
   /** Places a prop of the kit on floor 0 of a building (T76): x and y in grid meters on the 0.5 m grid, rot in quarter turns. */
   | { type: 'placeProp'; building: number; asset: string; x: number; y: number; rot: 0 | 1 | 2 | 3 }
+  /** Draws a queue line on floor 0 of a building (PX5): corner points in grid meters on the 0.5 m grid as x, y pairs, head first on a desk front. */
+  | { type: 'placeQueueLine'; building: number; pts: number[] }
+  /** Removes the topmost queue line under (x, y) in grid meters with a full refund (PX5). */
+  | { type: 'removeQueueLine'; building: number; x: number; y: number }
   /** Removes the topmost prop under the point (x, y) in grid meters with a full refund (T76). */
   | { type: 'removeProp'; building: number; x: number; y: number }
   /** Moves the topmost prop under (x, y) in grid meters to corner (toX, toY) with rot quarter turns, free (T85). */

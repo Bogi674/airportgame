@@ -274,6 +274,17 @@
    "start": 1
   }
  },
+ "queueLine": {
+  "note": "Drawn queue lines (PX5, owner 2026-12-01). pricePerM: price per meter of line, belts on both sides included, refunded in full on removal. laneWidthM: gap between the two belts. slotM: spacing of queued groups along the line. postStepM: most spacing of belt posts along a straight run. stubCells: straight 2 m cells a desk without a line queues on before the crowd behind it. maxPoints: most corner points of one line. headSnapM: how near a desk front cell centre the tool snaps the head. crowdRingCells: how far around the end of a full line, on its far side, the waiting crowd spreads in 2 m cells.",
+  "pricePerM": 200,
+  "laneWidthM": 1,
+  "slotM": 1.2,
+  "postStepM": 2,
+  "stubCells": 3,
+  "maxPoints": 64,
+  "headSnapM": 1,
+  "crowdRingCells": 5
+ },
  "useAreas": {
   "note": "Use areas (T85, owner 2026-11-24): the floor a fixture or prop needs clear around it, shown on its ghost and checked at placement. For a fixture, front cells lie on the side people use (the bottom edge of its sprite) and back cells on the staff side (the top edge), in 2 m cells; a transition fixture has front on its entry side and back on its exit side. Fixtures not listed need none. A prop needs propFrontM in front of the side people use, by catalog category; 0 means none. Queues of a listed fixture start on its front side.",
   "fixtures": {

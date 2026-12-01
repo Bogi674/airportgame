@@ -1,4 +1,4 @@
-import { BAGGAGE, BUSINESS, GROUND, GSE, STAND_SIZES } from '@data/index';
+import { BAGGAGE, BUSINESS, GROUND, GSE, PROFILES, STAND_SIZES } from '@data/index';
 import { BUILDING_KINDS, STAND_SIZES_ORDER, type StandSize } from '@shared/airfield';
 import { isLeveled, levelCost, MAX_FIXTURE_LEVEL, type LeveledKey } from '@shared/fixtureLevels';
 import type { FixtureKey } from '@shared/business';
@@ -296,7 +296,20 @@ export const CATEGORIES: Category[] = [
     testId: 'tool-stations',
     tool: 'terminal',
     tabs: [
-      { id: 'processing', key: 'terminal.processing', items: [fx('checkIn', 'checkIn'), fx('security', 'security'), fx('kiosk', 'kiosk'), fx('bagDrop', 'bagDrop'), fx('passport', 'passport'), fx('gateDesk', 'gateDesk')] },
+      {
+        id: 'processing',
+        key: 'terminal.processing',
+        items: [
+          fx('checkIn', 'checkIn'),
+          fx('security', 'security'),
+          fx('kiosk', 'kiosk'),
+          fx('bagDrop', 'bagDrop'),
+          fx('passport', 'passport'),
+          fx('gateDesk', 'gateDesk'),
+          // Drawn queue lines (PX5): the kit's queue belts sprite is the thumbnail.
+          { id: 'queueLine', thumb: 'belt', icon: 'fixture', asset: PROFILES.walkSample.beltAsset, run: (s) => s.set({ tool: 'queueLine', hint: 'hint.queueLine', problem: null, buy: null }), active: (s) => s.tool === 'queueLine' },
+        ],
+      },
       {
         id: 'transitions',
         key: 'terminal.transitions',

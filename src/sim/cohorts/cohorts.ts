@@ -117,9 +117,8 @@ const LANES = Int8Array.of(0, 1, -1);
 const TRAIL_STEPS = PROFILES.walkSample.trailSteps;
 const TRAIL_STEP_M = PROFILES.walkSample.trailStepM;
 
-/** Offsets (dx, dy) of the cells around a dwell anchor, nearest first, as flat pairs. Built once. */
-const SPIRAL = (() => {
-  const r = PROFILES.walkSample.dwellRingCells;
+/** Offsets (dx, dy) of the cells within r cells of an anchor, nearest first, as flat pairs. */
+function spiral(r: number): Int8Array {
   const cells: [number, number][] = [];
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) cells.push([dx, dy]);
   cells.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0]);
@@ -129,8 +128,12 @@ const SPIRAL = (() => {
     out[2 * i + 1] = c[1];
   });
   return out;
-})();
+}
+/** Offsets of the cells around a dwell anchor. Built once. */
+const SPIRAL = spiral(PROFILES.walkSample.dwellRingCells);
 const DWELL_TRIES = Math.min(PROFILES.walkSample.dwellTries, SPIRAL.length / 2);
+/** Offsets of the cells a crowd behind a full queue line spreads over (PX5). Built once. */
+const CROWD_SPIRAL = spiral(BUSINESS.queueLine.crowdRingCells);
 
 /** Offsets (dx, dy) of the cells a group searches for free seats, nearest first, as flat pairs (PX2). Built once. */
 const SEAT_SPIRAL = (() => {
@@ -246,11 +249,12 @@ export function unmetPoints(level: number, need: number, factor: number): number
 
 /**
  * Line cells a desk keeps free for the group it serves: 1 while a desk serves, since that group stands on the first
- * cell, 0 at a transition fixture, whose served group walks through the fixture itself.
+ * cell, 0 at a transition fixture, whose served group walks through the fixture itself. The head of a drawn line sits
+ * on a desk front of its bank (PX5), so a desk keeps it free whether it serves or not.
  */
 function lineSkip(t: ServiceNodes, k: number): number {
   const through = t.passX0[k] !== t.passX1[k] || t.passY0[k] !== t.passY1[k];
-  return !through && t.serving[k]! >= 0 ? 1 : 0;
+  return !through && (t.serving[k]! >= 0 || t.qLineDrawn[k] === 1) ? 1 : 0;
 }
 
 /** Room id of the walk node nearest to an array cell, -1 when there is none. */
@@ -891,11 +895,11 @@ export class Cohorts {
     return false;
   }
 
-  /** True when cohort c walks to a service node of grid g that has a drawn line, so it joins that line's tail. */
+  /** True when cohort c walks to a service node of grid g whose queue (its bank lead's, PX5) has a line, so it joins that line's tail. */
   private joinsLine(g: number, c: number): boolean {
     const t = this.table(g);
     const k = this.node[c]!;
-    return t !== null && t !== undefined && k >= 0 && k < t.count && t.qLineLen[k]! > 0;
+    return t !== null && t !== undefined && k >= 0 && k < t.count && t.qLineLen[t.qLead[k]!]! > 0;
   }
 
   /** Draws the group each node serves on the node's pass points, by the share of its expected service time gone. */
@@ -954,7 +958,7 @@ export class Cohorts {
           frontX = this.front[0]!;
           frontY = this.front[1]!;
         } else if (line) {
-          // A queue longer than its line waits on the free queue cells nearest the desk, else on the line's last cell.
+          // A queue longer than its line waits in a loose crowd behind the line's end, else on its last cell (PX5).
           const free = this.spareCell(grid, wg, t, k);
           const last = lb + lineLen - 1;
           lx = free ? this.spare[0]! : t.qLineX[last]!;
@@ -988,23 +992,23 @@ export class Cohorts {
   }
 
   /**
-   * Logical cell for a group past the end of node k's full line, left in this.spare: the first queue cell no figure of
-   * this sample holds, else the nearest free walkable cell of the spiral around the line's last cell. False when none is free.
+   * Logical cell for a group past the end of node k's full line, left in this.spare: the nearest free walkable cell of
+   * the spiral around the line's last cell that lies no nearer the desk than that cell (PX5), so the crowd gathers
+   * behind the line and never beside the desk row. False when none is free.
    */
   private spareCell(grid: TerminalGrid, wg: WalkGraph, t: ServiceNodes, k: number): boolean {
-    const off = t.qCellOffset[k]!;
-    for (let i = 0; i < t.qCellLen[k]!; i++) {
-      if (this.occupied[(t.qCellY[off + i]! - grid.y0) * grid.w + (t.qCellX[off + i]! - grid.x0)] !== 0) continue;
-      this.spare[0] = t.qCellX[off + i]!;
-      this.spare[1] = t.qCellY[off + i]!;
-      return true;
-    }
     const last = k * t.slots + t.qLineLen[k]! - 1;
-    for (let i = 0; i < DWELL_TRIES; i++) {
-      const x = Math.floor(t.qLineX[last]!) + SPIRAL[2 * i]!;
-      const y = Math.floor(t.qLineY[last]!) + SPIRAL[2 * i + 1]!;
+    const ex = Math.floor(t.qLineX[last]!);
+    const ey = Math.floor(t.qLineY[last]!);
+    // The way the line leaves the desk: from the line's first spot (or the desk itself for a one spot line) to its end.
+    const bx = ex - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineX[k * t.slots]!) : t.lx[k]!);
+    const by = ey - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineY[k * t.slots]!) : t.ly[k]!);
+    for (let i = 0; i < CROWD_SPIRAL.length; i += 2) {
+      const x = ex + CROWD_SPIRAL[i]!;
+      const y = ey + CROWD_SPIRAL[i + 1]!;
+      if (CROWD_SPIRAL[i]! * bx + CROWD_SPIRAL[i + 1]! * by < 0) continue;
       const cell = cellAt(wg, x, y);
-      if (cell < 0 || this.occupied[cell] !== 0 || wg.cellMain[cell]! < 0 || grid.fixture[cell] !== 0) continue;
+      if (cell < 0 || this.occupied[cell] !== 0 || t.lineMask[cell] === 1 || wg.cellMain[cell]! < 0 || grid.fixture[cell] !== 0) continue;
       this.spare[0] = x;
       this.spare[1] = y;
       return true;
@@ -1083,10 +1087,10 @@ export class Cohorts {
       if (!this.walking(st)) continue;
       const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
       // A walker on its way to a queue walks to the end of the line, not to the desk.
-      const k = this.joinsLine(g, c) ? this.node[c]! : -1;
+      const k = this.joinsLine(g, c) ? t.qLead[this.node[c]!]! : -1;
       const rank = k >= 0 ? lineSkip(t, k) + t.qCount[k]! + this.tailExtra[k]! : -1;
       const tail = k >= 0 ? Math.min(rank, t.qLineLen[k]! - 1) : -1;
-      // Past a full line, the free queue cell nearest the desk, like the queued groups that did not fit.
+      // Past a full line, a free cell behind its end, like the queued groups that did not fit.
       const free = k >= 0 && rank > tail && this.spareCell(grid, wg, t, k);
       const tailX = free ? this.spare[0]! : tail >= 0 ? t.qLineX[k * t.slots + tail]! : 0;
       const tailY = free ? this.spare[1]! : tail >= 0 ? t.qLineY[k * t.slots + tail]! : 0;

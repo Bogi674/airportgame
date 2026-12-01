@@ -285,6 +285,19 @@ function sweepGrid(g: TerminalGrid, box: AreaBox, filter: Record<AreaKind, boole
     addRefund(propCost(p.asset));
   }
 
+  // Queue lines (PX5) wholly inside the box go with the stations they serve, topmost first, each named by the middle of
+  // its first segment.
+  for (let i = g.queueLines.length - 1; i >= 0; i--) {
+    const q = g.queueLines[i]!;
+    let inside = true;
+    for (let k = 0; k < q.pts.length && inside; k += 2) inside = inBox(box, cornerWorld(g, q.pts[k]! / TERMINAL_CELL_M, q.pts[k + 1]! / TERMINAL_CELL_M));
+    if (!inside) continue;
+    counts.stations++;
+    if (!filter.stations) continue;
+    commands.push({ type: 'removeQueueLine', building: g.id, x: (q.pts[0]! + q.pts[2]!) / 2, y: (q.pts[1]! + q.pts[3]!) / 2 });
+    addRefund(q.cost);
+  }
+
   // Stations by their anchor cell; a baggage node is edited from its own panel and stays.
   for (let i = 0; i < g.fixture.length; i++) {
     const f = g.fixture[i]!;

@@ -691,3 +691,21 @@ Context: the owner asked to continue the build and merge on green without a ques
 | Where the served group stands | On the front cell of the desk, as without belts; the queue starts in the belt lane nearer the desk |
 | Queue longer than the belts | Spare queue cells near the desk, as for a full automatic line |
 | Walking through belts | Belts keep blocking walking like other floor props |
+
+## 2026-12-01 Individual passengers and drawn queue lines
+
+Context: the owner sent a screenshot of passengers standing in rows beside a bank of check in desks and a queue belt line running the wrong way, and asked for individual passengers like Airport CEO with real pathing, and queues joined to the desk front.
+
+| Question | Answer (owner, 2026-12-01) |
+| --- | --- |
+| Hard rule 6 | Relaxed: every passenger becomes an individual in the sim, with a save migration (PX6) |
+| Travel groups | Linked individuals: a group id, walking close together, queuing one behind another, served as one booking at check in |
+| Avoidance | Flow fields on a 0.5 m sub grid, keep right lanes and spacing from a spatial hash, never through walls, doors, desks or checkpoints, no per agent search (PX7) |
+| Scale | 20 000 live individuals inside the 4 ms medium budget (PX8) |
+| Queue without belts | The head stands on the desk front and the player lays out the line like a taxiway, on a grid with snapping (PX5) |
+| Queue line and belt props | One tool: the drawn line places its belts along both sides, priced per meter; Queue belt props migrate to lines |
+| Drawing | 0.5 m grid, 90 degree turns by default, free angles while a key is held, ends snap to desk fronts |
+| Belts and a bank of desks | Shared snake: the line feeds every desk of the bank beside its head from one queue, the head goes to the next free desk |
+| Full line | The queue extends single file from the line's entry, never into rows beside the desks |
+| Desk without a line | A short straight stub from the front, then a loose crowd behind its end, and an alert asking for a line |
+| Order | PX5 first so the visible bug goes now, then PX6 to PX8 |

@@ -31,7 +31,6 @@ export const profilesSchema = z
       seatReachCells: z.number().int().positive().max(12),
       beltAsset: z.string(),
       beltPathM: z.array(z.tuple([z.number(), z.number()])).min(2),
-      beltSlotM: z.number().positive(),
       beltLinkM: z.number().nonnegative(),
     }),
     arrivalSpread: z.number().min(0).max(1),

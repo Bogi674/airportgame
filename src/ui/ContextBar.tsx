@@ -114,7 +114,7 @@ export function ContextBar({ send }: Props) {
   const paved = (surface: Surface): boolean => surface === 'asphalt' || surface === 'concrete';
   const tiers = SURFACE_SPEC[s.surface].pcrTiers;
   const apronTool = s.tool === 'apron' || s.tool === 'apronRemove' || s.tool === 'apronExtend';
-  const showPavement = s.tool !== 'select' && s.tool !== 'demolish' && s.tool !== 'lineDemolish' && s.tool !== 'stands' && s.tool !== 'gaBlock' && s.tool !== 'terminal' && s.tool !== 'turnPad' && s.tool !== 'tower' && s.tool !== 'apronRemove' && s.tool !== 'apronExtend';
+  const showPavement = s.tool !== 'select' && s.tool !== 'demolish' && s.tool !== 'lineDemolish' && s.tool !== 'stands' && s.tool !== 'gaBlock' && s.tool !== 'terminal' && s.tool !== 'turnPad' && s.tool !== 'tower' && s.tool !== 'apronRemove' && s.tool !== 'apronExtend' && s.tool !== 'queueLine';
   const showCode = showPavement && s.tool !== 'apron';
   const taxiTool = s.tool === 'taxiway' || s.tool === 'taxilane';
   const problemText = s.problem ? noticeText(s.problem.code, Object.fromEntries(Object.entries(s.problem.args ?? {}).map(([k, v]) => [k, String(v)]))) : null;

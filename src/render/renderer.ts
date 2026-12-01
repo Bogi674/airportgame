@@ -1152,6 +1152,8 @@ export class Renderer {
       ctx.fillRect(boxX, boxY, w, h);
       ctx.fillStyle = g.valid ? '#e6f7ff' : '#ffb4ad';
       ctx.textBaseline = 'middle';
+      // A marker label drawn before may have left the alignment centred.
+      ctx.textAlign = 'left';
       ctx.fillText(g.label.text, boxX + 6 * k, boxY + h / 2);
     }
   }
