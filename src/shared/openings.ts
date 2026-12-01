@@ -31,8 +31,21 @@ export const openingCost = (kind: number): number => BUSINESS.terminal.openingCo
 
 export const isOpeningWall = (w: number): boolean => OPENING_WALL.includes(w);
 
+/** Wall byte lookups for per cell loops: 1 at the bytes of a door size, 0 elsewhere. Index with a wall byte. */
+export const DOOR_WALL = new Uint8Array(16);
+/** 1 at the bytes of a window size. */
+export const WINDOW_WALL = new Uint8Array(16);
+/** 1 at the bytes people cannot walk through and that never breach a zone: wall, glass and every window size. */
+export const SOLID_WALL = new Uint8Array(16);
+for (const w of [WALL.Door, WALL.DoorS, WALL.DoorL]) DOOR_WALL[w] = 1;
+for (const w of [WALL.WindowS, WALL.WindowM, WALL.WindowL]) WINDOW_WALL[w] = 1;
+for (const w of [WALL.Wall, WALL.Glass, WALL.WindowS, WALL.WindowM, WALL.WindowL]) SOLID_WALL[w] = 1;
+
 /** True for the three door sizes: people walk through them. */
-export const isDoorWall = (w: number): boolean => w === WALL.Door || w === WALL.DoorS || w === WALL.DoorL;
+export const isDoorWall = (w: number): boolean => DOOR_WALL[w] === 1;
+
+/** True for the three window sizes: they block walking like glass and never breach a zone. */
+export const isWindowWall = (w: number): boolean => WINDOW_WALL[w] === 1;
 
 /** Logical coordinates of every edge an opening covers, in order along the wall. */
 export function openingEdges(o: Opening): [number, number][] {

@@ -2,7 +2,7 @@
 
 import { BAGGAGE } from '@data/index';
 import { FIXTURE_ZONES, TERMINAL_CELL_M, WALL, ZONE, type FixtureKey, type TerminalGrid } from './business';
-import { chuteCell } from './openings';
+import { chuteCell, isDoorWall } from './openings';
 import { cellIndex, cornerWorld, hEdgeIndex, vEdgeIndex } from './terminalOps';
 import { labelRooms } from './terminalRooms';
 
@@ -261,7 +261,7 @@ export function screeningRoomOk(g: TerminalGrid, spec: BagNodeSpec): boolean {
     const x = g.x0 + (i % g.w);
     const y = g.y0 + Math.floor(i / g.w);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      if (edgeBetween(g, x, y, dx, dy) === WALL.Door) door = true;
+      if (isDoorWall(edgeBetween(g, x, y, dx, dy))) door = true;
     }
   }
   return count * TERMINAL_CELL_M * TERMINAL_CELL_M >= BAGGAGE.screeningRoom.minAreaM2 && door;

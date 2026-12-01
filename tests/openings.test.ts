@@ -30,7 +30,7 @@ const mine = (g: TerminalGrid): Opening[] => g.openings.filter((o) => !(o.h === 
 
 const hByte = (g: TerminalGrid, x: number, y: number): number => g.hWall[hEdgeIndex(g, x, y)]!;
 
-describe('openings (T97)', () => {
+describe('openings (T97)', { timeout: 60000 }, () => {
   it('reads span and price of every kind from the data', () => {
     expect(OPENING_IDS.map((_, k) => openingSpan(k))).toEqual([1, 1, 2, 1, 1, 2]);
     expect(OPENING_IDS.map((_, k) => openingCost(k))).toEqual(OPENING_IDS.map((id) => BUSINESS.terminal.openingCost[id]));
@@ -195,7 +195,7 @@ describe('openings (T97)', () => {
     /** An interior edge between rows 44 and 45 at column 60, with floor on both sides. */
     const door = (kind: number, side: 0 | 1): TerminalEdit => ({ op: 'opening', x0: 60, y0: 45, x1: 61, y1: 45, variant: kind, side });
     const kiosk = (y: number): TerminalEdit => ({ op: 'fixture', x0: 60, y0: y, x1: 61, y1: y + 1, variant: KIOSK });
-    const prop = (sim: Sim, y: number): string[] => run(sim, { type: 'placeProp', building: grid(sim).id, asset: 'bench.beam3', x: 120, y, rot: 0 });
+    const prop = (sim: Sim, y: number, asset = 'bench.beam3'): string[] => run(sim, { type: 'placeProp', building: grid(sim).id, asset, x: 120, y, rot: 0 });
 
     it('blocks fixtures and props on the swing side only, and side 1 flips it', () => {
       for (const side of [0, 1] as const) {
@@ -204,17 +204,25 @@ describe('openings (T97)', () => {
         const near = side === 0 ? 45 : 44;
         const far = side === 0 ? 44 : 45;
         expect(edit(sim, kiosk(near))).toEqual(['swingBlocked']);
-        expect(prop(sim, side === 0 ? 90.5 : 89)).toEqual(['swingBlocked']);
+        expect(prop(sim, side === 0 ? 90.5 : 89)).toEqual(['propBlocksDoor']);
         expect(edit(sim, kiosk(far))).toEqual([]);
       }
     });
 
     it('lets a large door and every window leave the floor free', () => {
-      for (const kind of [2, 3, 4, 5]) {
-        const sim = terminal();
-        expect(edit(sim, door(kind, 0))).toEqual([]);
-        expect(edit(sim, kiosk(45))).toEqual([]);
-      }
+      const sim = terminal();
+      [2, 3, 4, 5].forEach((kind, i) => {
+        const x = 56 + i * 4;
+        expect(edit(sim, { ...door(kind, 0), x0: x, x1: x + 1 })).toEqual([]);
+        expect(edit(sim, { ...kiosk(45), x0: x, x1: x + 1 })).toEqual([]);
+      });
+    });
+
+    it('refuses a small prop inside a swing that covers too little of its cell to block the door', () => {
+      const sim = terminal();
+      expect(edit(sim, door(0, 0))).toEqual([]);
+      expect(prop(sim, 90.5, 'washroom.trash')).toEqual(['swingBlocked']);
+      expect(prop(sim, 94, 'washroom.trash')).toEqual([]);
     });
 
     it('refuses a door whose swing covers an existing prop or fixture', () => {

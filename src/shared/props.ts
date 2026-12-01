@@ -1,6 +1,7 @@
 import { BUSINESS, FIXTURE_CATALOG, PROFILES } from '@data/index';
 import type { FixtureAsset } from '@data/schemas';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, TRANSITION_KEYS, WALL, ZONE, ZONES, fixtureKey, type JanitorRooms, type Prop, type TerminalGrid } from './business';
+import { DOOR_WALL, SOLID_WALL } from './openings';
 import { TWO_PI, cosLut, sinLut } from './trig';
 import type { Problem } from './validate';
 
@@ -148,7 +149,7 @@ function vWallAt(g: TerminalGrid, x: number, y: number): number {
   return ax < 0 || ay < 0 || ax > g.w || ay >= g.h ? 0 : g.vWall[ay * (g.w + 1) + ax]!;
 }
 
-const solid = (w: number): boolean => w === WALL.Wall || w === WALL.Glass;
+const solid = (w: number): boolean => SOLID_WALL[w] === 1;
 
 /**
  * True when the back edge of a footprint lies on a wall along its whole length. The back edge is the top at rot 0 and
@@ -234,7 +235,7 @@ const DY = [0, 0, -1, 1];
 
 /** True when a logical cell has a door or staff door on an edge, or a transition fixture beside it. */
 function keepClear(g: TerminalGrid, x: number, y: number): boolean {
-  const door = (w: number): boolean => w === WALL.Door || w === WALL.StaffDoor;
+  const door = (w: number): boolean => DOOR_WALL[w] === 1 || w === WALL.StaffDoor;
   if (door(vWallAt(g, x, y)) || door(vWallAt(g, x + 1, y)) || door(hWallAt(g, x, y)) || door(hWallAt(g, x, y + 1))) return true;
   for (let d = 0; d < 4; d++) {
     const j = cellAt(g, x + DX[d]!, y + DY[d]!);

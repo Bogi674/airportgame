@@ -1,4 +1,5 @@
 import { TERMINAL_CELL_M, WALL, fixtureKey, type TerminalGrid } from './business';
+import { DOOR_WALL, SOLID_WALL } from './openings';
 import { AUD, transitionOf, transitionPads, type Transition } from './transitionPads';
 import { ROT_STEP, cellOf, fixtureCells } from './terminalOps';
 import { propBlockMask } from './props';
@@ -27,7 +28,7 @@ export function flowStep(code: number): readonly [number, number] {
   return ROT_STEP[((code ? code - 1 : 0) + 3) % 4];
 }
 
-const isPlain = (wall: number): boolean => wall === WALL.None || wall === WALL.Door;
+const isPlain = (wall: number): boolean => wall === WALL.None || DOOR_WALL[wall] === 1;
 
 /**
  * The zone each cell behaves as. Unzoned floor takes its default side (T95): Secure facing the apron, else Public. A commercial region (commercial cells joined by
@@ -149,7 +150,7 @@ export function zoneAccess(g: TerminalGrid): ZoneAccess {
 
 /** Mask of an edge between two floored cells from its wall and their effective zones, before transitions. */
 function edgeMask(wall: number, zoneA: number, zoneB: number): number {
-  if (wall === WALL.Wall || wall === WALL.Glass) return 0;
+  if (SOLID_WALL[wall] === 1) return 0;
   if (wall === WALL.StaffDoor) return STAFF_BOTH;
   return zoneA === zoneB ? 15 : 0;
 }

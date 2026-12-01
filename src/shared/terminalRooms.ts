@@ -1,4 +1,5 @@
 import { FIXTURE_KEYS, WALL, ZONE, type TerminalGrid } from './business';
+import { DOOR_WALL } from './openings';
 import { seatCells } from './props';
 import { AUD, effectiveZones, stepAud, zoneAccess, zoneIssues } from './terminalZones';
 import { eachLanePartner, hasTravelator, travelatorLanes } from './travelator';
@@ -13,7 +14,7 @@ const GATE_DESK = FIXTURE_KEYS.indexOf('gateDesk') + 1;
 const TAIL_ROT = 5;
 
 /** Walls and glass block people, doors and open edges let them through. */
-const passable = (type: number): boolean => type === WALL.None || type === WALL.Door;
+const passable = (type: number): boolean => type === WALL.None || DOOR_WALL[type] === 1;
 
 /**
  * True when a person can step from array cell (x, y) to its neighbour in direction d (0 left, 1 right,

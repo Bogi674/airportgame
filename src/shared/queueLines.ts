@@ -1,5 +1,6 @@
 import { BUSINESS } from '@data/index';
-import { FIXTURE_KEYS, TERMINAL_CELL_M, WALL, type QueueLine, type TerminalGrid } from './business';
+import { FIXTURE_KEYS, TERMINAL_CELL_M, type QueueLine, type TerminalGrid } from './business';
+import { SOLID_WALL } from './openings';
 import { cellIndex, fixtureCells, hEdgeIndex, vEdgeIndex } from './terminalOps';
 import { frontStep } from './useArea';
 import type { Problem } from './validate';
@@ -126,7 +127,7 @@ export function lineAt(lines: readonly QueueLine[], x: number, y: number): numbe
 
 /** A solid wall (wall or glass) on the edge between two 4 adjacent logical cells. */
 function wallBetween(g: TerminalGrid, x0: number, y0: number, x1: number, y1: number): boolean {
-  const solid = (w: number | undefined): boolean => w === WALL.Wall || w === WALL.Glass;
+  const solid = (w: number | undefined): boolean => w !== undefined && SOLID_WALL[w] === 1;
   if (y0 === y1) {
     const e = vEdgeIndex(g, Math.max(x0, x1), y0);
     return e >= 0 && solid(g.vWall[e]);

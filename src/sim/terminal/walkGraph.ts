@@ -1,5 +1,6 @@
 import { BUSINESS } from '@data/index';
-import { FIXTURE_KEYS, TERMINAL_CELL_M, WALL, type TerminalGrid } from '@shared/business';
+import { FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
+import { DOOR_WALL } from '@shared/openings';
 import { labelRooms } from '@shared/terminalRooms';
 import { effectiveZones, stepAud, walkBlockMask, zoneAccess, type ZoneAccess } from '@shared/terminalZones';
 import { travelatorLanes, type TravelatorLane } from '@shared/travelator';
@@ -138,10 +139,10 @@ function floodGroup(g: TerminalGrid, acc: ZoneAccess, ax0: number, ay0: number, 
 function doorBeside(g: TerminalGrid, ax: number, ay: number): boolean {
   const W = g.w;
   return (
-    g.vWall[ay * (W + 1) + ax] === WALL.Door ||
-    g.vWall[ay * (W + 1) + ax + 1] === WALL.Door ||
-    g.hWall[ay * W + ax] === WALL.Door ||
-    g.hWall[(ay + 1) * W + ax] === WALL.Door
+    DOOR_WALL[g.vWall[ay * (W + 1) + ax]!] === 1 ||
+    DOOR_WALL[g.vWall[ay * (W + 1) + ax + 1]!] === 1 ||
+    DOOR_WALL[g.hWall[ay * W + ax]!] === 1 ||
+    DOOR_WALL[g.hWall[(ay + 1) * W + ax]!] === 1
   );
 }
 

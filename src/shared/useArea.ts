@@ -1,7 +1,7 @@
 import { BUSINESS } from '@data/index';
-import { FIXTURE_COUNT, TERMINAL_CELL_M, WALL, fixtureKey, footprintOf, type FixtureKey, type Prop, type TerminalGrid } from './business';
+import { FIXTURE_COUNT, TERMINAL_CELL_M, fixtureKey, footprintOf, type FixtureKey, type Prop, type TerminalGrid } from './business';
 import { PROP_STEP_M, layerOf, planProp, propRect, propSpec, type PropCategory, type PropPlan, type StepRect } from './props';
-import { swingBlocksRect, type MeterRect } from './openings';
+import { SOLID_WALL, swingBlocksRect, type MeterRect } from './openings';
 import type { Problem } from './validate';
 
 /**
@@ -21,7 +21,7 @@ const STEP: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-export const solid = (w: number): boolean => w === WALL.Wall || w === WALL.Glass;
+export const solid = (w: number): boolean => SOLID_WALL[w] === 1;
 
 /** Front and back depth in cells of a fixture, zero for fixtures without a use area. */
 export function useDepth(key: FixtureKey): { front: number; back: number } {
