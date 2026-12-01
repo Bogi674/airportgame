@@ -131,6 +131,10 @@ Goal: passengers and staff are individuals with needs, carried on the cohort sub
 | PX2 | Seats in use: a seated pose in the people atlas, passengers visiting a seat sit on it, and airside waiting groups take free seats near where they wait |  | PX1 | done a3f2f53 |
 | PX3 | Gate lounge flow (sim): after security, passengers with a known gate walk to its lounge and sit; they line up at the gate desk only once boarding opens |  | PX2 | done 7c2b1b4 |
 | PX4 | Queue belts: the placed Queue belts prop carries the queue of the desk it stands in front of along its serpentine, and the auto line is the fallback |  | PX1 | done 11f2271 |
+| PX5 | Drawn queue lines (owner, 2026-12-01): a Queue line tool draws the line from a desk front on a 0.5 m grid with 90 degree turns (free angles on a key), belts drawn along both sides and priced per meter; one line feeds the whole bank of desks beside its head as one shared queue; a full line extends single file from its entry; a desk without a line gets a short straight stub with a loose crowd behind its end and an alert; Queue belt props migrate to lines |  | PX4 | doing |
+| PX6 | Individual passengers in the sim (owner, 2026-12-01, hard rule 6 rewritten): every passenger is a struct of arrays slot with a position, a path state and a group id; groups walk together and queue one behind another; saves migrate cohorts into individuals; 20 000 live passengers inside the medium budget |  | PX5 | todo |
+| PX7 | Individual movement: flow fields on a 0.5 m sub grid from the cached walking graph, keep right lanes and spacing from a spatial hash, never through walls, doors, desks, checkpoints or queue belts, one spot per person in queue lines |  | PX6 | todo |
+| PX8 | Individual render and stress: people drawn straight from the sim agents, the render sample retired, the people20k stress scenario retuned to 20 000 individuals |  | PX7 | todo |
 
 Exit: a passenger who gets hungry leaves the group, visits a shop and rejoins at the gate, arriving passengers collect bags and leave, staff change shifts at the staff center, and the rating reacts to all of it.
 
