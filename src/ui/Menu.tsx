@@ -7,7 +7,7 @@ import { deleteSave, duplicateSave, listSaves, renameSave, storageAvailable, typ
 import { Settings } from './Settings';
 import { SitePreview } from './SitePreview';
 import { t, tDynamic, tFormat } from './strings';
-import { daySeconds, formatClock, formatDate, formatInt, formatMoneyShort, formatTime } from './format';
+import { daySeconds, formatClock, formatDate, formatInt, formatMoneyShort, formatNumber, formatTime } from './format';
 import { Button, Chevron, Clock, LedBoard, Panel, Pill, Stat, Thumb } from './kit';
 import type { IconName } from './icons';
 import { Icon } from './icons';
@@ -170,18 +170,32 @@ export function Menu({ initialView, onStart, onLoad, onImport, onPreview, previe
                       {latest.airport ?? latest.name}
                     </div>
                   </div>
+                  {latest.iata && (
+                  <div class="mm-route" aria-hidden="true">
+                    <b>{t('menu.passFrom')}</b>
+                    <span class="mm-route-line" />
+                    <Icon name="plane" size={16} />
+                    <span class="mm-route-line" />
+                    <b>{latest.iata}</b>
+                  </div>
+                  )}
                   <div class="mm-pass-row">
                     <div>
+                      {latest.foundedYear !== undefined && <b class="mm-pass-time">{latest.foundedYear}</b>}
+                      {latest.foundedYear !== undefined && <span class="cap">{t('menu.passFounded')}</span>}
+                    </div>
+                    <div style="align-items:flex-end">
                       <b class="mm-pass-time">{formatTime(latest.tick)}</b>
                       <span class="cap">{formatDate(latest.tick)}</span>
                     </div>
-                    {latest.mode === 'sandbox' && <span class="chip">{t('save.sandbox')}</span>}
                   </div>
                   <div class="mm-grid">
+                    {latest.rating !== undefined && <Stat label={t('menu.passRating')} value={formatNumber(latest.rating / 20)} />}
                     <Stat label={t('menu.passCash')} value={formatMoneyShort(latest.cash)} />
                     {latest.paxYear !== undefined && <Stat label={t('menu.passPax')} value={formatInt(latest.paxYear)} />}
+                    {latest.standsUsed !== undefined && latest.standsTotal !== undefined && <Stat label={t('menu.passStands')} value={`${latest.standsUsed} / ${latest.standsTotal}`} />}
                   </div>
-                  {latest.thumb ? <div class="mm-thumb-crop"><img class="mm-thumb" src={latest.thumb} alt="" /></div> : <Thumb w="100%" h={110} />}
+                  {latest.thumb ? <img class="mm-thumb" src={latest.thumb} alt="" /> : <Thumb w="100%" h={110} />}
                 </div>
                 <div class="mm-perf" aria-hidden="true" />
                 <div class="mm-bars" aria-hidden="true" />

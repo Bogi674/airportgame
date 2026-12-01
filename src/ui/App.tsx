@@ -27,6 +27,7 @@ import { reducedMotion } from './theme';
 import { airportFromSeed } from './airportIdentity';
 import { DEMO, DEMO_COMMANDS } from './demoAirport';
 import { Sheets } from './Sheets';
+import { GAME_START_YEAR } from './format';
 import { useGameStore } from './stores/gameStore';
 import { useToolStore } from './stores/toolStore';
 import { Toasts } from './Toasts';
@@ -156,6 +157,11 @@ export function App() {
             career: career.current,
             thumb: rendererRef.current?.thumbnail(THUMB_W, THUMB_H) ?? '',
             paxYear: s.business?.tenants.paxYear ?? 0,
+            iata: s.game.airport.iata,
+            foundedYear: GAME_START_YEAR,
+            rating: s.business?.rating,
+            standsUsed: Math.max(0, s.airfield.stands.length - s.standsFree),
+            standsTotal: s.airfield.stands.length,
           };
           void putSave(header, data).then(() => {
             if (!auto) {
