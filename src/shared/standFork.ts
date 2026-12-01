@@ -1,9 +1,9 @@
-import { STAND_PLACEMENT, STAND_SIZES } from '@data/index';
-import { compassVector, type Stand, type Taxiway } from './airfield';
+import { AIRFIELD, STAND_PLACEMENT, STAND_SIZES } from '@data/index';
+import { compassVector, type CodeLetter, type Stand, type Taxiway } from './airfield';
 import { closestOnSegment, segmentIntersection, type Pt } from './geom';
 import { atan2Det } from './trig';
 import { standSlot } from './standGeom';
-import { arcPoints, fillet, wrapAngle } from './pavement/fillet';
+import { arcPoints, fillet, roundCornersDetailed, wrapAngle, type BendArc } from './pavement/fillet';
 
 /**
  * Stand lead in and push back fork (docs/DESIGN_REVISION_2.md section 1). The stand centerline runs
@@ -19,6 +19,13 @@ const MAX_FORK_SHARE = 0.7;
 /** Push back continues this far along the taxilane past the arc (docs/DESIGN_REVISION_2.md section 1). */
 export const PUSHBACK_EXTENSION_M = 28;
 const ARC_STEP_M = 1;
+/** Bends tighter than the half width plus this cannot be laid, as in `buildNode` (`pavement.ts`). */
+const MIN_RADIUS_MARGIN_M = 0.5;
+/** On a bend the fork radius shrinks by this factor per try until both arcs meet the curve inside the bend. */
+const BEND_RADIUS_SHRINK = 0.85;
+const BEND_RADIUS_TRIES = 12;
+/** The fork radius never shrinks below this on a bend, in meters. */
+const BEND_MIN_RADIUS_M = 3;
 
 export interface StandFork {
   /** Index in the lines the fork was found on: the lead in taxiway. */
@@ -34,10 +41,86 @@ export interface StandFork {
   arcs: [Pt[], Pt[]];
   /** Unit direction along the taxilane away from the fork, at each arc end, left then right. */
   away: [Pt, Pt];
+  /** True when the lead in joins the taxilane on a bend and the arcs meet the bend circle. */
+  bend: boolean;
 }
 
 export interface Polyline {
   pts: readonly Pt[];
+  /** Circles of the bends already rounded into `pts`, so a lead in can follow the curve. */
+  arcs?: readonly BendArc[];
+}
+
+/** The centerline bend radius of a taxiway of this code and width, or 0 when the pavement draws a sharp corner. */
+export function taxiBendRadius(code: CodeLetter, widthM: number): number {
+  const r = AIRFIELD.codes[code].turnRadiusM;
+  return r < widthM / 2 + MIN_RADIUS_MARGIN_M ? 0 : r;
+}
+
+/** A taxilane centerline with its bends rounded the way the taxi network drives them. */
+export function taxiLane(pts: readonly Pt[], turnR: number): Polyline {
+  if (turnR <= 0 || pts.length < 3) return { pts };
+  const r = roundCornersDetailed(pts, turnR, ARC_STEP_M);
+  return { pts: r.pts, arcs: r.arcs };
+}
+
+/** Rounded centerlines of taxiways, the lines a stand fork is built on. */
+export function taxiLanes(taxiways: readonly Taxiway[]): Polyline[] {
+  return taxiways.map((t) => taxiLane(t.points, taxiBendRadius(t.code, t.widthM)));
+}
+
+interface BendSide {
+  pts: Pt[];
+  td: number;
+  away: Pt;
+}
+
+/**
+ * One fork arc on a bend. Its circle of radius `d` touches the stand axis at the fork point F, a distance
+ * s from the hit, and touches the bend circle (center O, radius R): outside it when the stand is on the
+ * outer side of the bend, inside it when the stand is on the inner side. With c = hit + axis s + n d this
+ * gives |c - O| = k, a quadratic in s. The arc ends where the circles touch, on the bend circle inside
+ * the rounded span. Null when no such arc exists.
+ */
+function bendSide(hit: Pt, axis: Pt, dist: number, arc: BendArc, ends: readonly [Pt, Pt], dir: Pt, d: number): BendSide | null {
+  let nx = -axis.y;
+  let ny = axis.x;
+  if (nx * dir.x + ny * dir.y < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const inner = (arc.cx - hit.x) * axis.x + (arc.cy - hit.y) * axis.y > 0;
+  const k = inner ? Math.abs(arc.r - d) : arc.r + d;
+  const wx = hit.x + nx * d - arc.cx;
+  const wy = hit.y + ny * d - arc.cy;
+  const b = wx * axis.x + wy * axis.y;
+  const disc = b * b - (wx * wx + wy * wy - k * k);
+  if (disc < 0) return null;
+  const root = Math.sqrt(disc);
+  const phiHit = atan2Det(hit.y - arc.cy, hit.x - arc.cx);
+  const orient = (hit.x - arc.cx) * dir.y - (hit.y - arc.cy) * dir.x >= 0 ? 1 : -1;
+  const ahead = (p: Pt): number => wrapAngle((atan2Det(p.y - arc.cy, p.x - arc.cx) - phiHit) * orient);
+  // Angle from the hit to the end of the rounded span in the direction of travel.
+  const limit = Math.min(ahead(ends[0]), ahead(ends[1]));
+  for (const s of [-b - root, -b + root]) {
+    if (s <= 0 || s >= dist) continue;
+    const cx = hit.x + axis.x * s + nx * d;
+    const cy = hit.y + axis.y * s + ny * d;
+    const toO = Math.hypot(arc.cx - cx, arc.cy - cy);
+    if (toO < 1e-9) continue;
+    const sign = !inner || d > arc.r ? 1 : -1;
+    const t = { x: cx + (sign * (arc.cx - cx) * d) / toO, y: cy + (sign * (arc.cy - cy) * d) / toO };
+    const delta = ahead(t);
+    if (delta < 1e-6 || delta > limit) continue;
+    const a0 = atan2Det(hit.y + axis.y * s - cy, hit.x + axis.x * s - cx);
+    const a1 = atan2Det(t.y - cy, t.x - cx);
+    const turn = -axis.x * dir.y + axis.y * dir.x >= 0 ? 1 : -1;
+    const sweep = turn * wrapAngle((a1 - a0) * turn);
+    const rx = (t.x - arc.cx) / arc.r;
+    const ry = (t.y - arc.cy) / arc.r;
+    return { pts: arcPoints(cx, cy, d, a0, sweep, ARC_STEP_M), td: s, away: { x: -ry * orient, y: rx * orient } };
+  }
+  return null;
 }
 
 /** The fork of a stand on the nearest taxilane behind it, or null when no taxilane is behind the stand. */
@@ -47,6 +130,7 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
   let tx = 0;
   let ty = 0;
   let lane = -1;
+  let laneSeg = -1;
   for (let li = 0; li < lines.length; li++) {
     const l = lines[li];
     for (let i = 1; i < l.pts.length; i++) {
@@ -60,6 +144,7 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
       tx = (b.x - a.x) / len;
       ty = (b.y - a.y) / len;
       lane = li;
+      laneSeg = i;
     }
   }
   if (bestT === Infinity) return null;
@@ -70,6 +155,23 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
   const aAxis = atan2Det(axis.y, axis.x);
   // Left of the parked aircraft, which faces along the axis, in screen axes (y down).
   const left = { x: axis.y, y: -axis.x };
+  const laneLine = lines[lane];
+  const bendArc = laneLine.arcs?.find((a) => a.first <= laneSeg - 1 && laneSeg <= a.last);
+  const sideL = tx * left.x + ty * left.y >= 0 ? 1 : -1;
+  if (bendArc) {
+    const ends: [Pt, Pt] = [laneLine.pts[bendArc.first], laneLine.pts[bendArc.last]];
+    const dirL = { x: tx * sideL, y: ty * sideL };
+    const dirR = { x: -dirL.x, y: -dirL.y };
+    for (let tryNo = 0, d = radius; tryNo < BEND_RADIUS_TRIES && d >= BEND_MIN_RADIUS_M; tryNo++, d *= BEND_RADIUS_SHRINK) {
+      const l = bendSide(hit, axis, dist, bendArc, ends, dirL, d);
+      const r = bendSide(hit, axis, dist, bendArc, ends, dirR, d);
+      if (!l || !r) continue;
+      const forkAt = Math.max(l.td, r.td);
+      const fork = { x: hit.x + axis.x * forkAt, y: hit.y + axis.y * forkAt };
+      const stem = (a: BendSide): Pt[] => (a.td < forkAt - 1e-6 ? [fork, ...a.pts] : a.pts);
+      return { lane, hit, axis, fork, radius: d, arcs: [stem(l), stem(r)], away: [l.away, r.away], bend: true };
+    }
+  }
   const arcFor = (dirX: number, dirY: number): { pts: Pt[]; td: number } => {
     const aDir = atan2Det(dirY, dirX);
     const ccw = wrapAngle(aDir - aAxis) < Math.PI;
@@ -78,7 +180,6 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
     // Start at the stand centerline, end on the taxilane.
     return { pts: ccw ? pts : pts.reverse(), td: f.td };
   };
-  const sideL = tx * left.x + ty * left.y >= 0 ? 1 : -1;
   const l = arcFor(tx * sideL, ty * sideL);
   const r = arcFor(-tx * sideL, -ty * sideL);
   const forkDist = Math.max(l.td, r.td);
@@ -96,6 +197,7 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
       { x: tx * sideL, y: ty * sideL },
       { x: -tx * sideL, y: -ty * sideL },
     ],
+    bend: false,
   };
 }
 
@@ -116,7 +218,7 @@ export function standLeadOut(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 
 
 /** Ids of the taxiways a stand leads into: the lead in, and the lead out of a pass through stand. */
 export function standLeadTaxiways(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size' | 'type'>, taxiways: readonly Taxiway[]): number[] {
-  const lines = taxiways.map((t) => ({ pts: t.points }));
+  const lines = taxiLanes(taxiways);
   const out: number[] = [];
   const fork = standFork(s, lines);
   if (fork) out.push(taxiways[fork.lane].id);

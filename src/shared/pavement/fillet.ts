@@ -82,8 +82,24 @@ const STRAIGHT_TOL = (1 * PI) / 180;
  * two tangents on that segment share it in proportion. Arc points are at most `stepM` apart.
  */
 export function roundCorners(pts: readonly Pt[], r: number, stepM: number): Pt[] {
+  return roundCornersDetailed(pts, r, stepM).pts;
+}
+
+/** One rounded bend of `roundCornersDetailed`: its circle and the span of its points in the output. */
+export interface BendArc {
+  cx: number;
+  cy: number;
+  r: number;
+  /** Index of the first and last arc point in the rounded polyline. */
+  first: number;
+  last: number;
+}
+
+/** `roundCorners` that also reports the circle of every bend, for geometry that must follow the curve. */
+export function roundCornersDetailed(pts: readonly Pt[], r: number, stepM: number): { pts: Pt[]; arcs: BendArc[] } {
   const n = pts.length;
-  if (n < 3 || r <= 0) return pts.map((p) => ({ x: p.x, y: p.y }));
+  const arcs: BendArc[] = [];
+  if (n < 3 || r <= 0) return { pts: pts.map((p) => ({ x: p.x, y: p.y })), arcs };
   const full: (Fillet | null)[] = [null];
   const flip: boolean[] = [false];
   for (let i = 1; i < n - 1; i++) {
@@ -124,8 +140,9 @@ export function roundCorners(pts: readonly Pt[], r: number, stepM: number): Pt[]
     const f = scale[i] < 1 ? (flip[i] ? fillet(v.x, v.y, b, a, 0, r * scale[i]) : fillet(v.x, v.y, a, b, 0, r * scale[i])) : f0;
     const arc = arcPoints(f.cx, f.cy, f.r, f.a0, f.sweep, stepM);
     if (flip[i]) arc.reverse();
+    arcs.push({ cx: f.cx, cy: f.cy, r: f.r, first: out.length, last: out.length + arc.length - 1 });
     for (const p of arc) out.push(p);
   }
   out.push({ x: pts[n - 1].x, y: pts[n - 1].y });
-  return out;
+  return { pts: out, arcs };
 }
