@@ -1,4 +1,5 @@
 import { BUSINESS, PAINT, SURFACE_SPEC } from '@data/index';
+import { OPENING_IDS, openingSpan } from '@shared/openings';
 import { padPolygon } from '@shared/turnPad';
 import { artShiftCells } from '@shared/fixtureGrow';
 import type { Sign } from '@shared/pavement/pavement';
@@ -61,7 +62,7 @@ const FOOTPRINT_REACH = Math.max(...Object.values(FIXTURE_FOOTPRINT).flatMap((le
 /** Kit asset of a staff door, drawn on its wall edge. */
 export const STAFF_DOOR_ASSET = 'staffDoor';
 /** Kit packs the terminal painter needs before its chunks bake. */
-export const TERMINAL_KIT_PACKS: readonly KitCategory[] = ['processing', 'baggage', 'zoning', 'circulation', ...PROP_CATEGORIES];
+export const TERMINAL_KIT_PACKS: readonly KitCategory[] = ['processing', 'baggage', 'zoning', 'circulation', 'openings', ...PROP_CATEGORIES];
 /** Rotation in degrees of a two cell fixture by its footprint code 1 to 4, see fixtureRot in TerminalGrid. */
 const KIT_ROT: readonly Rot[] = [0, 90, 180, 270];
 /** Kit assets of the baggage nodes that do not depend on a bay width. */
@@ -945,6 +946,44 @@ function paintStaffDoors(ctx: Ctx, g: TerminalGrid, x0: number, y0: number, x1: 
   }
 }
 
+/** Kit rotation in degrees that turns a door or window's swing toward its side, indexed by h then side (T97). */
+const OPENING_ROT: readonly (readonly [Rot, Rot])[] = [
+  [270, 90],
+  [0, 180],
+];
+
+/**
+ * Draws the kit sprite of each door and window whose covered edges fall in a cell range. The sprite is centered on the
+ * middle of its span and its long side runs along the wall. A flipped opening is mirrored along the wall (its hinge side).
+ */
+function paintOpenings(ctx: Ctx, g: TerminalGrid, x0: number, y0: number, x1: number, y1: number, tier: 0 | Tier, scale: number): void {
+  if (tier === 0) return;
+  const C = TERMINAL_CELL_M;
+  for (const o of g.openings) {
+    const span = openingSpan(o.kind);
+    const horizontal = o.h === 1;
+    const endX = o.x + (horizontal ? span - 1 : 0);
+    const endY = o.y + (horizontal ? 0 : span - 1);
+    if (o.x > (horizontal ? x1 : x1 + 1) || endX < x0 || o.y > (horizontal ? y1 + 1 : y1) || endY < y0) continue;
+    const rot = OPENING_ROT[o.h]![o.side]!;
+    const sprite = bakeFixture(OPENING_IDS[o.kind]!, tier, rot, scale, null);
+    if (sprite === null) continue;
+    const cx = horizontal ? (o.x + span / 2) * C : o.x * C;
+    const cy = horizontal ? o.y * C : (o.y + span / 2) * C;
+    if (o.flip === 0) {
+      drawFixture(ctx, sprite, cx, cy, rot);
+      continue;
+    }
+    // Mirror in the sprite frame: turn first, then flip the local x axis, so the hinge side moves along the wall.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.scale(-1, 1);
+    drawFixture(ctx, sprite, 0, 0, 0);
+    ctx.restore();
+  }
+}
+
 /** A flat block of w by d meters centered on (x, y) and turned by rot degrees, the fallback without a kit sprite. */
 function fillBlock(ctx: Ctx, x: number, y: number, rot: Rot, wM: number, dM: number): void {
   ctx.save();
@@ -1112,6 +1151,7 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window): void {
   paintProps(ctx, g, 'over', propMin, propMax, tier, win.scale);
   if (g.works) paintFixtureWorks(ctx, g, g.works, win);
   paintStaffDoors(ctx, g, x0, y0, x1, y1, tier, win.scale);
+  paintOpenings(ctx, g, x0, y0, x1, y1, tier, win.scale);
   if (g.bagNodes) paintBagNodes(ctx, g.bagNodes, tier, win.scale);
   for (let cy = fy0; cy <= fy1; cy++) {
     for (let cx = fx0; cx <= fx1; cx++) {
@@ -1137,10 +1177,11 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window): void {
   // Walls, glass, doors and staff doors on grid lines, merged into runs per type.
   // Walls keep their true width but never draw thinner than WALL_MIN_PX, and a light casing lifts them off the floor (T85).
   const wallStyle = (t: number): void => {
-    ctx.strokeStyle = t === WALL.Wall ? '#37424c' : t === WALL.Glass ? '#79bde8' : t === WALL.StaffDoor ? STAFF_DOOR_COLOR : '#c58f3a';
+    ctx.strokeStyle = t === WALL.Wall ? '#37424c' : t === WALL.Glass ? '#79bde8' : STAFF_DOOR_COLOR;
     ctx.lineWidth = lineM(win, t === WALL.Wall ? 0.35 : t === WALL.Glass ? 0.22 : 0.3, t === WALL.Wall ? WALL_MIN_PX : WALL_MIN_PX - 0.5);
   };
-  for (const t of [WALL.Wall, WALL.Glass, WALL.Door, WALL.StaffDoor]) {
+  // Doors and windows (isOpeningWall bytes) are not stroked: their kit sprite from paintOpenings covers the edge (T97).
+  for (const t of [WALL.Wall, WALL.Glass, WALL.StaffDoor]) {
     ctx.beginPath();
     for (let y = y0; y <= y1 + 1; y++) {
       let start = -1;

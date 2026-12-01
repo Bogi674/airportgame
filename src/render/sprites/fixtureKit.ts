@@ -18,6 +18,7 @@ export const KIT_CATEGORIES = [
   'office',
   'circulation',
   'backOfHouse',
+  'openings',
 ] as const;
 
 export type KitCategory = (typeof KIT_CATEGORIES)[number];
@@ -42,6 +43,7 @@ const LOADERS: Record<KitCategory, () => Promise<{ default: unknown }>> = {
   office: () => import('../../data/fixtures/sprites/office.json'),
   circulation: () => import('../../data/fixtures/sprites/circulation.json'),
   backOfHouse: () => import('../../data/fixtures/sprites/backOfHouse.json'),
+  openings: () => import('../../data/fixtures/sprites/openings.json'),
 };
 
 const assets = new Map<string, KitAsset>();

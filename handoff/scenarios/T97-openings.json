@@ -1,0 +1,369 @@
+{
+ "buy": [
+  [
+   3900,
+   4900,
+   4200,
+   5200
+  ]
+ ],
+ "commands": [
+  {
+   "type": "terminalBuild",
+   "building": -1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "foundation",
+    "x0": 0,
+    "y0": 0,
+    "x1": 20,
+    "y1": 16,
+    "variant": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "floor",
+    "x0": 0,
+    "y0": 0,
+    "x1": 20,
+    "y1": 16,
+    "variant": 2
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "wall",
+    "x0": 0,
+    "y0": 6,
+    "x1": 20,
+    "y1": 6,
+    "variant": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "wall",
+    "x0": 17,
+    "y0": 0,
+    "x1": 17,
+    "y1": 16,
+    "variant": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 1,
+    "y0": 6,
+    "x1": 2,
+    "y1": 6,
+    "variant": 0,
+    "side": 0,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 3,
+    "y0": 6,
+    "x1": 4,
+    "y1": 6,
+    "variant": 0,
+    "side": 1,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 5,
+    "y0": 6,
+    "x1": 6,
+    "y1": 6,
+    "variant": 1,
+    "side": 0,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 7,
+    "y0": 6,
+    "x1": 8,
+    "y1": 6,
+    "variant": 1,
+    "side": 1,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 9,
+    "y0": 6,
+    "x1": 10,
+    "y1": 6,
+    "variant": 2,
+    "side": 0,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 11,
+    "y0": 6,
+    "x1": 12,
+    "y1": 6,
+    "variant": 3,
+    "side": 1,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 13,
+    "y0": 6,
+    "x1": 14,
+    "y1": 6,
+    "variant": 4,
+    "side": 0,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 15,
+    "y0": 6,
+    "x1": 16,
+    "y1": 6,
+    "variant": 5,
+    "side": 1,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 1,
+    "x1": 17,
+    "y1": 2,
+    "variant": 0,
+    "side": 0,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 3,
+    "x1": 17,
+    "y1": 4,
+    "variant": 0,
+    "side": 1,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 5,
+    "x1": 17,
+    "y1": 6,
+    "variant": 1,
+    "side": 0,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 7,
+    "x1": 17,
+    "y1": 8,
+    "variant": 1,
+    "side": 1,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 9,
+    "x1": 17,
+    "y1": 10,
+    "variant": 2,
+    "side": 0,
+    "flip": 0
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 11,
+    "x1": 17,
+    "y1": 12,
+    "variant": 3,
+    "side": 1,
+    "flip": 1
+   }
+  },
+  {
+   "type": "terminalBuild",
+   "building": 1,
+   "ox": 4000,
+   "oy": 5000,
+   "headingDeg": 90,
+   "edit": {
+    "op": "opening",
+    "x0": 17,
+    "y0": 13,
+    "x1": 17,
+    "y1": 14,
+    "variant": 4,
+    "side": 0,
+    "flip": 1
+   }
+  }
+ ],
+ "viewport": {
+  "w": 1600,
+  "h": 1000
+ },
+ "camera": {
+  "x": 4020,
+  "y": 5016,
+  "zoom": 14
+ },
+ "hideUi": true,
+ "actions": [
+  {
+   "wait": 1500
+  },
+  {
+   "shot": "openings-default",
+   "clip": {
+    "w": 1300,
+    "h": 800
+   }
+  },
+  {
+   "camera": {
+    "x": 4017,
+    "y": 5006,
+    "zoom": 28
+   }
+  },
+  {
+   "wait": 800
+  },
+  {
+   "shot": "openings-close",
+   "clip": {
+    "w": 1300,
+    "h": 800
+   }
+  }
+ ],
+ "report": [
+  "cash"
+ ]
+}
