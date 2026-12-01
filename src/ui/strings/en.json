@@ -1154,7 +1154,7 @@
   "notice.needsRoomRight": "Needs room to the right.",
   "notice.fixtureUpgraded": "Upgrade works finished: the fixture now runs at level {level}.",
   "notice.fixtureUpgradeBlocked": "Upgrade works were cancelled and refunded: the cells beside the desk were taken.",
-  "notice.desksDowngraded": "{n} check in desks had no room for their new size and went back to level 1.",
+  "notice.desksDowngraded": "{n} check in desks had no room for their new size and went back to level 1. The price difference of {cost} was refunded.",
   "notice.beltsConverted": "{n} Queue belts became drawn queue lines. Belts with no desk beside them were refunded.",
   "notice.queueLineShape": "Draw at least one segment, with corners on the 0.5 m grid.",
   "notice.queueLineHead": "Start the line on the front of a desk, lane or booth.",

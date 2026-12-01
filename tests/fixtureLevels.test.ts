@@ -420,7 +420,9 @@ describe('check in desk growth (Revision 6)', () => {
     expect(g.fixture[cellIndex(g, 44, 42)]).toBe(CHECK_IN);
     const ev: string[] = [];
     c.drainEvents(ev);
-    expect(ev).toContain('desksDowngraded|n=1');
+    const back = levelCost('checkIn', 3) - levelCost('checkIn', 1);
+    expect(ev).toContain(`desksDowngraded|n=1|cost=${back}`);
+    expect(c.cash - sim.cash).toBe(back);
     const d = new Sim(sim.seed, OPTIONS);
     d.restore(JSON.parse(JSON.stringify(c.serialize())));
     expect(d.stateHash()).toBe(c.stateHash());

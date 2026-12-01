@@ -1042,8 +1042,8 @@ export class Sim {
       if (n > 0) this.eventQueue.push(`beltsConverted|n=${n}`);
     }
     if (save.convertDesks) {
-      const n = this.business.growLegacyDesks();
-      if (n > 0) this.eventQueue.push(`desksDowngraded|n=${n}`);
+      const { dropped, refund } = this.business.growLegacyDesks();
+      if (dropped > 0) this.eventQueue.push(`desksDowngraded|n=${dropped}|cost=${refund}`);
     }
     if (save.legacyLanes) {
       const n = this.business.removeLegacyLanes(save.legacyLanes);

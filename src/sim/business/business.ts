@@ -760,12 +760,13 @@ export class Business {
 
   /**
    * Gives the check in desks of a save from before version 45 their Revision 6 footprint: a level 2 or 3 desk was one
-   * cell and now covers two. A desk whose second cell is not free drops to level 1 and is kept, never deleted.
-   * Returns the number of desks that dropped.
+   * cell and now covers two. A desk whose second cell is not free drops to level 1 and is kept, never deleted, and the
+   * price difference to level 1 is refunded (owner, 2026-12-01). Returns the number of desks that dropped and the refund.
    */
-  growLegacyDesks(): number {
+  growLegacyDesks(): { dropped: number; refund: number } {
     const desk = FIXTURE_KEYS.indexOf('checkIn') + 1;
     let dropped = 0;
+    let refund = 0;
     let any = false;
     for (let gi = 0; gi < this.grids.length; gi++) {
       const g = this.grids[gi]!;
@@ -776,6 +777,9 @@ export class Business {
         if (growBlocked(g, i, level, 1).length > 0) {
           g.fixtureLevel[i] = 1;
           dropped++;
+          const back = levelCost('checkIn', level) - levelCost('checkIn', 1);
+          refund += back;
+          g.cost = Math.max(0, g.cost - back);
         } else {
           growFixture(g, i, level, 1);
         }
@@ -786,8 +790,9 @@ export class Business {
       this.walkGraphs[gi] = buildWalkGraph(g);
       this.serviceNodes[gi] = rebuildServiceNodes(this.serviceNodes[gi]!, g, this.walkGraphs[gi]!, this.closedCells(g));
     }
+    if (refund > 0) this.host.book('construction', refund);
     if (any) this.bumpTerminals();
-    return dropped;
+    return { dropped, refund };
   }
 
   // Props (T76) ----------------------------------------------------------------

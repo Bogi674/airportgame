@@ -709,3 +709,16 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Full line | The queue extends single file from the line's entry, never into rows beside the desks |
 | Desk without a line | A short straight stub from the front, then a loose crowd behind its end, and an alert asking for a line |
 | Order | PX5 first so the visible bug goes now, then PX6 to PX8 |
+
+## 2026-12-01 Revision 6 owner decisions (T102) and openings (T97)
+
+| Question | Answer (owner, 2026-12-01) |
+| --- | --- |
+| Security lane level 1 officers | Keep 2, as `staff.json` already says (`needByLevel` 2, 3, 2). The 3 or 4 question was stale |
+| Check in service time, levels 2 and 3 | Confirmed: 105 s and 95 s |
+| Desk dropped to level 1 when an old save loads | Refund the price difference to level 1; the notice names the amount |
+| Door flow rate | None, ever: doors are walkable edges with no capacity, and the clear width has no effect on flow |
+| `small` stress regression | Gone within tolerance (p99 total 0.074 ms against a baseline of 0.070 ms and a budget of 1 ms, full run green). The baseline stays as it is |
+| Window effects | None in MVP 1: windows block walking and count as glass for zones. Daylight is parked for MVP 2 |
+| Opening prices | Door S 1 000, door M 1 500 (today's door), door L 6 000, window S 500, window M 900, window L 1 800; no upkeep; built at once like walls |
+| Placing openings | Click only: one opening per click on the wall edge under the cursor, no drag rows |
