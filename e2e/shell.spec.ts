@@ -1,17 +1,56 @@
 import { expect, test } from '@playwright/test';
 import { watchErrors } from './helpers';
 
+test('career wizard walks three steps, goes back, starts with defaults and shows the chosen identity', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByTestId('menu-new').click();
+  await expect(page.getByTestId('wizard')).toContainText('New career');
+  await expect(page.getByTestId('wizard')).toContainText('Step 1 of 3');
+  await expect(page.getByTestId('site-report')).toContainText('Owned land');
+  await page.getByTestId('wizard-next').click();
+  await expect(page.getByTestId('wizard')).toContainText('Step 2 of 3');
+  await expect(page.getByTestId('rule-curfew')).toBeDisabled();
+  await page.getByTestId('wizard-next').click();
+  await expect(page.getByTestId('wizard')).toContainText('Step 3 of 3');
+  await expect(page.getByTestId('season-winter')).toBeDisabled();
+  await page.getByTestId('wizard-back').click();
+  await expect(page.getByTestId('wizard')).toContainText('Step 2 of 3');
+  await page.getByTestId('wizard-next').click();
+  await page.getByTestId('airport-name').fill('Cape Wren Field');
+  await page.getByTestId('airport-iata').fill('CWF');
+  await expect(page.getByTestId('bag-tag')).toContainText('CWF');
+  await page.getByTestId('menu-start').click();
+  await expect(page.getByTestId('top-bar')).toBeVisible();
+  await expect(page.getByTestId('airport')).toContainText('Cape Wren Field');
+  await expect(page.getByTestId('top-bar')).toContainText('CWF');
+  expect(errors).toEqual([]);
+});
+
+test('wizard closes on Escape and starts with defaults from step 1', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('menu-new').click();
+  await expect(page.getByTestId('wizard')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('wizard')).toHaveCount(0);
+  await page.getByTestId('menu-new').click();
+  await page.getByTestId('menu-start').click();
+  await expect(page.getByTestId('top-bar')).toBeVisible();
+});
+
 test('sandbox from the wizard, save as twice, cards rename, duplicate and load, settings', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByTestId('menu-version')).toContainText('Version');
 
-  // Two steps in one panel: the site with its preview, then the airport identity.
+  // Three steps in one window: the site with its preview, the rules, then the airport identity.
   await page.getByTestId('menu-sandbox').click();
   await expect(page.getByTestId('wizard')).toContainText('New sandbox');
   await page.getByTestId('seed').fill('TIDE-4471');
   await expect(page.getByTestId('site-preview')).toBeVisible();
+  await page.getByTestId('wizard-next').click();
+  await page.getByTestId('mode').getByText('Sandbox').waitFor();
   await page.getByTestId('wizard-next').click();
   await expect(page.getByTestId('airport-name')).toHaveValue('Tide International');
   await page.getByTestId('airport-name').fill('Harbor Field');
