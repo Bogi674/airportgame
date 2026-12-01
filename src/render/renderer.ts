@@ -27,6 +27,8 @@ import { QualityGovernor, type QualityPreset } from './quality';
 import { vehicleBakePpm, vehicleSprite } from './sprites/vehicleSprite';
 import { bandForZoom, ChunkCache, chunkKey, chunkPixelSize, chunkSizeM, chunksPerSide, BAND_RASTER_SCALE, CHUNKS_PER_SIDE, type ChunkEntry } from './chunks';
 import { buildRamp, overlayMax, rampIndex, withAlpha } from './overlayRamp';
+import { FEEDBACK, traceStrip } from './feedback';
+import { FeedbackPainter, type FeedbackTheme, type MapChip } from './feedbackPaint';
 import { drawZoneOverlay, type ZoneColors } from './zoneOverlay';
 import { ghostFixtureSprite, ghostOpeningSprite, ghostPropSprite, TERMINAL_KIT_PACKS } from './markings/airfieldPaint';
 import { ensurePacks } from './sprites/fixtureKit';
@@ -39,6 +41,9 @@ const MAX_BACKING = 4096;
 /** Vehicle ground shadow length per metre of vehicle height, same direction as the aircraft shadow. */
 const VEHICLE_SHADOW_M_PER_M = 0.12;
 const VEHICLE_SHADOW_FILL = 'rgba(0, 0, 0, 0.22)';
+
+/** Solid line, shared so switching a dash off allocates nothing. */
+const NO_DASH: number[] = [];
 
 /** Gap in CSS pixels between the cursor and a build readout box. */
 const READOUT_GAP_PX = 16;
@@ -127,6 +132,9 @@ export class Renderer {
   private ghostKitRequested = false;
   /** Last pointer position over the canvas in CSS pixels. `known` is false until the first move. */
   private readonly pointer = { x: 0, y: 0, known: false };
+  private readonly feedback: FeedbackPainter;
+  /** Name tags of the highlights, refilled every frame. */
+  private readonly nameTags: Extract<GhostShape, { k: 'nameTag' }>[] = [];
   private readonly readoutAt = { x: 0, y: 0 };
   /** Snap tip box in device pixels, rewritten each frame while a tip shows. */
   private readonly tipRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -219,6 +227,7 @@ export class Renderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D is not available');
     this.ctx = ctx;
+    this.feedback = new FeedbackPainter(ctx);
     this.baker = createChunkBaker((key, image) => this.chunks.deliver(key, image));
     this.chunks = new ChunkCache(this.baker);
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -381,6 +390,16 @@ export class Renderer {
     this.overlayThemeKey = key;
     this.overlayRamp = buildRamp(ok, warn, bad, OVERLAY_ALPHA);
     this.overlayMutedFill = withAlpha(muted, OVERLAY_ALPHA);
+  }
+
+  /** Colors of the selection, ghost and bulldoze feedback from the theme tokens. */
+  setFeedbackTheme(theme: FeedbackTheme): void {
+    this.feedback.setTheme(theme);
+  }
+
+  /** The chip next to the cursor or over the bulldoze box, or null. */
+  setChip(chip: MapChip | null): void {
+    this.feedback.setChip(chip);
   }
 
   /** Theme colors of the zones overlay. */
@@ -824,72 +843,109 @@ export class Renderer {
   }
 
   /**
-   * Hover and selection outlines. Hover is a soft tint with a thin outline. The selection is a stronger
-   * tint with an outline whose brightness pulses slowly, so it reads as active. A few shapes per frame.
+   * Hover and selection outlines. Hover is a soft tint with a thin outline. The selection is an accent outline with a
+   * halo, handles at editable ends and a measurement pill (UI revision 6 section 6). A few shapes per frame.
    */
   private drawHighlights(a: number, b: number, cc: number, d: number, e: number, f: number): void {
     const ctx = this.ctx;
+    const tags = this.nameTags;
+    tags.length = 0;
+    if (this.selected) for (const sh of this.selected) if (sh.k === 'nameTag') tags.push(sh);
+    if (this.hover) for (const sh of this.hover) if (sh.k === 'nameTag') tags.push(sh);
+    const fb = this.feedback;
+    fb.setZoom(this.camera.zoom);
+    if (this.hover) this.paintShapes(this.hover, 'rgba(110,190,255,0.16)', 'rgba(150,215,255,0.85)', 1.5, 0, false, a, b, cc, d, e, f);
+    if (this.selected) {
+      this.paintShapes(this.selected, fb.selectFill, fb.accent, FEEDBACK.outlinePx, FEEDBACK.haloPx, true, a, b, cc, d, e, f);
+    }
+    if (tags.length > 0) this.drawNameTags(tags, a, b, cc, d, e, f);
+    if (this.selected) fb.drawMarks(this.selected, a, b, cc, d, e, f, this.camera.zoom, this.dpr, this.canvas.width, this.canvas.height);
+    ctx.setLineDash([]);
+  }
+
+  /** Strokes the current path: the halo of `haloPx` beyond the line first, then the line, both in screen pixels. */
+  private strokeOutline(stroke: string, lw: number, haloPx: number, edges: boolean, zoom: number): void {
+    const ctx = this.ctx;
+    if (haloPx > 0) {
+      ctx.lineWidth = (lw + 2 * haloPx) / zoom;
+      ctx.strokeStyle = this.feedback.halo;
+      ctx.stroke();
+    }
+    ctx.lineWidth = edges ? lw / zoom : Math.max(lw / zoom, 0.3);
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+
+  /**
+   * Paints outline shapes in screen pixel widths. With `edges` a strip, polygon, box or ring gets a real outline: a
+   * halo of `haloPx` beyond the line, then the line. Without it a strip is a tinted band, as the hover shows.
+   */
+  private paintShapes(shapes: readonly GhostShape[], fill: string, stroke: string, lw: number, haloPx: number, edges: boolean, a: number, b: number, cc: number, d: number, e: number, f: number): void {
+    const ctx = this.ctx;
     const zoom = this.camera.zoom;
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 380);
-    const paint = (shapes: GhostShape[], fill: string, stroke: string, lw: number): void => {
+    ctx.lineJoin = 'round';
+    for (const sh of shapes) {
+      ctx.setTransform(a, b, cc, d, e, f);
       ctx.fillStyle = fill;
       ctx.strokeStyle = stroke;
-      ctx.lineJoin = 'round';
-      for (const sh of shapes) {
-        ctx.setTransform(a, b, cc, d, e, f);
-        ctx.lineWidth = Math.max(lw / zoom, 0.3);
-        if (sh.k === 'strip') {
-          if (sh.pts.length < 2) continue;
+      ctx.lineWidth = Math.max(lw / zoom, 0.3);
+      ctx.setLineDash([]);
+      if (sh.k === 'strip') {
+        if (sh.pts.length < 2) continue;
+        ctx.beginPath();
+        if (edges) {
+          traceStrip(ctx, sh.pts, sh.w / 2);
+          ctx.fill();
+          this.strokeOutline(stroke, lw, haloPx, edges, zoom);
+          continue;
+        }
+        ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
+        for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
+        ctx.lineCap = 'butt';
+        ctx.lineWidth = sh.w;
+        ctx.strokeStyle = fill;
+        ctx.stroke();
+      } else if (sh.k === 'poly') {
+        if (sh.pts.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
+        for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
+        ctx.closePath();
+        ctx.fill();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
+      } else if (sh.k === 'box') {
+        ctx.translate(sh.x, sh.y);
+        ctx.rotate((sh.headingDeg * Math.PI) / 180 - Math.PI / 2);
+        ctx.beginPath();
+        ctx.rect(0, -sh.w / 2, sh.len, sh.w);
+        ctx.fill();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
+      } else if (sh.k === 'ring') {
+        ctx.beginPath();
+        ctx.arc(sh.x, sh.y, sh.r, 0, Math.PI * 2);
+        ctx.fill();
+        this.strokeOutline(stroke, lw, haloPx, edges, zoom);
+      } else if (sh.k === 'surfaces') {
+        this.drawSurfaces(sh, a, b, cc, d, e, f);
+      } else if (sh.k === 'link') {
+        // Dashed in screen pixels, so the line reads the same at every zoom.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const k = this.dpr;
+        ctx.lineWidth = 2 * k;
+        ctx.setLineDash([6 * k, 5 * k]);
+        ctx.beginPath();
+        ctx.moveTo(a * sh.ax + cc * sh.ay + e, b * sh.ax + d * sh.ay + f);
+        ctx.lineTo(a * sh.bx + cc * sh.by + e, b * sh.bx + d * sh.by + f);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const [x, y] of [[sh.ax, sh.ay], [sh.bx, sh.by]] as const) {
           ctx.beginPath();
-          ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
-          for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
-          ctx.lineCap = 'butt';
-          ctx.lineWidth = sh.w;
-          ctx.strokeStyle = fill;
-          ctx.stroke();
-          ctx.strokeStyle = stroke;
-        } else if (sh.k === 'poly') {
-          if (sh.pts.length < 2) continue;
-          ctx.beginPath();
-          ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
-          for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
-          ctx.closePath();
+          ctx.arc(a * x + cc * y + e, b * x + d * y + f, 3.5 * k, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        } else if (sh.k === 'box') {
-          ctx.translate(sh.x, sh.y);
-          ctx.rotate((sh.headingDeg * Math.PI) / 180 - Math.PI / 2);
-          ctx.fillRect(0, -sh.w / 2, sh.len, sh.w);
-          ctx.strokeRect(0, -sh.w / 2, sh.len, sh.w);
-        } else if (sh.k === 'surfaces') {
-          this.drawSurfaces(sh, a, b, cc, d, e, f);
-          ctx.fillStyle = fill;
-          ctx.strokeStyle = stroke;
-        } else if (sh.k === 'link') {
-          // Dashed in screen pixels, so the line reads the same at every zoom.
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          const k = this.dpr;
-          ctx.lineWidth = 2 * k;
-          ctx.setLineDash([6 * k, 5 * k]);
-          ctx.beginPath();
-          ctx.moveTo(a * sh.ax + cc * sh.ay + e, b * sh.ax + d * sh.ay + f);
-          ctx.lineTo(a * sh.bx + cc * sh.by + e, b * sh.bx + d * sh.by + f);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          for (const [x, y] of [[sh.ax, sh.ay], [sh.bx, sh.by]] as const) {
-            ctx.beginPath();
-            ctx.arc(a * x + cc * y + e, b * x + d * y + f, 3.5 * k, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
         }
       }
-    };
-    const tags: Extract<GhostShape, { k: 'nameTag' }>[] = [];
-    for (const list of [this.selected, this.hover]) if (list) for (const sh of list) if (sh.k === 'nameTag') tags.push(sh);
-    if (this.hover) paint(this.hover, 'rgba(110,190,255,0.16)', 'rgba(150,215,255,0.85)', 1.5);
-    if (this.selected) paint(this.selected, `rgba(90,170,255,${0.14 + 0.1 * pulse})`, `rgba(130,205,255,${0.6 + 0.4 * pulse})`, 2.5);
-    if (tags.length > 0) this.drawNameTags(tags, a, b, cc, d, e, f);
+    }
   }
 
   /**
@@ -1024,9 +1080,15 @@ export class Renderer {
     }
     // The taxiway tool shows the new arm in snapping cyan at 30 percent (docs/DESIGN_REVISION_2.md section 2.2).
     // Amber marks a legal removal, so it never reads as the red of an invalid placement.
-    const fill = !g.valid ? 'rgba(255,90,80,0.40)' : g.tone === 'snap' ? 'rgba(60,200,234,0.30)' : g.tone === 'remove' ? 'rgba(255,176,40,0.35)' : 'rgba(120,210,255,0.35)';
-    const stroke = !g.valid ? 'rgba(255,120,110,0.95)' : g.tone === 'snap' ? PAINT.colors.snap : g.tone === 'remove' ? 'rgba(255,200,90,0.95)' : 'rgba(160,230,255,0.95)';
+    // Placements and the bulldoze box are dashed in the accent and danger tokens (UI revision 6 section 6).
+    const fb = this.feedback;
+    const area = g.tone === 'area';
+    const dashed = g.tone === undefined || area;
+    const fill = area ? fb.areaFill : !g.valid && g.tone !== 'remove' ? fb.badFill : g.tone === 'snap' ? 'rgba(60,200,234,0.30)' : g.tone === 'remove' ? 'rgba(255,176,40,0.35)' : fb.ghostFill;
+    const stroke = area || (!g.valid && g.tone !== 'remove') ? fb.bad : g.tone === 'snap' ? PAINT.colors.snap : g.tone === 'remove' ? 'rgba(255,200,90,0.95)' : fb.accent;
     const zoom = this.camera.zoom;
+    fb.setZoom(zoom);
+    const outlineW = dashed ? FEEDBACK.outlinePx * 0.67 / zoom : Math.max(1.2 / zoom, 0.3);
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
     ctx.lineJoin = 'round';
@@ -1034,17 +1096,24 @@ export class Renderer {
     const tags: Extract<GhostShape, { k: 'zoneTag' }>[] = [];
     for (const sh of g.shapes) {
       ctx.setTransform(a, b, cc, d, e, f);
-      ctx.lineWidth = Math.max(1.2 / zoom, 0.3);
+      ctx.lineWidth = outlineW;
+      ctx.setLineDash(dashed ? fb.dash : NO_DASH);
       if (sh.k === 'strip') {
         if (sh.pts.length < 2) continue;
         ctx.beginPath();
+        if (dashed) {
+          traceStrip(ctx, sh.pts, sh.w / 2);
+          ctx.fill();
+          ctx.stroke();
+          continue;
+        }
         ctx.moveTo(sh.pts[0].x, sh.pts[0].y);
         for (let i = 1; i < sh.pts.length; i++) ctx.lineTo(sh.pts[i].x, sh.pts[i].y);
         ctx.strokeStyle = fill;
         ctx.lineWidth = sh.w;
         ctx.stroke();
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = Math.max(1.2 / zoom, 0.3);
+        ctx.lineWidth = outlineW;
         ctx.setLineDash([6 / zoom, 6 / zoom]);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -1110,6 +1179,8 @@ export class Renderer {
         this.drawMarker(sh.shape, a * sh.x + cc * sh.y + e, b * sh.x + d * sh.y + f, sh.label);
       }
     }
+    ctx.setLineDash([]);
+    if (g.items) this.paintShapes(g.items, fb.areaItemFill, fb.bad, 2, 0, true, a, b, cc, d, e, f);
     if (tags.length > 0) this.drawZoneTags(tags, a, b, cc, d, e, f);
     if (g.tags) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1188,6 +1259,8 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.fillText(g.label.text, boxX + 6 * k, boxY + h / 2);
     }
+    const first = g.shapes[0];
+    this.feedback.drawChip(first?.k === 'poly' ? first.pts : null, a, b, cc, d, e, f, this.pointer.x, this.pointer.y, this.pointer.known, this.dpr, this.canvas.width, this.canvas.height);
   }
 
   /** Obstacle surfaces: dashed amber outlines and a red dot of fixed screen size per penetration. */

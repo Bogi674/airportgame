@@ -188,6 +188,26 @@ const ZERO = (): Record<AreaKind, number> => ({ walls: 0, floors: 0, doors: 0, f
 
 const inBox = (box: AreaBox, p: Pt): boolean => p.x >= Math.min(box.x0, box.x1) && p.x <= Math.max(box.x0, box.x1) && p.y >= Math.min(box.y0, box.y1) && p.y <= Math.max(box.y0, box.y1);
 
+/** An airfield object that lies whole inside an area box, with the checklist row that removes it. */
+export interface AreaObject {
+  row: AreaKind;
+  kind: 'runway' | 'taxiway' | 'stand' | 'road' | 'depot' | 'building' | 'tower';
+  id: number;
+}
+
+/** The airfield objects fully inside the box, in the order the area bulldoze removes them. */
+export function areaObjects(af: AirfieldPayload, box: AreaBox): AreaObject[] {
+  const out: AreaObject[] = [];
+  for (const s of af.stands) if (inBox(box, s)) out.push({ row: 'stands', kind: 'stand', id: s.id });
+  for (const r of af.runways) if (inBox(box, { x: r.x1, y: r.y1 }) && inBox(box, { x: r.x2, y: r.y2 })) out.push({ row: 'runways', kind: 'runway', id: r.id });
+  for (const t of af.taxiways) if (t.points.every((p) => inBox(box, p))) out.push({ row: 'runways', kind: 'taxiway', id: t.id });
+  for (const r of af.roads ?? []) if (r.points.every((p) => inBox(box, p))) out.push({ row: 'roads', kind: 'road', id: r.id });
+  for (const d of af.depots ?? []) if (inBox(box, d)) out.push({ row: 'buildings', kind: 'depot', id: d.id });
+  for (const b of af.buildings ?? []) if (inBox(box, b)) out.push({ row: 'buildings', kind: 'building', id: b.id });
+  for (const t of af.towers ?? []) if (inBox(box, t)) out.push({ row: 'buildings', kind: 'tower', id: t.id });
+  return out;
+}
+
 /** The box as a world polygon. */
 export function boxPolygon(box: AreaBox): Pt[] {
   const x0 = Math.min(box.x0, box.x1);
@@ -243,13 +263,7 @@ export function planArea(af: AirfieldPayload, grids: readonly TerminalGrid[], bo
     commands.push(kind === 'tower' ? { type: 'demolishTower', id } : { type: 'demolish', kind, id });
     refund += objectRefund(af, kind, id);
   };
-  for (const s of af.stands) if (inBox(box, s)) whole('stands', 'stand', s.id);
-  for (const r of af.runways) if (inBox(box, { x: r.x1, y: r.y1 }) && inBox(box, { x: r.x2, y: r.y2 })) whole('runways', 'runway', r.id);
-  for (const t of af.taxiways) if (t.points.every((p) => inBox(box, p))) whole('runways', 'taxiway', t.id);
-  for (const r of af.roads ?? []) if (r.points.every((p) => inBox(box, p))) whole('roads', 'road', r.id);
-  for (const d of af.depots ?? []) if (inBox(box, d)) whole('buildings', 'depot', d.id);
-  for (const b of af.buildings ?? []) if (inBox(box, b)) whole('buildings', 'building', b.id);
-  for (const t of af.towers ?? []) if (inBox(box, t)) whole('buildings', 'tower', t.id);
+  for (const o of areaObjects(af, box)) whole(o.row, o.kind, o.id);
 
   for (const g of grids) sweepGrid(g, box, filter, counts, commands, (v) => (refund += v));
   let total = 0;

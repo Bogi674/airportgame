@@ -164,6 +164,13 @@ export function MapView({ client, onRenderer, onPick }: Props) {
     const unsubAirfield = useGameStore.subscribe((s, prev) => {
       if (s.airfield !== prev.airfield || s.terminalGrids !== prev.terminalGrids) controller.refreshSelection();
     });
+    // The tinted items of the bulldoze box follow its checklist, the box and the airfield, even with the cursor on a panel.
+    const unsubArea = useToolStore.subscribe((s, prev) => {
+      if (s.areaFilter !== prev.areaFilter || s.areaBox !== prev.areaBox || s.bulldozeMode !== prev.bulldozeMode) controller.refreshArea();
+    });
+    const unsubAreaAirfield = useGameStore.subscribe((s, prev) => {
+      if (s.airfield !== prev.airfield) controller.refreshArea();
+    });
 
     // The grid offered near the cursor is drawn only while a tool places on it (T42 R2, R6).
     const syncGrid = (): void => {
@@ -235,6 +242,8 @@ export function MapView({ client, onRenderer, onPick }: Props) {
       toolActions.cancel = () => undefined;
       toolActions.escape = () => undefined;
       unsubSelection();
+      unsubArea();
+      unsubAreaAirfield();
       unsubAirfield();
       unsubGrid();
       unsubGridAirfield();

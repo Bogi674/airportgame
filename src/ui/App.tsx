@@ -9,6 +9,7 @@ import { SimClient } from '../worker/client';
 import { alertText, ALERT_CODES, parseEvent, severityOf } from './alerts';
 import { BuildMenu } from './BuildMenu';
 import { BuildPanel } from './BuildPanel';
+import { MapFeedback } from './MapFeedback';
 import { ConfirmPopup } from './ConfirmPopup';
 import { AreaBulldoze } from './AreaBulldoze';
 import { DemolishConfirm } from './DemolishConfirm';
@@ -342,6 +343,7 @@ export function App() {
       const cs = getComputedStyle(document.documentElement);
       const token = (name: string): string => cs.getPropertyValue(name).trim();
       renderer.setOverlayTheme(token('--good'), token('--warn'), token('--bad'), token('--ink-2'));
+      renderer.setFeedbackTheme({ accent: token('--accent'), bad: token('--bad'), good: token('--good-text'), pill: token('--led-bg'), surface: token('--surface'), ink: token('--ink'), onAccent: token('--accent-text') });
       renderer.setZoneColors({
         public: token('--zone-public'),
         commercial: token('--zone-commercial'),
@@ -478,6 +480,7 @@ export function App() {
   return (
     <div style="position:relative;width:100%;height:100%;font:var(--fs-sm) var(--font-ui);color:var(--ink)">
       <MapView client={client} onRenderer={onRenderer} onPick={onPick} />
+      <MapFeedback renderer={renderer} />
       {inGame && (
         <>
           <TopBar
