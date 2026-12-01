@@ -54,6 +54,8 @@ test('extends a runway with the runway tool and changes its class from the inspe
   await page.keyboard.press('Escape');
   const mid = await screenOf(page, 3800, 5000);
   await page.mouse.click(box.x + mid.x, box.y + mid.y);
+  // The edit form opens from the Edit button of the Select panel.
+  await page.getByTestId('select-edit').click();
   await expect(page.getByTestId('runway-upgrade')).toBeVisible();
   await page.getByTestId('rw-class').selectOption('D');
   await page.getByTestId('rw-apply').click();

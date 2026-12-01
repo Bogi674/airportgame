@@ -125,6 +125,8 @@ interface ToolState {
   propAsset: string;
   propRot: 0 | 1 | 2 | 3;
   selection: Selection | null;
+  /** The selected object opened in the panel's Edit mode (UI revision 6 section 5.6), or null while the panel shows Select mode. */
+  editSel: Selection | null;
   /** Id of the construction grid offered near the cursor, or null when the cursor is out of reach of every grid. Set by the tool controller. */
   gridId: string | null;
   /** Snap mode per placement tool, persistent, with Alt as a temporary override while held. */
@@ -205,6 +207,7 @@ export const useToolStore = create<ToolState>((set) => ({
   propAsset: 'bench.beam3',
   propRot: 0,
   selection: null,
+  editSel: null,
   gridId: null,
   snapMode: {},
   altHeld: false,

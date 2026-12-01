@@ -23,3 +23,4 @@
 .opt-subs button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: flex-start; }
 .opt-note { font-size: var(--fs-sm); color: var(--ink-2); }
 .opt-warn { color: var(--warn-text); }
+.bp-cost.gain { color: var(--good-text); }
