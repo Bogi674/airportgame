@@ -1,7 +1,7 @@
 ---
 name: crew
-description: Run a task with the four role crew. The session model orchestrates, a Haiku coder implements, a Sonnet reviewer checks, a researcher on Haiku or Sonnet scouts and researches. Run only when the user explicitly asks, for example "run crew T40" or /crew T40.
-disable-model-invocation: true
+description: Run a task with the four role crew. The session model orchestrates, a Haiku coder implements, a Sonnet reviewer checks, a researcher on Haiku or Sonnet scouts and researches. Run only when using the crew will make the work more effective and save more token than running alone. Otherwise, run alone.
+disable-model-invocation: false
 ---
 
 # Crew
