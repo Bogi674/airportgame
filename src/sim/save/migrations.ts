@@ -522,24 +522,29 @@ export function migrate(raw: unknown): SaveData {
   }
   // Version 47 to 48: buildings sit on the construction grid (owner, 2026-12-02). Every building whose axes run square
   // with a runway or taxiway shifts, by at most half a cell on each axis, so its cell corners land on the nodes of the
-  // nearest such grid; its walls can then sit flush with stands and aprons placed on that grid.
+  // nearest such grid; its walls can then sit flush with stands and aprons placed on that grid. A building that holds
+  // a baggage bay is left in place.
   if (save.version < 48) {
-    alignBuildings(save as { airfield?: unknown; business?: unknown });
+    alignBuildings(save as { airfield?: unknown; business?: unknown; baggage?: unknown });
     save.version = 48;
   }
   return save as SaveData;
 }
 
 /** Shifts every building of a save onto the nearest square construction grid, all its levels by the same offset. */
-function alignBuildings(save: { airfield?: unknown; business?: unknown }): void {
+function alignBuildings(save: { airfield?: unknown; business?: unknown; baggage?: unknown }): void {
   const af = save.airfield as { runways?: Runway[]; taxiways?: Taxiway[]; version?: number } | undefined;
   const grids = (save.business as { grids?: { ox: number; oy: number; headingDeg: number; building?: number; id: number; level?: number; x0?: number; y0?: number; w?: number; h?: number }[] } | undefined)?.grids;
   if (!af || !grids || grids.length === 0) return;
   const field = { runways: af.runways ?? [], taxiways: af.taxiways ?? [], version: -1 };
+  // A bay's road connection point merges with roads within 1 m (MERGE_M in roadGraph.ts), and saved vehicles docked at
+  // a bay keep world points. A shifted bay would leave both behind, so its building stays where it is.
+  const bayNodes = (save.baggage as { nodes?: { kind: string; building: number }[] } | undefined)?.nodes ?? [];
+  const bayBuildings = new Set<number>(bayNodes.filter((n) => n.kind === 'bay').map((n) => n.building));
   const shift = new Map<number, { dx: number; dy: number }>();
   for (const g of grids) {
     const building = g.building ?? g.id;
-    if ((g.level ?? 0) !== 0 || shift.has(building)) continue;
+    if ((g.level ?? 0) !== 0 || shift.has(building) || bayBuildings.has(building)) continue;
     const ax = gridAxes(g.headingDeg);
     const cx = (g.x0 ?? 0) + (g.w ?? 0) / 2;
     const cy = (g.y0 ?? 0) + (g.h ?? 0) / 2;

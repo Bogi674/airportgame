@@ -105,4 +105,23 @@ describe('save migration to version 48 (owner, 2026-12-02)', () => {
     const again = alignedOrigin(field, m.ox, m.oy, ax.ux, ax.uy, center);
     if (again) expect(Math.hypot(again.x - m.ox, again.y - m.oy)).toBeLessThan(1e-6);
   });
+
+  it('leaves a building with a baggage bay in place', async () => {
+    const { ownedSim, buildTestAirport, buildBaggageTerminal, connectBays } = await import('./helpers');
+    const { migrate } = await import('../src/sim/save/migrations');
+    const sim = ownedSim();
+    buildTestAirport(sim);
+    expect(buildBaggageTerminal(sim)).toEqual([]);
+    connectBays(sim);
+    const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; baggage: { nodes: { kind: string; building: number }[] }; business: { grids: { id: number; building?: number; ox: number; oy: number }[] } };
+    const bay = data.baggage.nodes.find((n) => n.kind === 'bay');
+    expect(bay).toBeDefined();
+    const g = data.business.grids.find((x) => (x.building ?? x.id) === bay!.building)!;
+    g.ox += 0.7;
+    const before = g.ox;
+    data.version = 47;
+    const migrated = migrate(data) as unknown as typeof data;
+    const m = migrated.business.grids.find((x) => (x.building ?? x.id) === bay!.building)!;
+    expect(m.ox).toBe(before);
+  });
 });
