@@ -83,7 +83,7 @@ Never relaxed without the user's explicit approval.
 3. **Fixed timestep.** 0.1 game seconds per tick. Rendering interpolates between snapshots.
 4. **Commands.** Every player action is a serializable command applied at a tick boundary. Seed plus command log is a full replay.
 5. **Typed arrays for hot data.** Aircraft, vehicles, cohorts, nodes and reservations use struct of arrays. No allocations in tick or render loops.
-6. **Cohorts, not individual passengers.** People on screen are a render sample.
+6. **Individual passengers in a struct of arrays.** Every passenger is a slot of the passenger store (`src/sim/cohorts/passengers.ts`) with a group id; cohorts are the group and booking records (owner, 2026-12-01). People on screen are a render sample until PX8.
 7. **Graphs, not free pathfinding.** Taxiing uses the taxi network with reservations, vehicles use service road and apron lane graphs, walking uses the cached walking graph. No per agent search in hot loops.
 8. **Aggregated finance.** The finance tick runs once per game day.
 9. **SI units.** Meters, seconds, kilograms. Terminal grid cells are 2 m. Never store pixels in sim state.
