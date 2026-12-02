@@ -226,7 +226,7 @@ export class ToolController {
     }
     if (kind === 'tower') {
       const tw = af.towers?.find((x) => x.id === id);
-      return tw ? [{ k: 'poly', pts: towerRect(tw.x, tw.y, BUSINESS.tower.footprintM) }] : [];
+      return tw ? [{ k: 'poly', pts: towerRect(tw.x, tw.y, BUSINESS.tower.footprintM, tw.headingDeg) }] : [];
     }
     if (kind === 'depot') {
       const d = af.depots?.find((x) => x.id === id);
@@ -2204,12 +2204,12 @@ export class ToolController {
     const rect = towerRect(q.x, q.y, side);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'towerOnPavement' };
-    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, side)))) problem = { code: 'towerOverlap' };
+    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, side, t.headingDeg)))) problem = { code: 'towerOverlap' };
     this.show(
       {
         valid: problem === null,
         shapes: [{ k: 'poly', pts: rect }],
-        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level }] },
+        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level, headingDeg: 0 }] },
         label: { x: q.x, y: q.y, text: tFormat('ghost.tower', { level, cost: formatMoney(towerBuildCost(level)) }) },
       },
       problem,
@@ -2301,7 +2301,7 @@ export class ToolController {
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'depotOnPavement' };
     if (!problem && (this.af.depots ?? []).some((o) => towersOverlap(rect, depotRect(o)))) problem = { code: 'onDepot' };
-    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, BUSINESS.tower.footprintM)))) problem = { code: 'onTower' };
+    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, BUSINESS.tower.footprintM, t.headingDeg)))) problem = { code: 'onTower' };
     const exit = depotExit(d);
     this.show(
       { valid: problem === null, shapes: this.doorShapes(rect, exit), preview: { depots: [d], roads: [{ id: -1, cost: 0, points: this.roadStub(exit, headingVec(d.headingDeg), mods) }] }, label: { x: q.x, y: q.y, text: tFormat('ghost.depot', { cost: formatMoney(GROUND.depot.cost) }) } },

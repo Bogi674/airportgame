@@ -1,5 +1,6 @@
 import type { Pt } from './geom';
 import type { RunwayObstacles } from './obstacles';
+import { cosLut, PI, sinLut } from './trig';
 
 export type Surface = 'dirt' | 'gravel' | 'grass' | 'asphalt' | 'concrete';
 export const SURFACES: readonly Surface[] = ['dirt', 'gravel', 'grass', 'asphalt', 'concrete'];
@@ -197,6 +198,8 @@ export interface Tower {
   y: number;
   /** One to five. */
   level: number;
+  /** Compass heading of the footprint's up side, whole degrees in [0, 360). */
+  headingDeg: number;
 }
 
 /** A service road the player drew: 7 m, two lanes, vehicles keep right (T60, D17). */
@@ -207,7 +210,7 @@ export interface ServiceRoad {
   points: Pt[];
 }
 
-/** A ground handling depot (T60, D18). Its exit faces the compass heading, which is a multiple of 90. */
+/** A ground handling depot (T60, D18). Its exit faces the compass heading, which is any whole degree. */
 export interface Depot {
   id: number;
   cost: number;
@@ -221,7 +224,7 @@ export interface Depot {
 export type BuildingKind = 'fuelFarm' | 'catering' | 'fire' | 'staff' | 'cleaning' | 'workshop';
 export const BUILDING_KINDS: readonly BuildingKind[] = ['fuelFarm', 'catering', 'fire', 'staff', 'cleaning', 'workshop'];
 
-/** A supporting building. Its door side faces the compass heading, a multiple of 90. */
+/** A supporting building. Its door side faces the compass heading, any whole degree. */
 export interface Building {
   id: number;
   /** What it cost to build, fire vehicles included, used for demolition refunds. */
@@ -234,14 +237,19 @@ export interface Building {
   fireVehicles?: number;
 }
 
-/** The axis aligned square a tower covers, as four corners. */
-export function towerRect(x: number, y: number, sideM: number): Pt[] {
+/** The square a tower covers, turned to its heading, as four corners. */
+export function towerRect(x: number, y: number, sideM: number, headingDeg = 0): Pt[] {
   const h = sideM / 2;
+  // The lookup tables, since the sim checks placements with this footprint (hard rule 2).
+  const t = (headingDeg * PI) / 180;
+  const a = { x: sinLut(t), y: -cosLut(t) };
+  const r = { x: -a.y, y: a.x };
+  // At heading 0 the up side is north, so the corners run from the north west one clockwise.
   return [
-    { x: x - h, y: y - h },
-    { x: x + h, y: y - h },
-    { x: x + h, y: y + h },
-    { x: x - h, y: y + h },
+    { x: x - r.x * h + a.x * h, y: y - r.y * h + a.y * h },
+    { x: x + r.x * h + a.x * h, y: y + r.y * h + a.y * h },
+    { x: x + r.x * h - a.x * h, y: y + r.y * h - a.y * h },
+    { x: x - r.x * h - a.x * h, y: y - r.y * h - a.y * h },
   ];
 }
 

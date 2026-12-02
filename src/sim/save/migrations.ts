@@ -16,7 +16,7 @@ import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits
 import { migratePassengers49 } from './paxMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 49;
+export const SAVE_VERSION = 50;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -534,6 +534,12 @@ export function migrate(raw: unknown): SaveData {
   if (save.version < 49) {
     migratePassengers49(save as { tick?: number; cohorts?: unknown; business?: unknown });
     save.version = 49;
+  }
+  // Version 49 to 50: towers turn (T103, owner 2026-12-02). Every tower gets heading 0.
+  if (save.version < 50) {
+    const af = (save as { airfield?: { towers?: { headingDeg?: number }[] } }).airfield;
+    for (const t of af?.towers ?? []) t.headingDeg ??= 0;
+    save.version = 50;
   }
   return save as SaveData;
 }

@@ -59,7 +59,10 @@ import type { Command } from '../commands';
 import { rapidExitPoints, runwayFrame } from '@shared/airfieldGeom';
 import { assignRunwayNames, assignTaxiNames, deriveNetwork } from './geometry';
 
-type ObjType = 'runway' | 'taxiway' | 'apron' | 'stand' | 'tower' | 'road' | 'depot' | 'building';
+/** A heading rounded to a whole degree in [0, 360). */
+const wholeHeading = (deg: number): number => ((Math.round(deg) % 360) + 360) % 360;
+
+type ObjType ='runway' | 'taxiway' | 'apron' | 'stand' | 'tower' | 'road' | 'depot' | 'building';
 interface Item {
   type: ObjType;
   obj: Runway | Taxiway | Apron | Stand | Tower | ServiceRoad | Depot | Building;
@@ -734,7 +737,7 @@ export class Airfield {
   /** The reason a stand or apron may not cover this polygon because of a tower or a terminal, or null. */
   private buildingProblem(poly: readonly Pt[], env: BuildEnv): Problem | null {
     const side = BUSINESS.tower.footprintM;
-    if (this.towerList.some((t) => overlaps(poly, towerRect(t.x, t.y, side)))) return { code: 'onTower' };
+    if (this.towerList.some((t) => overlaps(poly, towerRect(t.x, t.y, side, t.headingDeg)))) return { code: 'onTower' };
     if (this.depotList.some((d) => overlaps(poly, depotRect(d)))) return { code: 'onDepot' };
     if (this.buildingList.some((b) => overlaps(poly, buildingRect(b)))) return { code: 'onBuilding' };
     if (env.terminals && terminalOverlaps(env.terminals, poly)) return { code: 'onTerminal' };
@@ -928,13 +931,14 @@ export class Airfield {
     const level = Math.floor(cmd.level);
     if (!Number.isInteger(cmd.level) || level < 1 || level > levels.length) return { code: 'towerLevel', args: { max: levels.length } };
     const side = BUSINESS.tower.footprintM;
-    const poly = towerRect(round05(cmd.x), round05(cmd.y), side);
+    const headingDeg = wholeHeading(cmd.headingDeg ?? 0);
+    const poly = towerRect(round05(cmd.x), round05(cmd.y), side, headingDeg);
     const landProblem = checkPolygon(ctx, poly);
     if (landProblem) return landProblem;
     if (towerBlocked(this.data, poly)) return { code: 'towerOnPavement' };
-    for (const t of this.towerList) if (towersOverlap(poly, towerRect(t.x, t.y, side))) return { code: 'towerOverlap' };
+    for (const t of this.towerList) if (towersOverlap(poly, towerRect(t.x, t.y, side, t.headingDeg))) return { code: 'towerOverlap' };
     const cost = towerBuildCost(level);
-    const tower: Tower = { id: this.nextId++, cost, x: poly[0].x + side / 2, y: poly[0].y + side / 2, level };
+    const tower: Tower = { id: this.nextId++, cost, x: round05(cmd.x), y: round05(cmd.y), level, headingDeg };
     return this.place([{ type: 'tower', obj: tower }], cash);
   }
 
@@ -993,15 +997,15 @@ export class Airfield {
     return this.place([{ type: 'road', obj: { id: this.nextId++, cost, points: pts } }], cash);
   }
 
-  /** Builds a ground handling depot centred on the point with its door side facing the heading, a multiple of 90 (T60, D18). */
+  /** Builds a ground handling depot centred on the point with its door side facing the heading, any whole degree (T60, D18). */
   private buildDepot(cmd: Extract<Command, { type: 'buildDepot' }>, ctx: BuildContext, cash: number, env: BuildEnv): BuildResult {
-    const headingDeg = ((Math.round(cmd.headingDeg / 90) * 90) % 360 + 360) % 360;
+    const headingDeg = wholeHeading(cmd.headingDeg);
     const d: Depot = { id: 0, cost: GROUND.depot.cost, x: round05(cmd.x), y: round05(cmd.y), headingDeg };
     const poly = depotRect(d);
     const land = checkPolygon(ctx, poly);
     if (land) return land;
     if (towerBlocked(this.data, poly)) return { code: 'depotOnPavement' };
-    if (this.towerList.some((t) => towersOverlap(poly, towerRect(t.x, t.y, BUSINESS.tower.footprintM)))) return { code: 'onTower' };
+    if (this.towerList.some((t) => towersOverlap(poly, towerRect(t.x, t.y, BUSINESS.tower.footprintM, t.headingDeg)))) return { code: 'onTower' };
     if (this.depotList.some((o) => towersOverlap(poly, depotRect(o)))) return { code: 'onDepot' };
     if (this.buildingList.some((o) => overlaps(poly, buildingRect(o)))) return { code: 'onBuilding' };
     if (env.terminals && terminalOverlaps(env.terminals, poly)) return { code: 'onTerminal' };
@@ -1009,17 +1013,17 @@ export class Airfield {
     return this.place([{ type: 'depot', obj: d }], cash);
   }
 
-  /** Builds a supporting building of T65 with its door side facing the heading, a multiple of 90, under the depot's placement rules. */
+  /** Builds a supporting building of T65 with its door side facing the heading, any whole degree, under the depot's placement rules. */
   private buildBuilding(cmd: Extract<Command, { type: 'buildBuilding' }>, ctx: BuildContext, cash: number, env: BuildEnv): BuildResult {
     if (!BUILDING_KINDS.includes(cmd.kind)) return { code: 'nothingThere' };
-    const headingDeg = ((Math.round(cmd.headingDeg / 90) * 90) % 360 + 360) % 360;
+    const headingDeg = wholeHeading(cmd.headingDeg);
     const b: Building = { id: 0, cost: GROUND.buildings[cmd.kind].cost, kind: cmd.kind, x: round05(cmd.x), y: round05(cmd.y), headingDeg };
     if (cmd.kind === 'fire') b.fireVehicles = 0;
     const poly = buildingRect(b);
     const land = checkPolygon(ctx, poly);
     if (land) return land;
     if (towerBlocked(this.data, poly)) return { code: 'depotOnPavement' };
-    if (this.towerList.some((t) => overlaps(poly, towerRect(t.x, t.y, BUSINESS.tower.footprintM)))) return { code: 'onTower' };
+    if (this.towerList.some((t) => overlaps(poly, towerRect(t.x, t.y, BUSINESS.tower.footprintM, t.headingDeg)))) return { code: 'onTower' };
     if (this.depotList.some((o) => overlaps(poly, depotRect(o)))) return { code: 'onDepot' };
     if (this.buildingList.some((o) => overlaps(poly, buildingRect(o)))) return { code: 'onBuilding' };
     if (env.terminals && terminalOverlaps(env.terminals, poly)) return { code: 'onTerminal' };
@@ -1580,7 +1584,7 @@ export class Airfield {
     d.taxiways = o.taxiways;
     d.aprons = o.aprons;
     d.stands = o.stands;
-    this.towerList.splice(0, this.towerList.length, ...(o.towers ?? []));
+    this.towerList.splice(0, this.towerList.length, ...(o.towers ?? []).map((t) => ({ ...t, headingDeg: t.headingDeg ?? 0 })));
     const g = raw as { roads?: ServiceRoad[]; depots?: Depot[]; buildings?: Building[] };
     this.buildingList.splice(0, this.buildingList.length, ...(g.buildings ?? []));
     this.roadList.splice(0, this.roadList.length, ...(g.roads ?? []));

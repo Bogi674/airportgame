@@ -222,6 +222,31 @@ describe('several towers', () => {
     expect(towers(sim)).toHaveLength(1);
   });
 
+  it('stores a whole degree heading and tests overlap against the turned footprint', () => {
+    const sim = ownedSim();
+    expect(run(sim, { type: 'buildTower', x: SPOT.x, y: SPOT.y, level: 1, headingDeg: 30 })).toEqual([]);
+    expect(towers(sim)[0].headingDeg).toBe(30);
+    // Its corner sits inside the turned tower's axis aligned bounds but outside the tower itself.
+    expect(build(sim, 1, { x: SPOT.x + 17.2, y: SPOT.y + 17.2 })).toEqual([]);
+    expect(run(sim, { type: 'buildTower', x: SPOT.x + 10, y: SPOT.y, level: 1 })).toEqual(['towerOverlap']);
+  });
+
+  it('lets a depot turn to any whole degree', () => {
+    const sim = ownedSim();
+    expect(run(sim, { type: 'buildDepot', x: SPOT.x, y: SPOT.y, headingDeg: 45 })).toEqual([]);
+    expect((sim.airfield.data.depots ?? [])[0].headingDeg).toBe(45);
+  });
+
+  it('gives a tower of a version 49 save heading 0', () => {
+    const sim = ownedSim();
+    build(sim);
+    const old = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; airfield: { towers: { headingDeg?: number }[] } };
+    old.version = 49;
+    delete old.airfield.towers[0].headingDeg;
+    expect(migrate(old).version).toBe(SAVE_VERSION);
+    expect(old.airfield.towers[0].headingDeg).toBe(0);
+  });
+
   it('counts the highest level when several stand', () => {
     const sim = ownedSim();
     build(sim, 1, SPOT);
@@ -517,7 +542,7 @@ describe('tower determinism and saves', () => {
 
 describe('picking a tower in the inspector', () => {
   const TOL = 14;
-  const TOWER = { id: 7, cost: BUILD, x: 1000, y: 1000, level: 1 };
+  const TOWER = { id: 7, cost: BUILD, x: 1000, y: 1000, level: 1, headingDeg: 0 };
   const scene = (extra: Partial<AirfieldPayload> = {}): AirfieldPayload => ({ ...EMPTY_AIRFIELD, towers: [TOWER], ...extra });
 
   it('picks a tower for a point inside its footprint', () => {

@@ -1,6 +1,6 @@
 import { STAND_SIZES } from '@data/index';
-import { apronContains } from './apronGeom';
-import { bounds, distToSegment, type Pt } from './geom';
+import { apronContains, overlaps } from './apronGeom';
+import { bounds, distToSegment, pointInPolygon, type Pt } from './geom';
 import type { AirfieldPayload, Stand } from './airfield';
 
 /**
@@ -42,7 +42,7 @@ export function towerBlocked(af: AirfieldPayload, rect: readonly Pt[]): boolean 
   const b = bounds(rect);
   for (let y = b.minY; y <= b.maxY; y += SAMPLE_M) {
     for (let x = b.minX; x <= b.maxX; x += SAMPLE_M) {
-      if (onPavement(af, x, y)) return true;
+      if (pointInPolygon(x, y, rect) && onPavement(af, x, y)) return true;
     }
   }
   // The edges themselves are part of the footprint even when the grid step misses them.
@@ -53,9 +53,7 @@ export function towerBlocked(af: AirfieldPayload, rect: readonly Pt[]): boolean 
   return false;
 }
 
-/** True when two axis aligned tower footprints share any area. Towers are square on the world grid, so bounds are exact. */
+/** True when two footprints share any area. Exact for any heading. */
 export function towersOverlap(a: readonly Pt[], b: readonly Pt[]): boolean {
-  const x = bounds(a);
-  const y = bounds(b);
-  return x.minX < y.maxX && y.minX < x.maxX && x.minY < y.maxY && y.minY < x.maxY;
+  return overlaps(a, b);
 }
