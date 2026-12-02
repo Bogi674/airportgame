@@ -1,6 +1,6 @@
 import { footprintCells, fixtureUseCells, planPropWithUse, propUseRect, useCellBlocked } from '@shared/useArea';
 import { apronContains, touches } from '@shared/apronGeom';
-import { extendUnitPrice, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
+import { extendUnitPrice, rowSlots, GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M, GA_BLOCK_SIDE_M, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
 import { AIRFIELD, BUSINESS, FIXTURE_CATALOG, GROUND, PAINT, STAND_PLACEMENT, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
 import { buildingDoor, buildingRect, depotExit, depotRect, headingVec, roadSnapTargets, type RoadTarget } from '@shared/roadGraph';
 import { defaultAccepts, sizeCode } from '@shared/standSizes';
@@ -38,7 +38,7 @@ import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type Tax
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
 import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
-import { snapStand, snapStandRow } from '@shared/standSnap';
+import { snapStand, snapStandRow, type StandSnap } from '@shared/standSnap';
 import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
@@ -870,6 +870,91 @@ export class ToolController {
     // On a lead in the marker keeps naming the taxiway the stand joins.
     if (!lateralOnly && (side !== 0 || depth !== 0)) this.mark = { kind: 'apronEdge', p: { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth } };
     return { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth };
+  }
+
+  /**
+   * Slides a GA block, taken from its command point, so a side or its front or back edge sits flush on an apron
+   * edge, terminal wall or stand box within reach. Alt places it free.
+   */
+  private flushBlock(x: number, y: number, heading: number, count: number, mods: Mods): Pt {
+    if (mods.alt) return { x, y };
+    const lines = this.flushLinesFor({ aprons: true, terminals: true, stands: true });
+    const tol = this.flushTol();
+    const axis = compassVector(heading);
+    const right = { x: -axis.y, y: axis.x };
+    const span = STAND_SIZES.small.widthM * count;
+    const midAlong = GA_BLOCK_DEPTH_M / 2 - GA_BLOCK_BACK_M;
+    const pick = (offsets: number[], along: boolean): number => {
+      let best = 0;
+      let bestD = tol;
+      for (const o of offsets) {
+        const a = along ? o : midAlong;
+        const c = along ? span / 2 : o;
+        const pt = { x: x + axis.x * a + right.x * c, y: y + axis.y * a + right.y * c };
+        const f = flushSnap(pt, right, axis, lines, tol);
+        if (along ? !f.onV : !f.onU) continue;
+        const d = along ? (f.p.x - pt.x) * axis.x + (f.p.y - pt.y) * axis.y : (f.p.x - pt.x) * right.x + (f.p.y - pt.y) * right.y;
+        if (Math.abs(d) < Math.abs(bestD)) {
+          best = d;
+          bestD = d;
+        }
+      }
+      return best;
+    };
+    const side = pick([-GA_BLOCK_SIDE_M, span + GA_BLOCK_SIDE_M], false);
+    const depth = pick([-GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M - GA_BLOCK_BACK_M], true);
+    const slid = { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth };
+    if (side !== 0 || depth !== 0) this.mark = { kind: 'apronEdge', p: slid };
+    return slid;
+  }
+
+  /** One stand of a GA block as the ghost and the fit test build it, so both see the same candidate. */
+  private gaStand(x: number, y: number, heading: number, i: number): Stand {
+    return {
+      id: -1 - i,
+      cost: STAND_SIZES.small.cost.remote,
+      number: String(this.af.stands.length + i + 1),
+      x,
+      y,
+      headingDeg: heading,
+      type: 'remote',
+      size: 'small',
+      code: sizeCode('small'),
+      surface: pickedStandSurface(useToolStore.getState().surface, 'small'),
+      pushback: 'auto',
+      accepts: ACCEPT_GA,
+    };
+  }
+
+  /** True when every stand of the block's row, counted from the first stand centre, passes the stand checks. */
+  private gaRowFits(first: StandSnap, count: number): boolean {
+    // The sim's own rounded centres, so the fit test and the ghost judge the same stands.
+    const slots = rowSlots(first.x, first.y, first.headingDeg, count, STAND_SIZES.small.widthM);
+    return slots.every((c, i) => !this.standProblem(this.gaStand(c.x, c.y, first.headingDeg, i)));
+  }
+
+  /**
+   * Where a GA block goes: its stand row snaps like a stand row, with the first stand on a taxiway lead in or
+   * abutting a built stand, else the block slides flush to edges. Alt places it free.
+   */
+  private gaPlan(p: Pt, q: Pt, gridHeading: number | null, mods: Mods): { x: number; y: number; heading: number } {
+    const n = useToolStore.getState().gaCount;
+    const w = STAND_SIZES.small.widthM;
+    const first = mods.alt ? null : snapStandRow(q, 'small', this.af.taxiways, this.af.stands, gridHeading);
+    if (first) {
+      let s = first;
+      if (!this.gaRowFits(first, n)) {
+        const d = compassVector(first.headingDeg);
+        const asLast = snapStandRow({ x: q.x + d.y * w * (n - 1), y: q.y - d.x * w * (n - 1) }, 'small', this.af.taxiways, this.af.stands, first.headingDeg);
+        if (asLast && this.gaRowFits(asLast, n)) s = asLast;
+      }
+      const d = compassVector(s.headingDeg);
+      this.mark = { kind: 'leadIn', p: s.join, label: this.af.taxiways.find((t) => t.id === s.taxiwayId)?.name || undefined };
+      return { x: s.x - d.x * GA_BLOCK_BACK_M, y: s.y - d.y * GA_BLOCK_BACK_M, heading: s.headingDeg };
+    }
+    const heading = this.rowHeadingAt(p, mods);
+    const at = this.flushBlock(q.x, q.y, heading, n, mods);
+    return { x: at.x, y: at.y, heading };
   }
 
   /**
@@ -2127,7 +2212,10 @@ export class ToolController {
     const q = grid ? this.gridMark(p, grid) : p;
     if (!grid) this.mark = null;
     const base = { count: ga ? st.gaCount : 1, spacing: STAND_SIZES[size].widthM, size, ga, surface: pickedStandSurface(st.surface, size), type: ga ? 'remote' : st.standType };
-    if (ga) return { ...base, x: q.x, y: q.y, heading: this.rowHeadingAt(p, mods), leadIn: true };
+    if (ga) {
+      const at = this.gaPlan(p, q, grid ? grid.headingDeg : null, mods);
+      return { ...base, x: at.x, y: at.y, heading: at.heading, leadIn: true };
+    }
     // A single stand faces the nearest centerline and slides onto its lead in (docs/DESIGN_REVISION_4.md section 2.2).
     // On the grid it keeps the grid heading unless the player turned it. Beside a built stand it abuts it with the roads lined up.
     const heading = st.standHeading ?? (grid ? grid.headingDeg : null);
@@ -2176,7 +2264,7 @@ export class ToolController {
       ? gaBlockPricing(this.af.aprons, plan.x, plan.y, plan.heading, plan.count, plan.surface)
       : standRowPricing(this.af.aprons, { x: plan.x, y: plan.y, headingDeg: plan.heading, count: plan.count, spacingM: plan.spacing, size: plan.size, type: plan.type, surface: plan.surface });
     // The stands as they will be built: lead-in lines and curves to the taxiway, stop bars, boxes and numbers.
-    const cands: Stand[] = pricing.slots.map((c, i) => ({
+    const cands: Stand[] = pricing.slots.map((c, i) => plan.ga ? this.gaStand(c.x, c.y, plan.heading, i) : ({
       id: -1 - i,
       cost: STAND_SIZES[plan.size].cost[plan.type],
       number: String(this.af.stands.length + i + 1),
@@ -2188,7 +2276,7 @@ export class ToolController {
       code: sizeCode(plan.size),
       surface: plan.surface,
       pushback: 'auto',
-      accepts: plan.ga ? ACCEPT_GA : defaultAccepts(plan.size),
+      accepts: defaultAccepts(plan.size),
     }));
     // The slot box is always drawn, so a stand far from any taxiway still shows where it would go.
     const shapes: GhostShape[] = [];

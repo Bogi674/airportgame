@@ -44,14 +44,21 @@ export function rowSlots(x: number, y: number, headingDeg: number, count: number
   return out;
 }
 
+/** A GA block reaches this far beside its outer stands. */
+export const GA_BLOCK_SIDE_M = 5;
+/** A GA block starts this far behind the command point, and its first stand sits this far in front of it. */
+export const GA_BLOCK_BACK_M = 8;
+/** A GA block is this deep along the stand heading. */
+export const GA_BLOCK_DEPTH_M = 30;
+
 /** The unrounded outline of a GA block whose stand row starts at (x, y), as the sim lays it out. */
 export function gaBlockPolygon(x: number, y: number, headingDeg: number, count: number): Pt[] {
   const spacing = STAND_SIZES.small.widthM;
   const d = compassVector(headingDeg);
   const perp = { x: -d.y, y: d.x };
-  const w = spacing * count + 10;
-  const depth = 30;
-  const o = { x: x - perp.x * 5 - d.x * 8, y: y - perp.y * 5 - d.y * 8 };
+  const w = spacing * count + 2 * GA_BLOCK_SIDE_M;
+  const depth = GA_BLOCK_DEPTH_M;
+  const o = { x: x - perp.x * GA_BLOCK_SIDE_M - d.x * GA_BLOCK_BACK_M, y: y - perp.y * GA_BLOCK_SIDE_M - d.y * GA_BLOCK_BACK_M };
   return [
     { x: o.x, y: o.y },
     { x: o.x + perp.x * w, y: o.y + perp.y * w },
@@ -111,7 +118,7 @@ export function standRowPricing(aprons: readonly ApronPiece[], input: RowInput, 
 export function gaBlockPricing(aprons: readonly ApronPiece[], x: number, y: number, headingDeg: number, count: number, surface: Surface): RowPricing {
   const d = compassVector(headingDeg);
   const block = roundApronPoly(gaBlockPolygon(x, y, headingDeg, count));
-  const row = standRowPricing(aprons, { x: x + d.x * 8, y: y + d.y * 8, headingDeg, count, spacingM: STAND_SIZES.small.widthM, size: 'small', type: 'remote', surface }, [{ polygon: block, surface }]);
+  const row = standRowPricing(aprons, { x: x + d.x * GA_BLOCK_BACK_M, y: y + d.y * GA_BLOCK_BACK_M, headingDeg, count, spacingM: STAND_SIZES.small.widthM, size: 'small', type: 'remote', surface }, [{ polygon: block, surface }]);
   return { ...row, block };
 }
 

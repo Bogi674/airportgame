@@ -42,6 +42,7 @@ import {
   MAX_APRON_M2,
   roundApronPt as round05,
   keptPavement,
+  GA_BLOCK_BACK_M,
   gaBlockPolygon,
   mergePiece,
   paveBoxes as paveAll,
@@ -896,7 +897,7 @@ export class Airfield {
     const block = roundApronPoly(poly);
     // The block and its stands take the command's surface, else the apron under the block, else asphalt.
     const surface: Surface = cmd.surface ?? this.surfaceAt((poly[0].x + poly[2].x) / 2, (poly[0].y + poly[2].y) / 2) ?? 'asphalt';
-    const row = this.makeStands(cmd.x + d.x * 8, cmd.y + d.y * 8, cmd.headingDeg, n, spacing, 'remote', 'small', ctx, surface, 'asphalt', env, ACCEPT_GA);
+    const row = this.makeStands(cmd.x + d.x * GA_BLOCK_BACK_M, cmd.y + d.y * GA_BLOCK_BACK_M, cmd.headingDeg, n, spacing, 'remote', 'small', ctx, surface, 'asphalt', env, ACCEPT_GA);
     if (isProblem(row)) {
       this.nextId = idBefore;
       this.standNumber = numBefore;
