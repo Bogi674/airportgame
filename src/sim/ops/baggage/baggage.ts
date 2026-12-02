@@ -588,7 +588,11 @@ export class Baggage {
     const stage = rec.kind === 'machine' ? BagStage.Queue : BagStage.Bay;
     const arrival = rec.kind === 'bay' ? BagStage.BayIn : -1;
     let n = 0;
-    for (let b = 0; b < this.hi; b++) if ((this.stage[b] === stage || this.stage[b] === arrival) && this.node[b] === rec.id) n += this.count[b];
+    for (let b = 0; b < this.hi; b++) {
+      if ((this.stage[b] !== stage && this.stage[b] !== arrival) || this.node[b] !== rec.id) continue;
+      if (rec.kind === 'machine' && this.screened[b] === 1) continue;
+      n += this.count[b];
+    }
     return n;
   }
 
@@ -1061,6 +1065,9 @@ export class Baggage {
     for (let b = 0; b < this.hi; b++) {
       const st = this.stage[b];
       if (st !== BagStage.Queue && st !== BagStage.Bay) continue;
+      // A screened batch has left the machine's buffer: one that waits for its flight's stand must not stop the machine
+      // screening for flights that have one (T78 backlog).
+      if (st === BagStage.Queue && this.screened[b] === 1) continue;
       const k = this.stateIdx(this.node[b]);
       if (k >= 0) this.states[k].held += this.count[b];
     }

@@ -5,6 +5,7 @@ import { TICKS_PER_MINUTE } from '@shared/business';
 import { JANITOR_SET } from '@shared/props';
 import { Sim } from '@sim/sim';
 import { STAFF_STATE } from '@sim/staff/staff';
+import { originFor } from '@shared/terminalOps';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run } from './helpers';
 
 const CLEANER = STAFF_ROLE_KEYS.indexOf('cleaner');
@@ -13,8 +14,8 @@ const MINUTE = TICKS_PER_MINUTE;
 type Edit = { op: 'wall' | 'zone'; x0: number; y0: number; x1: number; y1: number; variant: number };
 
 /** A staff room of 4 by 6 cells with its corner at cell (x, 46), a staff door to the hall and a janitor room set. */
-function janitorRoom(sim: Sim, x: number, doorOnEast: boolean): string[] {
-  const g = sim.business.grids[0]!;
+function janitorRoom(sim: Sim, x: number, doorOnEast: boolean, gridIndex = 0): string[] {
+  const g = sim.business.grids[gridIndex]!;
   const edit = (e: Edit): string[] => run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: e });
   const side = doorOnEast ? x + 4 : x;
   return [
@@ -98,6 +99,36 @@ describe('cleaners and terminal dirt (T81)', () => {
     expect(rooms.dirt[hall]).toBeLessThan(rooms.full[hall]! * STAFF.cleaning.callShare);
     for (let t = 0; t < 30 * MINUTE && st.state[sent] !== STAFF_STATE.OnDuty; t++) sim.step();
     expect(st.state[sent]).toBe(STAFF_STATE.OnDuty);
+  }, 60000);
+
+  it('a cleaner whose janitor room goes mid job cleans the room of its own building, then goes home (T81 backlog)', () => {
+    const sim = ownedSim();
+    sim.cash = 1_000_000_000;
+    buildTestAirport(sim, { ground: false });
+    // A small shed first, so the terminal with the cleaners is not the first grid.
+    const { ox, oy } = originFor(2600, 5600, 90);
+    expect(run(sim, { type: 'terminalBuild', building: -1, ox, oy, headingDeg: 90, edit: { op: 'foundation', x0: 40, y0: 40, x1: 46, y1: 46, variant: 0 } })).toEqual([]);
+    expect(buildTestTerminal(sim, { checkIn: 2, security: 1, gateDesk: 1 })).toEqual([]);
+    expect(janitorRoom(sim, 40, true, 1)).toEqual([]);
+    sim.step();
+    const rooms = sim.cleaning.rooms[1]!;
+    const hall = sim.cleaning.roomAt(1, 46, 44);
+    rooms.dirt[hall] = rooms.full[hall]!;
+    const st = sim.staff;
+    let sent = -1;
+    for (let t = 0; t < 3 * MINUTE && sent < 0; t++) {
+      sim.step();
+      sent = cleanersIn(sim, STAFF_STATE.ToClean)[0] ?? -1;
+    }
+    expect(sent).toBeGreaterThanOrEqual(0);
+    const g = sim.business.grids[1]!;
+    expect(run(sim, { type: 'removeProp', building: g.id, x: 41 * 2, y: 98 })).toEqual([]);
+    for (let t = 0; t < 120 * MINUTE && st.state[sent] !== STAFF_STATE.CleanBack; t++) sim.step();
+    expect(st.state[sent]).toBe(STAFF_STATE.CleanBack);
+    // The prop edit rebuilt the rooms, so they are read again.
+    const after = sim.cleaning.rooms[1]!;
+    const hallNow = sim.cleaning.roomAt(1, 46, 44);
+    expect(after.dirt[hallNow]).toBeLessThan(after.full[hallNow]! * STAFF.cleaning.callShare);
   }, 60000);
 
   it('sends the cleaner of the base nearest by walking time, so a farther base answers later', () => {
