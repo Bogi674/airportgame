@@ -737,3 +737,16 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Terminal grid half a cell off the apron and stand grid | Snap the terminal grid origin and the apron to the 2 m construction grid. An apron drawn with the free tools gives the terminal grid an edge to snap to, and the same holds for stand against apron and stand against terminal grid: everything can sit flush. Saves migrate by shifting existing terminals to the nearest aligned origin |
 | T91 taxi faults under a 20x clock | Try to reproduce with a capped effort of about two rounds; fix if it reproduces, otherwise log what was found |
 | antislop mode | During |
+
+## 2026-12-02 PX6 individual passengers in the sim
+
+| Question | Answer (owner, 2026-12-02) |
+| --- | --- |
+| Data model | A new passenger store in struct of arrays; cohorts shrink to group and booking records (journey stage, node, timers, bags, budget, flags) |
+| What moves into the store | Everything per member: traits, needs and satisfaction, plus position, heading, path state and group id. Save version 49 migrates every member |
+| Visits | Per passenger: a single passenger carries its own visit state; sub cohorts are removed |
+| Movement before PX7 | Single file on the group's route at a fixed gap, one queue spot per member, one dwell or seat spot per member, no avoidance |
+| Render | The render sample stays until PX8; PX6 is proven by tests, the determinism hash and the stress run |
+| Capacity | 65 536 passenger slots from a data file; a group that does not fit waits at the curb or aircraft and spawns once slots free |
+| Crew | Run at the orchestrator's discretion (owner changed the crew skill on 2026-12-02) |
+| antislop mode | During |
