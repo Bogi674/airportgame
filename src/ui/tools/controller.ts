@@ -52,11 +52,11 @@ import { t, tDynamic, tFormat, type StringKey } from '../strings';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
-import { GRID_TOOLS, snapModeOf, useToolStore, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
+import { GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
-import { areaObjects, planLineCut } from './demolishPlans';
+import { areaObjects, boxFrame, boxPolygon, planLineCut } from './demolishPlans';
 import { bagCost, bagGhostCells, bagOrigin, nextBagRot } from './baggageTool';
 import { armOpening, isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingOutline, openingPickAt } from './openingTool';
 import { brushCellEdit, cellLine, doorEdit, enterBrushCell, fixtureEdit, footprintRect, hasRotation, nextFixtureRot, transitionOrientationBreaks, zoneEdit } from './fixtureRot';
@@ -76,6 +76,8 @@ interface Deps {
   setHighlight(hover: GhostShape[] | null, selected: GhostShape[] | null): void;
   setCursor(cursor: string): void;
   setGuide(from: Pt | null, to: Pt | null, from2?: Pt, to2?: Pt): void;
+  /** Compass heading of the screen's up axis turned as the camera is. */
+  viewHeading?(): number;
 }
 
 /** The tools that draw an apron piece: build, remove (cut out) and extend the selected apron. */
@@ -924,7 +926,10 @@ export class ToolController {
     } else if (tool === 'lineDemolish' || (tool === 'demolish' && useToolStore.getState().bulldozeMode === 'area')) {
       this.start = p;
       this.dragging = true;
-      if (tool === 'demolish') useToolStore.getState().set({ areaBox: null });
+      if (tool === 'demolish') {
+        this.areaHeading = this.areaHeadingAt(p);
+        useToolStore.getState().set({ areaBox: null });
+      }
     } else if (tool === 'terminal') {
       this.terminalDown(p, mods);
     } else if ((tool === 'taxiway' || tool === 'taxilane') && this.taxiDrawing()) {
@@ -1174,6 +1179,18 @@ export class ToolController {
       // The first Escape drops the area box, the next one leaves the tool.
       st.set({ areaBox: null });
       this.deps.setGhost(null);
+      return true;
+    }
+    if ((e.key === 'r' || e.key === 'R') && st.tool === 'demolish' && st.bulldozeMode === 'area' && !e.ctrlKey && !e.metaKey) {
+      // R turns the box 15 degrees, Shift+R the other way; a box in hand turns, a box still being drawn takes the new heading.
+      const step = e.shiftKey ? -15 : 15;
+      if (this.dragging) {
+        this.areaHeading = (this.areaHeading + step + 360) % 360;
+        this.previewArea(this.cursor);
+      } else if (st.areaBox) {
+        st.set({ areaBox: { ...st.areaBox, headingDeg: ((st.areaBox.headingDeg ?? 0) + step + 360) % 360 } });
+        this.previewArea(this.cursor);
+      }
       return true;
     }
     const moving = st.tool === 'terminal' && st.tSub === 'move' ? st.moving : null;
@@ -3212,32 +3229,62 @@ export class ToolController {
   /** Area bulldoze (DEM3): the dashed danger box while dragging, then the box stays until the right panel confirms or cancels. */
   private previewArea(p: Pt): void {
     const st = useToolStore.getState();
-    const box = this.dragging && this.start ? { x0: this.start.x, y0: this.start.y, x1: p.x, y1: p.y } : st.areaBox;
+    const box: AreaBox | null = this.dragging && this.start ? { x0: this.start.x, y0: this.start.y, x1: p.x, y1: p.y, headingDeg: this.areaHeading } : st.areaBox;
     if (!box) {
       this.deps.setGhost(null);
       st.set({ hint: 'hint.areaBulldoze', problem: null, buy: null });
       return;
     }
-    const x0 = Math.min(box.x0, box.x1);
-    const x1 = Math.max(box.x0, box.x1);
-    const y0 = Math.min(box.y0, box.y1);
-    const y1 = Math.max(box.y0, box.y1);
-    const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(x1 - x0)), h: formatNumber(Math.round(y1 - y0)) }) } : undefined;
-    const items = this.areaItems(x0, y0, x1, y1, st.areaFilter);
-    this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }], items, label });
+    const frame = boxFrame(box);
+    const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(Math.abs(frame.du))), h: formatNumber(Math.round(Math.abs(frame.dv))) }) } : undefined;
+    const items = this.areaItems(box, st.areaFilter);
+    this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: boxPolygon(box) }], items, label });
+  }
+
+  /** Heading the area box takes at the press (owner, 2026-12-02): the object under the cursor, else the camera. */
+  private areaHeadingAt(p: Pt): number {
+    const view = this.deps.viewHeading?.() ?? 0;
+    const hit = pickObject(this.af, p.x, p.y, Math.max(8, 14 / this.deps.zoom()));
+    let h: number | null = null;
+    if (hit) {
+      const id = hit.id;
+      if (hit.kind === 'stand') h = this.af.stands.find((s) => s.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'runway') h = this.af.runways.find((r) => r.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'tower') h = this.af.towers?.find((t) => t.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'depot') h = this.af.depots?.find((d) => d.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'building') h = this.af.buildings?.find((b) => b.id === id)?.headingDeg ?? null;
+    }
+    h ??= this.buildingAt(p)?.headingDeg ?? this.gridUnder(p)?.headingDeg ?? null;
+    h ??= nearestLineHeading(p, this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true }), this.flushTol(), view);
+    if (h === null) return view;
+    // The quarter turn nearest the camera, so the box reads square to the screen where it can.
+    let best = h;
+    let diff = Infinity;
+    for (let k = 0; k < 4; k++) {
+      const c = (h + k * 90) % 360;
+      const d = Math.abs(((c - view + 540) % 360) - 180);
+      if (d < diff) {
+        diff = d;
+        best = c;
+      }
+    }
+    return best;
   }
 
   /** The last tinted item list with what it was built from, so a pointer move with nothing changed does no work. */
-  private areaCache: { af: AirfieldPayload; filter: Record<AreaKind, boolean>; x0: number; y0: number; x1: number; y1: number; items: GhostShape[] } | null = null;
+  private areaCache: { af: AirfieldPayload; filter: Record<AreaKind, boolean>; box: AreaBox; items: GhostShape[] } | null = null;
+
+  /** Heading the area box takes at the next press; the R keys turn the box by 15 degrees. */
+  private areaHeading = 0;
 
   /** Outlines of the whole objects inside the box, for the rows the panel has checked. */
-  private areaItems(x0: number, y0: number, x1: number, y1: number, filter: Record<AreaKind, boolean>): GhostShape[] {
+  private areaItems(box: AreaBox, filter: Record<AreaKind, boolean>): GhostShape[] {
     const af = this.af;
     const c = this.areaCache;
-    if (c && c.af === af && c.filter === filter && c.x0 === x0 && c.y0 === y0 && c.x1 === x1 && c.y1 === y1) return c.items;
+    if (c && c.af === af && c.filter === filter && c.box.x0 === box.x0 && c.box.y0 === box.y0 && c.box.x1 === box.x1 && c.box.y1 === box.y1 && c.box.headingDeg === box.headingDeg) return c.items;
     const items: GhostShape[] = [];
-    for (const o of areaObjects(af, { x0, y0, x1, y1 })) if (filter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
-    this.areaCache = { af, filter, x0, y0, x1, y1, items };
+    for (const o of areaObjects(af, box)) if (filter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
+    this.areaCache = { af, filter, box, items };
     return items;
   }
 
@@ -3254,7 +3301,7 @@ export class ToolController {
     this.start = null;
     this.dragging = false;
     if (!start || Math.hypot(p.x - start.x, p.y - start.y) < 2) return;
-    useToolStore.getState().set({ areaBox: { x0: start.x, y0: start.y, x1: p.x, y1: p.y } });
+    useToolStore.getState().set({ areaBox: { x0: start.x, y0: start.y, x1: p.x, y1: p.y, headingDeg: this.areaHeading } });
     this.previewArea(p);
   }
 

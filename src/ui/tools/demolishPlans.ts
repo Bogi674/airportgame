@@ -1,6 +1,6 @@
 import { GROUND } from '@data/index';
 import { keptPavement, REFUND_SHARE, removePlan, roundApronPoly } from '@shared/apronPricing';
-import type { AirfieldPayload, Runway } from '@shared/airfield';
+import { compassVector, type AirfieldPayload, type Runway } from '@shared/airfield';
 import { BAGGAGE_FIXTURE_KEYS, fixtureKey, TERMINAL_CELL_M, WALL, type TerminalGrid } from '@shared/business';
 import { closestOnSegment, type Pt } from '@shared/geom';
 import type { GhostShape } from '@shared/ghost';
@@ -186,7 +186,25 @@ export interface AreaPlan {
 
 const ZERO = (): Record<AreaKind, number> => ({ walls: 0, floors: 0, doors: 0, furniture: 0, stations: 0, amenities: 0, decoration: 0, info: 0, zones: 0, pavement: 0, stands: 0, runways: 0, roads: 0, buildings: 0 });
 
-const inBox = (box: AreaBox, p: Pt): boolean => p.x >= Math.min(box.x0, box.x1) && p.x <= Math.max(box.x0, box.x1) && p.y >= Math.min(box.y0, box.y1) && p.y <= Math.max(box.y0, box.y1);
+/**
+ * The frame of an area box: its press corner `o`, the unit vectors `r` (along the box) and `a` (up the box, the
+ * heading), and the box sides `du` along `r` and `dv` along `a` from the press corner to the release corner.
+ */
+export function boxFrame(box: AreaBox): { o: Pt; r: Pt; a: Pt; du: number; dv: number } {
+  const a = compassVector(box.headingDeg ?? 0);
+  const r = { x: -a.y, y: a.x };
+  const dx = box.x1 - box.x0;
+  const dy = box.y1 - box.y0;
+  return { o: { x: box.x0, y: box.y0 }, r, a, du: dx * r.x + dy * r.y, dv: dx * a.x + dy * a.y };
+}
+
+/** True when a point lies inside the area box, turned to its heading. */
+function inBox(box: AreaBox, p: Pt): boolean {
+  const { o, r, a, du, dv } = boxFrame(box);
+  const s = (p.x - o.x) * r.x + (p.y - o.y) * r.y;
+  const t = (p.x - o.x) * a.x + (p.y - o.y) * a.y;
+  return s >= Math.min(0, du) && s <= Math.max(0, du) && t >= Math.min(0, dv) && t <= Math.max(0, dv);
+}
 
 /** An airfield object that lies whole inside an area box, with the checklist row that removes it. */
 export interface AreaObject {
@@ -208,18 +226,18 @@ export function areaObjects(af: AirfieldPayload, box: AreaBox): AreaObject[] {
   return out;
 }
 
-/** The box as a world polygon. */
+/**
+ * The box as a world polygon. The corners run from the min-x, min-y corner of the unturned box, so a heading 0
+ * box keeps the axis aligned order.
+ */
 export function boxPolygon(box: AreaBox): Pt[] {
-  const x0 = Math.min(box.x0, box.x1);
-  const x1 = Math.max(box.x0, box.x1);
-  const y0 = Math.min(box.y0, box.y1);
-  const y1 = Math.max(box.y0, box.y1);
-  return [
-    { x: x0, y: y0 },
-    { x: x1, y: y0 },
-    { x: x1, y: y1 },
-    { x: x0, y: y1 },
-  ];
+  const { o, r, a, du, dv } = boxFrame(box);
+  const s0 = Math.min(0, du);
+  const s1 = Math.max(0, du);
+  const t0 = Math.min(0, dv);
+  const t1 = Math.max(0, dv);
+  const at = (s: number, t: number): Pt => ({ x: o.x + r.x * s + a.x * t, y: o.y + r.y * s + a.y * t });
+  return [at(s0, t1), at(s1, t1), at(s1, t0), at(s0, t0)];
 }
 
 /** Groups indices that pass a test into runs of neighbours, for edits that take a range. */
