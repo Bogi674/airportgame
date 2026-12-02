@@ -456,6 +456,10 @@ export class Business {
     const out: string[] = [];
     if (this.terminals.length === 0) out.push('noTerminal');
     else {
+      // Passengers enter and leave through a door on public floor; without one no cohort is ever created (T67 backlog).
+      let curb = false;
+      for (let i = 0; i < this.grids.length && !curb; i++) curb = this.curbNode(i) >= 0;
+      if (!curb) out.push('noCurbDoor');
       if (this.totals.checkIn + this.totals.kiosk === 0) out.push('noCheckIn');
       if (this.totals.security === 0) out.push('noSecurity');
       if (this.secureSeating === 0) out.push('noSeating');

@@ -236,6 +236,19 @@ describe('zones, control room and slots', () => {
     expect(at({ op: 'zone', x0: 42, y0: 42, x1: 43, y1: 43, variant: 4 })[0]).toBe('zoneHasFixture');
   });
 
+  it('a terminal with no public door at the curb is not ready (T67 backlog)', () => {
+    const sim = ownedSim();
+    sim.cash = 100_000_000;
+    buildTestAirport(sim, { standsPerRow: 4 });
+    buildTestTerminal(sim);
+    expect(sim.business.readiness()).not.toContain('noCurbDoor');
+    const g = sim.business.grids[0]!;
+    const { ox, oy } = g;
+    run(sim, { type: 'terminalBuild', building: g.id, ox, oy, headingDeg: 90, edit: { op: 'removeWall', x0: 70, y0: 52, x1: 72, y1: 52, variant: 0 } });
+    run(sim, { type: 'terminalBuild', building: g.id, ox, oy, headingDeg: 90, edit: { op: 'wall', x0: 70, y0: 52, x1: 72, y1: 52, variant: 1 } });
+    expect(sim.business.readiness()).toContain('noCurbDoor');
+  });
+
   it('flights need an ATC tower', () => {
     const a = ownedSim();
     a.cash = 100_000_000;

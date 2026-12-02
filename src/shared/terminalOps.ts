@@ -144,6 +144,31 @@ export function newGrid(id: number, ox: number, oy: number, headingDeg: number):
 const hasChute = (id: number): boolean => id === FIXTURE_KEYS.indexOf('checkIn') + 1 || id === FIXTURE_KEYS.indexOf('bagDrop') + 1;
 
 /** True when a fixture footprint cell, a bag chute cell or a prop lies under a rectangle in grid meters. */
+/** True when the wall edge above cell (x, y), or left of it when not horizontal, runs through a placed item. */
+function wallCutsProp(g: TerminalGrid, horizontal: boolean, x: number, y: number): boolean {
+  const ax = x * CELL;
+  const ay = y * CELL;
+  for (const p of g.props) {
+    const pr = propRect(p);
+    if (!pr) continue;
+    const m = propRectM(pr);
+    if (horizontal ? m.y0 < ay && ay < m.y1 && m.x0 < ax + CELL && ax < m.x1 : m.x0 < ax && ax < m.x1 && m.y0 < ay + CELL && ay < m.y1) return true;
+  }
+  return false;
+}
+
+/** True when a placed item stands on either cell beside the wall edge, where a door would open. */
+function doorFacesProp(g: TerminalGrid, horizontal: boolean, x: number, y: number): boolean {
+  const cells = horizontal ? [cellRectM(x, y - 1), cellRectM(x, y)] : [cellRectM(x - 1, y), cellRectM(x, y)];
+  for (const p of g.props) {
+    const pr = propRect(p);
+    if (!pr) continue;
+    const m = propRectM(pr);
+    for (const r of cells) if (m.x0 < r.x1 && r.x0 < m.x1 && m.y0 < r.y1 && r.y0 < m.y1) return true;
+  }
+  return false;
+}
+
 function rectOccupied(g: TerminalGrid, r: MeterRect): boolean {
   const cx0 = Math.floor(r.x0 / CELL);
   const cx1 = Math.ceil(r.x1 / CELL) - 1;
@@ -575,6 +600,20 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
             blocked = blocked ?? { code: 'swingBlocked' };
             continue;
           }
+          // Each belt needs open floor in one zone at both ends, or it would carry no one with nothing said (T77 backlog).
+          if (fk === 'travelator') {
+            let endBlocked = false;
+            for (let b = 0; b < across && !endBlocked; b++) {
+              const s0 = cellAt(g, cx - ax + b * bx, cy - ay + b * by);
+              const s1 = cellAt(g, cx + along * ax + b * bx, cy + along * ay + b * by);
+              const open = (c: { floor: number; fixture: number }): boolean => c.floor > 0 && c.fixture === 0;
+              if (!open(s0) || !open(s1) || (s0.zone !== 0 && s1.zone !== 0 && s0.zone !== s1.zone)) endBlocked = true;
+            }
+            if (endBlocked) {
+              blocked = blocked ?? { code: 'travelatorEndBlocked' };
+              continue;
+            }
+          }
           for (const u of use) pendingUse.add(cellKey(u.x, u.y));
           anchors.push({ x: cx, y: cy });
           for (const part of parts) claimed.add(cellKey(part.x, part.y));
@@ -739,6 +778,13 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
     if (arr[idx] === type) continue;
     if (type !== WALL.None && !beside) continue;
     if (type === WALL.None && arr[idx] === 0) continue;
+    // A wall laid after an item must not cut through it, and a door must not open onto one (T76 backlog).
+    if (type !== WALL.None) {
+      const ex = horizontal ? x0 + k : e.x0;
+      const ey = horizontal ? e.y0 : y0 + k;
+      if (wallCutsProp(g, horizontal, ex, ey)) return none({ code: 'wallCrossesProp' });
+      if ((type === WALL.Door || type === WALL.StaffDoor) && doorFacesProp(g, horizontal, ex, ey)) return none({ code: 'doorOnProp' });
+    }
     cost += edgeCost;
     const at = idx;
     const ex = horizontal ? x0 + k : e.x0;

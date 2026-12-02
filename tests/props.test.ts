@@ -295,3 +295,21 @@ describe('props in the sim', () => {
     expect(ev).toContain('propsConverted|n=3');
   });
 });
+
+describe('walls and doors laid after items (T76 backlog)', () => {
+  it('refuses a wall through an item and a door onto one', () => {
+    const sim = ownedSim();
+    sim.cash = 100_000_000;
+    buildTestAirport(sim, { standsPerRow: 4 });
+    buildTestTerminal(sim);
+    const g = sim.business.grids[0]!;
+    // A 2 m bench placed 1 m off the cell lines, so the cell line x = 79 (158 m) runs through it.
+    expect(run(sim, { type: 'placeProp', building: g.id, asset: 'bench.beam3', x: 157, y: 88, rot: 0 })).toEqual([]);
+    const edit = (e: { op: 'wall'; x0: number; y0: number; x1: number; y1: number; variant: number }): string[] =>
+      run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: e });
+    expect(edit({ op: 'wall', x0: 79, y0: 43, x1: 79, y1: 45, variant: WALL.Wall })).toContain('wallCrossesProp');
+    expect(edit({ op: 'wall', x0: 78, y0: 44, x1: 79, y1: 44, variant: WALL.Door })).toContain('doorOnProp');
+    // Away from the bench both are laid.
+    expect(edit({ op: 'wall', x0: 90, y0: 43, x1: 90, y1: 45, variant: WALL.Wall })).toEqual([]);
+  });
+});
