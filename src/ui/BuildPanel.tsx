@@ -39,9 +39,9 @@ interface Rotation {
   testid: string;
 }
 
-/** The tools that turn in quarter turns today: depots and buildings, props, baggage nodes and fixtures. */
+/** The tools that turn in quarter turns today: towers, depots and buildings, props, baggage nodes and fixtures. */
 export function rotationOf(s: ReturnType<typeof useToolStore.getState>): Rotation | null {
-  if (s.tool === 'depot' || s.tool === 'building') return { value: ((s.depotHeading / 90) % 4) as Quarter, set: (q) => s.set({ depotHeading: q * 90 }), testid: 'rotate' };
+  if (s.tool === 'depot' || s.tool === 'building' || s.tool === 'tower') return { value: (Math.floor(s.depotHeading / 90) % 4) as Quarter, set: (q) => s.set({ depotHeading: q * 90 }), testid: 'rotate' };
   if (s.tool !== 'terminal') return null;
   if (s.tSub === 'prop') return { value: s.propRot, set: (q) => s.set({ propRot: q }), testid: 'prop-rotate' };
   if (s.tSub === 'bagNode') return { value: s.bagRot, set: (q) => s.set({ bagRot: q }), testid: 'rotate' };

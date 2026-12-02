@@ -1095,7 +1095,8 @@ export class ToolController {
       case 'building': {
         const q = this.placeAt(p, mods);
         const st2 = useToolStore.getState();
-        this.deps.send({ type: 'buildBuilding', kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: st2.depotHeading });
+        const heading = this.buildingHeading(q, buildingRect({ kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: 0 }), mods);
+        this.deps.send({ type: 'buildBuilding', kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: heading });
         break;
       }
       case 'terminal':
@@ -1209,8 +1210,8 @@ export class ToolController {
       st.set({ apronMode: st.apronMode === 'rect' ? 'polygon' : 'rect' });
       return true;
     }
-    if ((e.key === 'r' || e.key === 'R') && (st.tool === 'depot' || st.tool === 'building') && !e.ctrlKey && !e.metaKey) {
-      st.set({ depotHeading: (st.depotHeading + 90) % 360 });
+    if ((e.key === 'r' || e.key === 'R') && (st.tool === 'depot' || st.tool === 'building' || st.tool === 'tower') && !e.ctrlKey && !e.metaKey) {
+      st.set({ depotHeading: (st.depotHeading + (e.shiftKey ? 15 : 90)) % 360 });
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }
@@ -2079,6 +2080,23 @@ export class ToolController {
     return heading;
   }
 
+  /**
+   * Heading a tower, depot or building ghost takes (owner, 2026-12-02): the nearest apron edge, stand box, terminal
+   * wall or taxiway edge within reach of the footprint squares it up, else the grid in grid mode, else the runway
+   * frame; the player's turn adds on top. Alt keeps the turn alone, on the world axes.
+   */
+  private buildingHeading(p: Pt, footprint0: readonly Pt[], mods: Mods): number {
+    const turn = useToolStore.getState().depotHeading;
+    if (mods.alt) return turn;
+    let half = 0;
+    for (const c of footprint0) half = Math.max(half, Math.hypot(c.x - p.x, c.y - p.y));
+    const g = this.snapGrid(mods);
+    const frame = g ? g.headingDeg : this.frameAt(p);
+    const lines = this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true });
+    const base = nearestLineHeading(p, lines, this.flushTol() + half, frame) ?? frame;
+    return (((Math.round(base + turn)) % 360) + 360) % 360;
+  }
+
   /** Heading the stand ghost faced last, so R turns it from where the player sees it. */
   private standFacing = 0;
   /** The last stand plan and ghost, reused while the pointer stays on the same snapped spot. */
@@ -2201,7 +2219,8 @@ export class ToolController {
     const level = useToolStore.getState().towerLevel;
     const q = this.placeAt(p, mods);
     const side = BUSINESS.tower.footprintM;
-    const rect = towerRect(q.x, q.y, side);
+    const heading = this.buildingHeading(q, towerRect(q.x, q.y, side), mods);
+    const rect = towerRect(q.x, q.y, side, heading);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'towerOnPavement' };
     if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, side, t.headingDeg)))) problem = { code: 'towerOverlap' };
@@ -2209,7 +2228,7 @@ export class ToolController {
       {
         valid: problem === null,
         shapes: [{ k: 'poly', pts: rect }],
-        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level, headingDeg: 0 }] },
+        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level, headingDeg: heading }] },
         label: { x: q.x, y: q.y, text: tFormat('ghost.tower', { level, cost: formatMoney(towerBuildCost(level)) }) },
       },
       problem,
@@ -2219,7 +2238,8 @@ export class ToolController {
 
   private commitTower(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    this.deps.send({ type: 'buildTower', x: q.x, y: q.y, level: useToolStore.getState().towerLevel });
+    const heading = this.buildingHeading(q, towerRect(q.x, q.y, BUSINESS.tower.footprintM), mods);
+    this.deps.send({ type: 'buildTower', x: q.x, y: q.y, level: useToolStore.getState().towerLevel, headingDeg: heading });
   }
 
   // Service roads and depots (T60) ------------------------------------------
@@ -2296,7 +2316,8 @@ export class ToolController {
   /** Ghost of a depot: its footprint, the shed as it will look with its doors on the heading side, and the cost. */
   private previewDepot(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    const d = { id: -1, cost: GROUND.depot.cost, x: q.x, y: q.y, headingDeg: useToolStore.getState().depotHeading };
+    const heading = this.buildingHeading(q, depotRect({ x: q.x, y: q.y, headingDeg: 0 }), mods);
+    const d = { id: -1, cost: GROUND.depot.cost, x: q.x, y: q.y, headingDeg: heading };
     const rect = depotRect(d);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'depotOnPavement' };
@@ -2322,7 +2343,8 @@ export class ToolController {
   private previewBuilding(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
     const st = useToolStore.getState();
-    const b = { id: -1, cost: GROUND.buildings[st.buildingKind].cost, kind: st.buildingKind, x: q.x, y: q.y, headingDeg: st.depotHeading };
+    const base = { id: -1, cost: GROUND.buildings[st.buildingKind].cost, kind: st.buildingKind, x: q.x, y: q.y, headingDeg: 0 };
+    const b = { ...base, headingDeg: this.buildingHeading(q, buildingRect(base), mods) };
     const rect = buildingRect(b);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'depotOnPavement' };
@@ -2342,7 +2364,8 @@ export class ToolController {
 
   private commitDepot(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    this.deps.send({ type: 'buildDepot', x: q.x, y: q.y, headingDeg: useToolStore.getState().depotHeading });
+    const heading = this.buildingHeading(q, depotRect({ x: q.x, y: q.y, headingDeg: 0 }), mods);
+    this.deps.send({ type: 'buildDepot', x: q.x, y: q.y, headingDeg: heading });
   }
 
   // Terminal ---------------------------------------------------------------
