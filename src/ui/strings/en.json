@@ -1206,6 +1206,7 @@
   "notice.fixtureIsProp": "Seating and toilets are furnishing items now. Find them in the Furnishing menu.",
   "notice.transitionOrientation": "A transition fixture faces the wrong way. Turn it so its exit side lies in the zone it leads into.",
   "notice.zoneHasFixture": "A fixture stands there that does not fit the zone you are painting.",
+  "notice.zoneHasProp": "An item stands there that does not fit the zone you are painting. Move it first.",
   "notice.baggageNodeTool": "Place baggage nodes with the baggage tool",
   "notice.bagBadWidth": "A bay is 2, 4, 6 or 8 cells wide.",
   "notice.bagOffFloor": "Every cell of the node needs floor.",

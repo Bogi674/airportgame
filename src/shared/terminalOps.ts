@@ -22,7 +22,7 @@ import {
 } from './business';
 import { distToSegment, type Pt } from './geom';
 import { isLeveled, levelCost } from './fixtureLevels';
-import { cellsOfRect, janitorRooms, propRect } from './props';
+import { cellsOfRect, janitorRooms, propAllowsZone, propRect, propsOnCell } from './props';
 import { fixtureUseCells, fixtureUseProblem, propRectM, useMask } from './useArea';
 import { labelRooms } from './terminalRooms';
 import { paintTransitionPads, transitionPads } from './transitionPads';
@@ -645,6 +645,11 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
           if (cur.floor === 0 || cur.zone === e.variant) continue;
           if (cur.fixture !== 0 && e.variant !== 0 && !(FIXTURE_ZONES[fixtureKey(cur.fixture)] ?? []).includes(e.variant)) {
             blocked = blocked ?? { code: 'zoneHasFixture', args: {} };
+            continue;
+          }
+          // An item must stay in a zone it allows (T76 backlog).
+          if (e.variant !== 0 && propsOnCell(g, cx, cy).some((p) => !propAllowsZone(p, e.variant))) {
+            blocked = blocked ?? { code: 'zoneHasProp', args: {} };
             continue;
           }
           writes.push(() => {

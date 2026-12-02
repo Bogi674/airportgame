@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSINESS } from '@data/index';
-import { FIXTURE_KEYS, WALL, ZONE, type Prop, type TerminalGrid } from '@shared/business';
-import { convertLegacyFixtures, footprintSteps, planProp, propBlockMask, propCost, propRect, propSpec, propTotals, seatCells, seatSpots, washrooms } from '@shared/props';
+import { FIXTURE_KEYS, WALL, ZONE, ZONES, type Prop, type TerminalGrid } from '@shared/business';
+import { cellsOfRect, convertLegacyFixtures, footprintSteps, planProp, propBlockMask, propCost, propRect, propSpec, propTotals, seatCells, seatSpots, washrooms } from '@shared/props';
 import { ensureCells, newGrid } from '@shared/terminalOps';
 import { labelRooms } from '@shared/terminalRooms';
 import { Sim } from '@sim/sim';
@@ -311,5 +311,30 @@ describe('walls and doors laid after items (T76 backlog)', () => {
     expect(edit({ op: 'wall', x0: 78, y0: 44, x1: 79, y1: 44, variant: WALL.Door })).toContain('doorOnProp');
     // Away from the bench both are laid.
     expect(edit({ op: 'wall', x0: 90, y0: 43, x1: 90, y1: 45, variant: WALL.Wall })).toEqual([]);
+  });
+});
+
+describe('zone paint over items (T76 backlog)', () => {
+  it('refuses a zone the item does not allow and accepts one it allows', () => {
+    const sim = ownedSim();
+    sim.cash = 100_000_000;
+    buildTestAirport(sim, { standsPerRow: 4 });
+    buildTestTerminal(sim);
+    const g = sim.business.grids[0]!;
+    const prop = g.props[0]!;
+    const allowed = propSpec(prop.asset)!.zones.map((z) => (ZONES as readonly string[]).indexOf(z));
+    const denied = [ZONE.Public, ZONE.Commercial, ZONE.Secure, ZONE.Staff, ZONE.International].find((z) => !allowed.includes(z))!;
+    const cell = cellsOfRect(propRect(prop)!);
+    const paint = (variant: number): string[] =>
+      run(sim, {
+        type: 'terminalBuild',
+        building: g.id,
+        ox: g.ox,
+        oy: g.oy,
+        headingDeg: g.headingDeg,
+        edit: { op: 'zone', x0: cell.x0, y0: cell.y0, x1: cell.x0 + 1, y1: cell.y0 + 1, variant },
+      });
+    expect(paint(denied)).toContain('zoneHasProp');
+    expect(paint(allowed[0]!)).not.toContain('zoneHasProp');
   });
 });
