@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
-import { BUSINESS, PROFILES } from '@data/index';
+import { BUSINESS } from '@data/index';
 import { NEED_COUNT } from '@data/schemas/needs';
 import { LEDGER_CATEGORIES, TICKS_PER_DAY } from '@shared/business';
 import { VENDING_KIND, propTotals, vendingPoints } from '@shared/props';
@@ -10,7 +10,6 @@ import { Sim } from '@sim/sim';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run } from './helpers';
 
 const WIDE = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
-const M = PROFILES.maxGroup;
 const HUNGER = 0;
 
 /** The test airport and terminal with gate desks, seats and toilets but no tenant unit. */
@@ -36,7 +35,7 @@ describe('prop effect data', () => {
     expect(P.wayfindingAreaM2).toBe(400);
     // T50 appended the incidents row after these two.
     expect(LEDGER_CATEGORIES.slice(-3)).toEqual(['vending', 'ads', 'incidents']);
-    expect(SAVE_VERSION).toBe(48);
+    expect(SAVE_VERSION).toBe(49);
   });
 });
 
@@ -61,7 +60,7 @@ describe('vending machines', () => {
       for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.size[i]! >= 1) c = i;
     }
     expect(c).toBeGreaterThanOrEqual(0);
-    for (let m = 0; m < co.size[c]!; m++) co.memberNeed[(c * M + m) * NEED_COUNT + HUNGER] = 5000;
+    for (let m = 0; m < co.size[c]!; m++) co.passengers.need[co.paxOf(c, m) * NEED_COUNT + HUNGER] = 5000;
     for (let t = 0; t < 6000 && sim.business.vendingToday === 0; t++) sim.step();
     expect(sim.business.vendingToday).toBeGreaterThan(0);
     const share = sim.business.vendingToday;

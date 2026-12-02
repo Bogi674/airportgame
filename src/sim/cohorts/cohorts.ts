@@ -17,6 +17,7 @@ import { distanceRowIn, nearestNode, newSampleCache, type SampleCache } from '..
 import { lineOfSight, type WalkGraph } from '../terminal/walkGraph';
 import { ROUTE_OUT, cellAt, routePoint } from './walkSample';
 import { COHORT_DRAW, TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from './traits';
+import { PAX_MODE, PAX_STEP, PAX_WHEEL, PassengerStore, VISIT, type PassengersSave } from './passengers';
 import { HEADING_STEPS, PEOPLE_MODE, SNAPSHOT_PEOPLE_CAPACITY, SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import { atan2Det, cosLut, sinLut, TWO_PI } from '@shared/trig';
 import { flowStep } from '@shared/terminalZones';
@@ -37,10 +38,13 @@ export const Stage = {
   Gate: 8,
   Boarded: 9,
   Missed: 10,
-  /** A cohort walking to a visit point, standing at one, and walking back to its group. Wheel stages. */
+  /**
+   * The stages of the sub cohorts of a visit (T67): walking to a visit point, standing at one, waiting in a toilet queue
+   * and walking back to the group. Visits are per passenger since save version 49 (PX6), so no cohort holds these any
+   * more; the numbers stay reserved for the migration and for the stages after them.
+   */
   ToVisit: 11,
   Visit: 12,
-  /** A cohort waiting in a toilet queue (T67 slice 7). A queued stage. */
   VisitQueue: 13,
   Rejoin: 14,
   // Arrival stages (T20): passengers leave the aircraft, walk from the entry desk through the terminal and leave at the curb.
@@ -179,7 +183,7 @@ const LAST_MIXED = (() => {
 /** Member slots per cohort block. */
 const M = PROFILES.maxGroup;
 /** Cohort flag bits: a sub cohort split off a group, a group with a reduced mobility member, and a cohort standing at the point it last walked to with no service node. */
-const FLAG_SUB = 1;
+/** Bit 1 marked a sub cohort before save version 49 (PX6). */
 export const FLAG_SLOW = 2;
 const FLAG_AT_VISIT = 4;
 /** Cohort of an international flight, arriving or departing (T79). */
@@ -212,7 +216,6 @@ const LAST_SIZE = PROFILE_ROWS.map((r) => {
 /** Need ids by name, and the per need tables: level of 1 000 is the threshold, visit minutes, spend share and the two fixtures that serve it. */
 const NEED_TOILET = NEED_KEYS.indexOf('toilet');
 const NEED_SHOP = NEED_KEYS.indexOf('shop');
-const NEED_REST = NEED_KEYS.indexOf('rest');
 const NEED_THRESHOLD_H = Float64Array.from(NEED_KEYS, (k) => (k === 'shop' ? 0 : NEEDS.needs[k].thresholdH));
 const NEED_THRESHOLD = Float64Array.from(NEED_KEYS, (k) => (k === 'shop' ? NEEDS.shop.threshold * 1000 : 1000));
 const NEED_VISIT_MIN = Float64Array.from(NEED_KEYS, (k) => (k === 'shop' ? NEEDS.shop.visitMin : NEEDS.needs[k].visitMin));
@@ -257,6 +260,11 @@ function lineSkip(t: ServiceNodes, k: number): number {
   return !through && (t.serving[k]! >= 0 || t.qLineDrawn[k] === 1) ? 1 : 0;
 }
 
+/** Angle of the grid frame step (ex, ey) in heading steps, HEADING_STEPS to a turn. */
+function gridHeading(ex: number, ey: number): number {
+  return Math.round((atan2Det(ey, ex) * HEADING_STEPS) / TWO_PI) & (HEADING_STEPS - 1);
+}
+
 /** Room id of the walk node nearest to an array cell, -1 when there is none. */
 function nearestNodeRoom(wg: WalkGraph, cell: number): number {
   const node = nearestNode(wg, cell);
@@ -284,6 +292,8 @@ export interface CohortsSave {
   /** Arrival counters [arrGenerated, arrExited, arrStranded, arrActive] and the arrivals rng. Absent in saves from before version 31. */
   arr?: number[];
   arrRng?: number;
+  /** The individual passengers. Absent in saves from before version 49, which the migration fills. */
+  passengers?: PassengersSave;
 }
 
 /**
@@ -319,18 +329,16 @@ export class Cohorts {
   /** Stable serial of the flight of an arrival cohort, since flight indexes are reused, and the tick its doors opened. */
   serial = new Int32Array(this.cap);
   born = new Int32Array(this.cap);
-  /** Main cohort slot a sub cohort came from, -1 for a main cohort. */
-  parent = new Int32Array(this.cap).fill(-1);
   /** Tick the cohort joined its current queue, -1 when it is not waiting. */
   waitStart = new Int32Array(this.cap).fill(-1);
-  /** Anchor cell of the visit point a sub cohort heads for, -1 for none. */
-  target = new Int32Array(this.cap).fill(-1);
-  /** Need id of the visit in progress. */
-  visitNeed = new Uint8Array(this.cap);
-  /** Per member, block of M per cohort slot: seed (identity, saved), the NEED_COUNT need levels (1 000 is the threshold) and satisfaction 0 to 100. */
-  memberSeed = new Uint32Array(this.cap * M);
-  memberNeed = new Uint16Array(this.cap * M * NEED_COUNT);
-  memberSat = new Uint8Array(this.cap * M);
+  /** Per member, block of M per cohort slot: the passenger of member k at c * M + k, -1 before the group spawned (PX6). */
+  pax = new Int32Array(this.cap * M).fill(-1);
+  /** Members away on a visit of their own. Derived from the passengers, never saved or hashed. */
+  away = new Uint8Array(this.cap);
+  /** The individual passengers (PX6). */
+  readonly passengers = new PassengerStore();
+  /** Queue ids from here up name a passenger (id - cap) on a visit of its own, below it a cohort. */
+  readonly paxBase = this.cap;
   /** Free list link and wheel link. */
   next = new Int32Array(this.cap);
   /** One past the highest slot ever used. */
@@ -394,6 +402,10 @@ export class Cohorts {
   private trailAt = new Float64Array(this.cap);
   /** Walk node the trail above leads to, so a trail is resumed only toward the same target. Derived, never saved. */
   private trailTo = new Int32Array(this.cap).fill(-1);
+  /** The same trail per passenger, for the positions the sim keeps (PX6). Derived, never saved or hashed. */
+  private paxTrail = new Int32Array(PROFILES.passengers.capacity).fill(-1);
+  private paxTrailAt = new Float64Array(PROFILES.passengers.capacity);
+  private paxTrailTo = new Int32Array(PROFILES.passengers.capacity).fill(-1);
   /** Per service node: walkers already waiting at the end of its line in this sample. Scratch, grown with the table. */
   private tailExtra = new Int32Array(0);
   /** Scratch for lineFront and spareCell. */
@@ -434,8 +446,9 @@ export class Cohorts {
     return this.hi < this.cap ? this.hi++ : -1;
   }
 
-  /** Returns a slot to the free list. The caller has taken it out of the wheel. */
-  free(c: number): void {
+  /** Returns a slot and its passengers to their free lists. The caller has taken it out of the wheel. */
+  free(c: number, queues = true): void {
+    this.release(c, queues);
     this.stage[c] = Stage.Free;
     this.next[c] = this.freeHead;
     this.freeHead = c;
@@ -473,11 +486,8 @@ export class Cohorts {
       this.flags[c] = intl ? FLAG_INTL : 0;
       this.node[c] = -1;
       this.walkStart[c] = -1;
-      this.parent[c] = -1;
       this.waitStart[c] = -1;
-      this.target[c] = -1;
-      this.visitNeed[c] = 0;
-      this.initMembers(c, curb);
+      this.unspawned(c, curb);
       this.stage[c] = Stage.Curb;
       this.schedule(c, curb);
       this.generated += size;
@@ -528,15 +538,12 @@ export class Cohorts {
       this.flags[c] = (intl ? FLAG_INTL : 0) | FLAG_AT_VISIT;
       this.node[c] = -1;
       this.walkStart[c] = -1;
-      this.parent[c] = -1;
       this.waitStart[c] = -1;
-      this.target[c] = -1;
-      this.visitNeed[c] = 0;
       this.walkToX[c] = wg.nodeX[entry]!;
       this.walkToY[c] = wg.nodeY[entry]!;
       this.walkFromX[c] = this.walkToX[c]!;
       this.walkFromY[c] = this.walkToY[c]!;
-      this.initMembers(c, release);
+      this.unspawned(c, release);
       this.stage[c] = Stage.Deboard;
       this.schedule(c, release);
       this.arrGenerated += size;
@@ -549,22 +556,22 @@ export class Cohorts {
   /** True for the stages a passenger can be in before boarding or missing the flight. */
   private live(st: number): boolean {
     return (
-      (st >= Stage.Curb && st <= Stage.Gate) || (st >= Stage.ToVisit && st <= Stage.Rejoin) || st === Stage.ToEmigration || st === Stage.Emigration || st === Stage.ToLounge
+      (st >= Stage.Curb && st <= Stage.Gate) || st === Stage.ToEmigration || st === Stage.Emigration || st === Stage.ToLounge
     );
   }
 
   /** True for the stages in which a cohort waits in a service queue, off the timer wheel. */
   private queued(st: number): boolean {
     return (
-      st === Stage.CheckIn || st === Stage.Security || st === Stage.Gate || st === Stage.VisitQueue || st === Stage.Immigration || st === Stage.Customs ||
-      st === Stage.Emigration || st === Stage.SecExit
+      st === Stage.CheckIn || st === Stage.Security || st === Stage.Gate || st === Stage.Immigration || st === Stage.Customs || st === Stage.Emigration ||
+      st === Stage.SecExit
     );
   }
 
   /** True for the stages in which a cohort walks between two walk nodes. */
   private walking(st: number): boolean {
     return (
-      st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.ToGate || st === Stage.ToVisit || st === Stage.Rejoin ||
+      st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.ToGate ||
       st === Stage.ToImmigration || st === Stage.ToClaim || st === Stage.ToCustoms || st === Stage.ToExit || st === Stage.ToEmigration ||
       st === Stage.ToSecExit ||
       st === Stage.ToLounge
@@ -577,7 +584,7 @@ export class Cohorts {
    */
   private zoneRule(st: number): number {
     if (this.arriving(st)) return 0;
-    return st === Stage.Airside || st === Stage.ToGate || st === Stage.ToVisit || st === Stage.Rejoin || st === Stage.Visit || st === Stage.ToEmigration || st === Stage.ToLounge
+    return st === Stage.Airside || st === Stage.ToGate || st === Stage.ToEmigration || st === Stage.ToLounge
       ? 1
       : 2;
   }
@@ -594,43 +601,100 @@ export class Cohorts {
     return LAST_SIZE[p]!;
   }
 
-  /** Seeds the members of cohort `c` from its recipe seed, with full satisfaction, empty needs and the shopping want. Also the entry for arrival cohorts. */
-  initMembers(c: number, tick: number): void {
-    const b = c * M;
-    const profile = this.profile[c]!;
-    for (let i = 0; i < this.size[c]!; i++) {
-      const seed = memberSeedOf(this.recipeSeed[c]!, i);
-      writeTraits(seed, profile, this.traits);
-      this.memberSeed[b + i] = seed;
-      this.memberSat[b + i] = NEEDS.satisfaction.start;
-      const n = (b + i) * NEED_COUNT;
-      for (let k = 0; k < NEED_COUNT - 1; k++) this.memberNeed[n + k] = 0;
-      this.memberNeed[n + NEED_COUNT - 1] = Math.floor(this.traits[TRAIT.Desire]! * 1000);
-    }
+  /** A new cohort before its passengers spawn: no members yet, and their needs count from `tick`. */
+  private unspawned(c: number, tick: number): void {
+    this.pax.fill(-1, c * M, c * M + M);
+    this.away[c] = 0;
     this.needTick[c] = tick;
-    this.syncFlags(c);
-    this.syncSat(c);
   }
 
-  /** Sets the SLOW bit when any live member has reduced mobility. Keeps the other bits. */
+  /** True once the members of cohort c are in the passenger store. */
+  spawned(c: number): boolean {
+    return this.pax[c * M]! >= 0;
+  }
+
+  /** Passenger of member i of cohort c, -1 before the group spawned. */
+  paxOf(c: number, i: number): number {
+    return this.pax[c * M + i]!;
+  }
+
+  /**
+   * Spawns the members of cohort c into the passenger store, seeded from its recipe seed, with full satisfaction, empty
+   * needs and the shopping want, where the group stands (PX6). False, with nothing allocated, when the store has no room
+   * for the whole group: it then waits where it is and tries again.
+   */
+  spawn(c: number): boolean {
+    if (this.spawned(c)) return true;
+    const n = this.size[c]!;
+    const s = this.passengers;
+    if (s.spare() < n) return false;
+    const profile = this.profile[c]!;
+    for (let i = 0; i < n; i++) {
+      const p = s.alloc(c, i);
+      const seed = memberSeedOf(this.recipeSeed[c]!, i);
+      writeTraits(seed, profile, this.traits);
+      s.seed[p] = seed;
+      s.sat[p] = NEEDS.satisfaction.start;
+      const b = p * NEED_COUNT;
+      for (let k = 0; k < NEED_COUNT - 1; k++) s.need[b + k] = 0;
+      s.need[b + NEED_COUNT - 1] = Math.floor(this.traits[TRAIT.Desire]! * 1000);
+      this.pax[c * M + i] = p;
+    }
+    this.away[c] = 0;
+    this.syncFlags(c);
+    this.syncSat(c);
+    this.placeGroup(c, this.tick);
+    return true;
+  }
+
+  /**
+   * Gives the members of cohort c back to the store. A member waiting in a toilet queue stays allocated as an orphan
+   * until the queue lets it go, unless `queues` is false because its queue is gone with its grid.
+   */
+  private release(c: number, queues = true): void {
+    const s = this.passengers;
+    for (let i = 0; i < M; i++) {
+      const p = this.pax[c * M + i]!;
+      if (p < 0) continue;
+      this.pax[c * M + i] = -1;
+      const v = s.visit[p];
+      if (v === VISIT.Queue && queues) {
+        s.visit[p] = VISIT.Orphan;
+        s.group[p] = -1;
+        s.target[p] = this.building[c]!;
+        continue;
+      }
+      if (v === VISIT.ToVisit || v === VISIT.Visit || v === VISIT.Back) s.unlink(p);
+      s.free(p);
+    }
+    this.away[c] = 0;
+  }
+
+  /** Sets the SLOW bit when any member has reduced mobility. Keeps the other bits. */
   private syncFlags(c: number): void {
-    const b = c * M;
     const profile = this.profile[c]!;
     let slow = false;
     for (let i = 0; i < this.size[c]! && !slow; i++) {
-      writeTraits(this.memberSeed[b + i]!, profile, this.traits);
+      writeTraits(this.passengers.seed[this.pax[c * M + i]!]!, profile, this.traits);
       slow = this.traits[TRAIT.Slow] === 1;
     }
     this.flags[c] = slow ? this.flags[c]! | FLAG_SLOW : this.flags[c]! & ~FLAG_SLOW;
   }
 
-  /** Cohort satisfaction is the rounded mean of its live members. */
+  /** Cohort satisfaction is the rounded mean of its members. A group that has not spawned keeps its own value. */
   private syncSat(c: number): void {
     const n = this.size[c]!;
-    if (n === 0) return;
+    if (n === 0 || !this.spawned(c)) return;
     let sum = 0;
-    for (let i = 0; i < n; i++) sum += this.memberSat[c * M + i]!;
+    for (let i = 0; i < n; i++) sum += this.passengers.sat[this.pax[c * M + i]!]!;
     this.satisfaction[c] = Math.round(sum / n);
+  }
+
+  /** Walk speed of one passenger in metres per second: its profile speed, slowed when it has reduced mobility. */
+  private paxSpeed(p: number): number {
+    const profile = this.profile[this.passengers.group[p]!]!;
+    writeTraits(this.passengers.seed[p]!, profile, this.traits);
+    return WALK_SPEED[profile]! * (this.traits[TRAIT.Slow] === 1 ? SLOW : 1);
   }
 
   /** Walk speed in metres per second: the profile speed, slowed when a member has reduced mobility. */
@@ -668,6 +732,13 @@ export class Cohorts {
    * and the grids after it shift down one index.
    */
   onGridRemoved(g: number): void {
+    const s = this.passengers;
+    // Orphans wait in the queues of the grid they were in, which go with it.
+    for (let p = 0; p < s.hi; p++) {
+      if (s.visit[p] !== VISIT.Orphan) continue;
+      if (s.target[p] === g) s.free(p);
+      else if (s.target[p]! > g) s.target[p] = s.target[p]! - 1;
+    }
     for (let c = 0; c < this.hi; c++) {
       const st = this.stage[c];
       if (st === Stage.Free) continue;
@@ -679,11 +750,11 @@ export class Cohorts {
       if (b !== g) continue;
       if (this.arriving(st)) {
         if (!this.queued(st)) this.unlink(c);
-        this.strand(c);
+        this.strand(c, false);
         continue;
       }
       if (st === Stage.Missed) {
-        this.free(c);
+        this.free(c, false);
         continue;
       }
       if (!this.live(st)) continue;
@@ -696,7 +767,7 @@ export class Cohorts {
       if (st === Stage.ToGate || st === Stage.Gate) this.flGate[f] -= n;
       // Queued passengers are not on the wheel, the rest are.
       if (!this.queued(st)) this.unlink(c);
-      this.free(c);
+      this.free(c, false);
     }
   }
 
@@ -716,6 +787,7 @@ export class Cohorts {
     this.sampleCaches = wgs.map((wg) => newSampleCache(wg));
     this.sampleCacheVersion = this.business.walkVersion;
     this.trailNode.fill(-1, 0, this.hi);
+    this.paxTrail.fill(-1, 0, this.passengers.hi);
     this.seats = this.business.grids.map((grid) => seatSpots(grid));
     this.seatHead = this.business.grids.map((grid) => new Int32Array(grid.w * grid.h).fill(-1));
     this.seatNext = this.seats.map((sp) => new Int32Array(sp.count).fill(-1));
@@ -779,7 +851,7 @@ export class Cohorts {
     views.peopleX[n] = this.world[0]!;
     views.peopleY[n] = this.world[1]!;
     views.peopleProfile[n] = this.profile[c]!;
-    views.peopleSize[n] = this.size[c]!;
+    views.peopleSize[n] = this.size[c]! - this.away[c]!;
     views.peopleSeed[n] = this.recipeSeed[c]!;
     views.peopleHeading[n] = Math.round(((this.axA + atan2Det(ey, ex)) * HEADING_STEPS) / TWO_PI) & (HEADING_STEPS - 1);
     views.peopleId[n] = c;
@@ -820,8 +892,41 @@ export class Cohorts {
       n = this.sampleQueued(views, n, cap, grid, wg, t);
       n = this.sampleDwellers(views, n, cap, g, grid, wg, tick);
       n = this.sampleWalkers(views, n, cap, g, grid, wg, tick);
+      n = this.sampleVisitors(views, n, cap, g, grid, wg, tick);
     }
     views.header[SnapHeader.PeopleCount] = n;
+  }
+
+  /** Writes entry n for passenger q alone at this.world, at grid frame heading step `heading`, and marks its cell when it is on the grid (not -1). */
+  private putPax(views: SnapshotViews, n: number, q: number, heading: number, mode: number, cell: number): void {
+    const s = this.passengers;
+    views.peopleX[n] = this.world[0]!;
+    views.peopleY[n] = this.world[1]!;
+    views.peopleProfile[n] = this.profile[s.group[q]!]!;
+    views.peopleSize[n] = 1;
+    views.peopleSeed[n] = s.seed[q]!;
+    views.peopleHeading[n] = (Math.round((this.axA * HEADING_STEPS) / TWO_PI) + heading) & (HEADING_STEPS - 1);
+    // Ids past the cohort slots name passengers, so the renderer never mixes a visitor up with a group.
+    views.peopleId[n] = this.cap + q;
+    views.peopleMode[n] = mode;
+    if (cell >= 0) this.occupied[cell] = n + 1;
+  }
+
+  /** Draws the passengers away from their group on a visit of their own, walking or at the visit point, where they are at `tick`. */
+  private sampleVisitors(views: SnapshotViews, n: number, cap: number, g: number, grid: TerminalGrid, wg: WalkGraph, tick: number): number {
+    const s = this.passengers;
+    for (let q = 0; q < s.hi && n < cap; q++) {
+      const v = s.visit[q];
+      if ((v !== VISIT.ToVisit && v !== VISIT.Visit && v !== VISIT.Back) || this.building[s.group[q]!] !== g) continue;
+      const mode = this.visitorPoint(g, wg, q, tick);
+      const lx = this.route[0]!;
+      const ly = this.route[1]!;
+      this.toWorld(grid, lx, ly);
+      const heading = gridHeading(this.route[2]!, this.route[3]!);
+      this.putPax(views, n, q, heading, mode === PAX_MODE.Walking ? PEOPLE_MODE.Walking : PEOPLE_MODE.Dwelling, cellAt(wg, Math.floor(lx), Math.floor(ly)));
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -862,10 +967,10 @@ export class Cohorts {
    */
   private sit(views: SnapshotViews, n: number, c: number, g: number, grid: TerminalGrid, ax: number, ay: number, rule: number): boolean {
     const sp = this.seats[g];
-    if (!sp || this.seatsFree < this.size[c]!) return false;
+    const size = this.size[c]! - this.away[c]!;
+    if (!sp || this.seatsFree < size) return false;
     const head = this.seatHead[g]!;
     const next = this.seatNext[g]!;
-    const size = this.size[c]!;
     for (let i = 0; i < SEAT_SPIRAL.length; i += 2) {
       const lx = ax + SEAT_SPIRAL[i]! - grid.x0;
       const ly = ay + SEAT_SPIRAL[i + 1]! - grid.y0;
@@ -976,6 +1081,13 @@ export class Cohorts {
         const mark = (Math.floor(ly) - grid.y0) * grid.w + (Math.floor(lx) - grid.x0);
         if (!line && this.occupied[mark] !== 0) continue;
         const c = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+        if (c >= this.paxBase) {
+          // A passenger on a visit of its own: drawn alone, facing the cell ahead.
+          this.toWorld(grid, lx + 0.5, ly + 0.5);
+          this.putPax(views, n, c - this.paxBase, gridHeading(frontX - lx, frontY - ly), PEOPLE_MODE.Queued, mark);
+          n++;
+          continue;
+        }
         // The step from this cell toward the cell ahead, snapped to its dominant grid axis.
         const dx = frontX - lx;
         const dy = frontY - ly;
@@ -1036,9 +1148,9 @@ export class Cohorts {
     const cache = this.sampleCaches[g]!;
     for (let c = 0; c < this.hi && n < cap; c++) {
       const st = this.stage[c]!;
-      if (this.building[c] !== g || this.walkStart[c]! < 0) continue;
+      if (this.building[c] !== g || this.walkStart[c]! < 0 || this.away[c] === this.size[c]) continue;
       const rule = this.zoneRule(st);
-      const dwelling = st === Stage.Airside || st === Stage.Visit || st === Stage.Claim || st === Stage.CustomsRed;
+      const dwelling = st === Stage.Airside || st === Stage.Claim || st === Stage.CustomsRed;
       if (!dwelling) {
         if (!this.walking(st) || this.joinsLine(g, c)) continue;
         const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
@@ -1055,8 +1167,8 @@ export class Cohorts {
       const anchor = nearestNode(wg, cellAt(wg, ax, ay));
       if (anchor < 0) continue;
       const room = wg.nodeRoom[anchor]!;
-      // Resting visitors and groups waiting airside sit down on free seats near where they wait.
-      const sits = st === Stage.Airside || (st === Stage.Visit && this.visitNeed[c] === NEED_REST);
+      // Groups waiting airside sit down on free seats near where they wait.
+      const sits = st === Stage.Airside;
       if (sits && this.sit(views, n, c, g, grid, ax, ay, rule)) {
         n++;
         continue;
@@ -1153,6 +1265,226 @@ export class Cohorts {
     return n;
   }
 
+  /**
+   * Refreshes the positions the sim keeps for its passengers (PX6), round robin: on each tick the cohorts, visiting
+   * passengers and service nodes whose index is the tick modulo STEP, so each is placed every STEP ticks.
+   */
+  private placeRound(tick: number): void {
+    this.ensureSampleCaches();
+    const r = tick % STEP;
+    for (let c = r; c < this.hi; c += STEP) this.placeGroup(c, tick);
+    const s = this.passengers;
+    for (let q = r; q < s.hi; q += STEP) {
+      const v = s.visit[q];
+      if (v !== VISIT.ToVisit && v !== VISIT.Visit && v !== VISIT.Back) continue;
+      const g = this.building[s.group[q]!]!;
+      const wg = this.business.walkGraphs[g];
+      if (!wg) continue;
+      const mode = this.visitorPoint(g, wg, q, tick);
+      s.x[q] = this.route[0]! * TERMINAL_CELL_M;
+      s.y[q] = this.route[1]! * TERMINAL_CELL_M;
+      s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
+      s.mode[q] = mode;
+    }
+    for (let g = 0; g < this.business.grids.length; g++) {
+      const t = this.table(g);
+      if (t) for (let k = r; k < t.count; k += STEP) this.placeQueue(t, k);
+    }
+  }
+
+  /**
+   * Places the members with cohort c. Walkers go single file on the group's route, each trailStepM metres behind the
+   * one ahead; any other group stands one member per cell on the spiral around where it stands. Queued groups follow
+   * their node's line (placeQueue) and members away their own visit. No avoidance yet (PX7).
+   */
+  private placeGroup(c: number, tick: number): void {
+    const st = this.stage[c]!;
+    if (st === Stage.Free || st === Stage.Boarded || st === Stage.Missed || this.queued(st) || !this.spawned(c)) return;
+    const g = this.building[c]!;
+    const wg = this.business.walkGraphs[g];
+    if (!wg) return;
+    const s = this.passengers;
+    const n = this.size[c]!;
+    if (this.walking(st) && this.walkStart[c]! >= 0) {
+      const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
+      const to = nearestNode(wg, cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
+      const walked = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
+      let k = 0;
+      let onRoute = true;
+      for (let i = 0; i < n && onRoute; i++) {
+        const q = this.pax[c * M + i]!;
+        if (s.visit[q] !== VISIT.None) continue;
+        onRoute = this.routeAt(g, wg, q, from, to, Math.max(0, walked - k * TRAIL_STEP_M)) === 1;
+        if (!onRoute) break;
+        s.x[q] = this.route[0]! * TERMINAL_CELL_M;
+        s.y[q] = this.route[1]! * TERMINAL_CELL_M;
+        s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
+        s.mode[q] = PAX_MODE.Walking;
+        k++;
+      }
+      // The leader is at the end of the walk (or it has no route): the group waits there until the wheel moves it on.
+      if (onRoute) return;
+      this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+      return;
+    }
+    if (this.walkStart[c]! >= 0 || this.flags[c]! & FLAG_AT_VISIT) {
+      this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+      return;
+    }
+    const t = this.node[c]! >= 0 ? this.table(g) : null;
+    if (t && this.node[c]! < t.count) {
+      this.dwellGroup(c, t.lx[this.node[c]!]!, t.ly[this.node[c]!]!);
+      return;
+    }
+    const curb = this.business.curbNode(g);
+    if (curb >= 0 && curb < wg.nodeCount) this.dwellGroup(c, wg.nodeX[curb]!, wg.nodeY[curb]!);
+  }
+
+  /** Stands the members with cohort c one per cell on the spiral around logical cell (ax, ay), member order nearest first. */
+  private dwellGroup(c: number, ax: number, ay: number): void {
+    const s = this.passengers;
+    let k = 0;
+    for (let i = 0; i < this.size[c]!; i++) {
+      const q = this.pax[c * M + i]!;
+      if (s.visit[q] !== VISIT.None) continue;
+      this.dwellSpot(ax, ay, k++);
+      s.x[q] = this.route[0]! * TERMINAL_CELL_M;
+      s.y[q] = this.route[1]! * TERMINAL_CELL_M;
+      s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
+      s.mode[q] = PAX_MODE.Dwelling;
+    }
+  }
+
+  /** Spot k of the spiral around logical cell (ax, ay), left in this.route as the cell centre and the way it faces: out from the anchor, the first one up. */
+  private dwellSpot(ax: number, ay: number, k: number): void {
+    const dx = SPIRAL[2 * k]!;
+    const dy = SPIRAL[2 * k + 1]!;
+    this.route[0] = ax + dx + 0.5;
+    this.route[1] = ay + dy + 0.5;
+    this.route[2] = k === 0 ? 0 : dx;
+    this.route[3] = k === 0 ? -1 : dy;
+  }
+
+  /** Where visiting passenger q is at `tick`, left in this.route as a dwell spot or route point does. Returns the people mode it has there. */
+  private visitorPoint(g: number, wg: WalkGraph, q: number, tick: number): number {
+    const s = this.passengers;
+    if (s.visit[q] !== VISIT.Visit && s.walkStart[q]! >= 0) {
+      const from = nearestNode(wg, cellAt(wg, s.fromX[q]!, s.fromY[q]!));
+      const to = nearestNode(wg, cellAt(wg, s.toX[q]!, s.toY[q]!));
+      const walked = Math.max(0, ((tick - s.walkStart[q]!) * this.paxSpeed(q)) / TICKS_PER_SECOND);
+      if (this.routeAt(g, wg, q, from, to, walked) === 1) return PAX_MODE.Walking;
+    }
+    this.dwellSpot(s.toX[q]!, s.toY[q]!, 0);
+    return PAX_MODE.Dwelling;
+  }
+
+  /**
+   * Point of passenger q after s metres on the route between walk nodes from and to, left in this.route as routePoint
+   * writes it, resumed from the passenger's last passed node when that is on the way. Returns what routePoint returns.
+   * The resume adds the same edge lengths in the same order, so the point does not depend on it.
+   */
+  private routeAt(g: number, wg: WalkGraph, q: number, from: number, to: number, s: number): number {
+    const cache = this.sampleCaches[g];
+    if (!cache || from < 0 || to < 0) return -1;
+    const grid = this.business.grids[g]!;
+    const resume = this.paxTrail[q]! >= 0 && this.paxTrailAt[q]! <= s && this.paxTrailTo[q] === to;
+    const r = resume
+      ? routePoint(wg, cache, this.paxTrail[q]!, this.paxTrailAt[q]!, to, s, this.route, AUD.Pax, grid)
+      : routePoint(wg, cache, from, 0, to, s, this.route, AUD.Pax, grid);
+    if (r === 1) {
+      this.paxTrail[q] = this.route[4]!;
+      this.paxTrailAt[q] = this.route[5]!;
+      this.paxTrailTo[q] = to;
+    }
+    return r;
+  }
+
+  /**
+   * Places the passengers at service node k: the group it serves on its pass point, then one queued passenger per spot
+   * of the node's line in queue order, behind the served group at a desk. Past the end of the line the file runs on
+   * straight, one cell per passenger. A node without a line (a washroom) uses its queue cells, the last one holding any
+   * overflow.
+   */
+  private placeQueue(t: ServiceNodes, k: number): void {
+    const s = this.passengers;
+    const served = t.serving[k]!;
+    if (served >= 0) {
+      const x0 = t.passX0[k]!;
+      const y0 = t.passY0[k]!;
+      const dx = t.passX1[k]! - x0;
+      const dy = t.passY1[k]! - y0;
+      const moving = dx !== 0 || dy !== 0;
+      const heading = gridHeading(moving ? dx : t.lx[k]! + 0.5 - x0, moving ? dy : t.ly[k]! + 0.5 - y0);
+      const n = served >= this.paxBase ? 1 : this.size[served]!;
+      for (let m = 0; m < n; m++) {
+        const q = served >= this.paxBase ? served - this.paxBase : this.pax[served * M + m]!;
+        if (q < 0) continue;
+        s.x[q] = x0 * TERMINAL_CELL_M;
+        s.y[q] = y0 * TERMINAL_CELL_M;
+        s.heading[q] = heading;
+        s.mode[q] = PAX_MODE.Served;
+      }
+    }
+    const skip = t.qLineLen[k]! > 0 ? lineSkip(t, k) : 0;
+    let j = 0;
+    for (let i = 0; i < t.qCount[k]!; i++) {
+      const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+      const n = id >= this.paxBase ? 1 : this.size[id]!;
+      for (let m = 0; m < n; m++) {
+        const q = id >= this.paxBase ? id - this.paxBase : this.pax[id * M + m]!;
+        if (q < 0) continue;
+        this.queueSpot(t, k, skip + j++);
+        s.x[q] = this.route[0]! * TERMINAL_CELL_M;
+        s.y[q] = this.route[1]! * TERMINAL_CELL_M;
+        s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
+        s.mode[q] = PAX_MODE.Queued;
+      }
+    }
+  }
+
+  /** Spot j of node k's queue, left in this.route as the cell centre and the step toward the spot ahead. */
+  private queueSpot(t: ServiceNodes, k: number, j: number): void {
+    const lineLen = t.qLineLen[k]!;
+    const lb = k * t.slots;
+    let x: number;
+    let y: number;
+    let fx: number;
+    let fy: number;
+    if (lineLen > 0 && j < lineLen) {
+      x = t.qLineX[lb + j]!;
+      y = t.qLineY[lb + j]!;
+      this.lineFront(t, k, j, this.front);
+      fx = this.front[0]!;
+      fy = this.front[1]!;
+    } else if (lineLen > 0) {
+      // On past the line's end, the way the line leaves its last spot.
+      const last = lb + lineLen - 1;
+      const px = lineLen > 1 ? t.qLineX[last - 1]! : t.lx[k]!;
+      const py = lineLen > 1 ? t.qLineY[last - 1]! : t.ly[k]!;
+      const ex = t.qLineX[last]! - px;
+      const ey = t.qLineY[last]! - py;
+      const sx = Math.abs(ex) >= Math.abs(ey) ? Math.sign(ex) : 0;
+      const sy = sx === 0 ? Math.sign(ey) : 0;
+      const over = j - lineLen + 1;
+      x = t.qLineX[last]! + sx * over;
+      y = t.qLineY[last]! + sy * over;
+      fx = x - sx;
+      fy = y - sy;
+    } else {
+      const off = t.qCellOffset[k]!;
+      const cell = off + Math.min(j, Math.max(0, t.qCellLen[k]! - 1));
+      x = t.qCellX[cell] ?? t.lx[k]!;
+      y = t.qCellY[cell] ?? t.ly[k]!;
+      const parent = t.qCellLen[k]! > 0 ? t.qCellParent[cell]! : -1;
+      fx = parent < 0 ? t.lx[k]! : t.qCellX[off + parent]!;
+      fy = parent < 0 ? t.ly[k]! : t.qCellY[off + parent]!;
+    }
+    this.route[0] = x + 0.5;
+    this.route[1] = y + 0.5;
+    this.route[2] = fx - x;
+    this.route[3] = fy - y;
+  }
+
   /** Passengers of the flight that have boarded so far. */
   boardedFor(f: number): number {
     return this.flBoarded[f];
@@ -1163,7 +1495,13 @@ export class Cohorts {
     this.tick = tick;
     // Node ids go stale on the tick of an edit, so walkers are reset on every tick and no edit is pending at a tick boundary.
     if (this.business.serviceVersion !== this.seenVersion) this.resetWalkers();
-    if (tick % STEP !== 0) return;
+    if (tick % STEP === 0) this.turn(tick);
+    // Placed after the moves of the tick, so a group that just joined a queue stands in it.
+    this.placeRound(tick);
+  }
+
+  /** The wheel beat: evictions, finished services, then the due cohorts and the due passengers. */
+  private turn(tick: number): void {
     // Evicted cohorts are moved on the wheel beat. Evictions still pending after a load are picked up here too.
     if (this.evictionsPending()) this.evictQueues();
     if (tick % DONE_EVERY === 0) this.drainDone();
@@ -1176,6 +1514,16 @@ export class Cohorts {
       else this.step(c);
       c = after;
     }
+    const s = this.passengers;
+    const pb = (tick / PAX_STEP) & (PAX_WHEEL - 1);
+    let p = s.wheelHead[pb]!;
+    s.wheelHead[pb] = -1;
+    while (p >= 0) {
+      const after = s.next[p]!;
+      if (s.timer[p]! > tick) s.link(p);
+      else this.paxStep(p);
+      p = after;
+    }
   }
 
   /** The service tables were rebuilt: walking cohorts lose their node ids, which may have renumbered. */
@@ -1183,13 +1531,15 @@ export class Cohorts {
     this.ensureOccupancy();
     for (let c = 0; c < this.hi; c++) {
       const st = this.stage[c];
-      if (st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.Airside || st === Stage.ToGate || (st === Stage.ToVisit && this.visitNeed[c] === NEED_TOILET)) this.node[c] = -1;
+      if (st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.Airside || st === Stage.ToGate) this.node[c] = -1;
       else if (st === Stage.ToImmigration || st === Stage.ToCustoms || st === Stage.ToEmigration || st === Stage.ToSecExit) {
         this.node[c] = -1;
         this.flags[c] = this.flags[c]! | FLAG_AT_VISIT;
         this.keepAnchor(c);
       }
     }
+    const s = this.passengers;
+    for (let p = 0; p < s.hi; p++) if (s.visit[p] === VISIT.ToVisit && s.visitNeed[p] === NEED_TOILET) s.node[p] = -1;
     this.rebuildVisitTables();
     this.seenVersion = this.business.serviceVersion;
   }
@@ -1215,8 +1565,9 @@ export class Cohorts {
       const t = this.table(g);
       if (!t) continue;
       for (let k = 0; k < t.evictedCount; k++) {
-        const c = t.evicted[k];
-        if (this.building[c] === g) this.evict(c);
+        const c = t.evicted[k]!;
+        if (c >= this.paxBase) this.paxEvict(g, c - this.paxBase);
+        else if (this.building[c] === g) this.evict(c);
       }
       t.evictedCount = 0;
     }
@@ -1240,7 +1591,6 @@ export class Cohorts {
     if (st === Stage.CheckIn) this.stage[c] = Stage.ToCheckIn;
     else if (st === Stage.Security) this.stage[c] = Stage.ToSecurity;
     else if (st === Stage.Gate) this.stage[c] = Stage.ToGate;
-    else if (st === Stage.VisitQueue) this.stage[c] = Stage.ToVisit;
     else if (st === Stage.Immigration) {
       this.stage[c] = Stage.ToImmigration;
       this.flags[c] = this.flags[c]! | FLAG_AT_VISIT;
@@ -1269,7 +1619,11 @@ export class Cohorts {
       const t = this.table(g);
       if (!t) continue;
       for (let k = 0; k < t.doneCount; k++) {
-        const c = t.doneCohort[k];
+        const c = t.doneCohort[k]!;
+        if (c >= this.paxBase) {
+          this.paxDone(g, c - this.paxBase);
+          continue;
+        }
         if (this.building[c] !== g) continue;
         const st = this.stage[c];
         if (!this.queued(st) && st !== Stage.Missed) continue;
@@ -1296,14 +1650,6 @@ export class Cohorts {
     }
     if (st === Stage.Gate) {
       this.board(c);
-      return;
-    }
-    if (st === Stage.VisitQueue) {
-      // Levels are brought up to date first, so the reset starts the toilet need over from now.
-      this.bringNeeds(c);
-      this.recordVisit(g, c);
-      this.resetNeed(c, NEED_TOILET);
-      this.afterVisit(g, c);
       return;
     }
     if (st === Stage.Immigration) {
@@ -1364,6 +1710,10 @@ export class Cohorts {
     const g = this.building[c];
     switch (this.stage[c]) {
       case Stage.Curb: {
+        if (!this.spawned(c) && !this.spawn(c)) {
+          this.schedule(c, this.tick + RETRY_TICKS);
+          break;
+        }
         const from = this.business.curbNode(g);
         const n = this.pickNode(g, CHECK_IN, KIOSK, from, c);
         if (n < 0) this.schedule(c, this.tick + RETRY_TICKS);
@@ -1380,28 +1730,18 @@ export class Cohorts {
         this.join(g, c, GATE_DESK, GATE_DESK, Stage.Gate);
         break;
       case Stage.Airside:
-        if (!this.decide(g, c)) this.toGate(g, c);
+        // A group with members away on visits waits for them where it stands.
+        if (!this.decide(g, c) && this.away[c] === 0) this.toGate(g, c);
+        else this.schedule(c, this.tick + STEP);
         break;
       case Stage.ToLounge:
         // At the gate: it waits here, seated where it can, until boarding opens.
         this.stage[c] = Stage.Airside;
         this.schedule(c, this.tick + STEP);
         break;
-      case Stage.ToVisit:
-        if (this.visitNeed[c] === NEED_TOILET) this.toToilet(g, c);
-        else this.arriveVisit(g, c);
-        break;
-      case Stage.Visit:
-        this.bringNeeds(c);
-        this.recordVisit(g, c);
-        this.resetNeed(c, this.visitNeed[c]!);
-        this.afterVisit(g, c);
-        break;
-      case Stage.Rejoin:
-        this.rejoin(c);
-        break;
       case Stage.Deboard:
-        this.afterDeboard(g, c);
+        if (!this.spawned(c) && !this.spawn(c)) this.schedule(c, this.tick + RETRY_TICKS);
+        else this.afterDeboard(g, c);
         break;
       case Stage.ToExit:
         this.exitArrival(c);
@@ -1732,14 +2072,14 @@ export class Cohorts {
   }
 
   /** An arrival that could not finish its journey takes the stranded points, is rated and freed. The caller has taken it off the wheel. */
-  private strand(c: number): void {
+  private strand(c: number, queues = true): void {
     const n = this.size[c]!;
     this.penalize(c, ARRIVALS.satisfaction.strandedPoints, DAY.PenStranded);
     this.rateArrival(c);
     this.arrStranded += n;
     this.day[DAY.ArrStranded] += n;
     this.arrActive -= n;
-    this.free(c);
+    this.free(c, queues);
   }
 
   /** An arrival reached the curb: it is rated and freed. */
@@ -1899,11 +2239,28 @@ export class Cohorts {
   private penalize(c: number, points: number, slot: number): void {
     const p = Math.round(points);
     if (p <= 0) return;
-    const b = c * M;
     const n = this.size[c]!;
-    for (let i = 0; i < n; i++) this.memberSat[b + i] = Math.max(0, this.memberSat[b + i]! - p);
     this.day[slot] += p * n;
+    if (!this.spawned(c)) {
+      this.satisfaction[c] = Math.max(0, this.satisfaction[c]! - p);
+      return;
+    }
+    const sat = this.passengers.sat;
+    for (let i = 0; i < n; i++) {
+      const q = this.pax[c * M + i]!;
+      sat[q] = Math.max(0, sat[q]! - p);
+    }
     this.syncSat(c);
+  }
+
+  /** Takes whole points off one passenger and counts them in day counter `slot`. */
+  private penalizePax(q: number, points: number, slot: number): void {
+    const p = Math.round(points);
+    if (p <= 0) return;
+    const sat = this.passengers.sat;
+    sat[q] = Math.max(0, sat[q]! - p);
+    this.day[slot] += p;
+    this.syncSat(this.passengers.group[q]!);
   }
 
   /**
@@ -1912,22 +2269,30 @@ export class Cohorts {
    * The one exit point for members, which arrival cohorts reuse.
    */
   rollUp(c: number, missed: boolean): void {
-    this.bringNeeds(c);
-    const b = c * M;
     const n = this.size[c]!;
+    if (!this.spawned(c)) {
+      // A group that never spawned, for want of room in the store, rates at its cohort satisfaction.
+      if (missed) this.penalize(c, SAT.missedPenalty, DAY.PenMissed);
+      this.day[DAY.SatSum] += this.satisfaction[c]! * n;
+      this.day[DAY.SatCount] += n;
+      return;
+    }
+    this.bringNeeds(c);
+    const s = this.passengers;
     const profile = this.profile[c]!;
     for (let i = 0; i < n; i++) {
-      writeTraits(this.memberSeed[b + i]!, profile, this.traits);
+      const q = this.pax[c * M + i]!;
+      writeTraits(s.seed[q]!, profile, this.traits);
       for (let k = 0; k < NEED_SHOP; k++) {
-        const p = Math.round(unmetPoints(this.memberNeed[(b + i) * NEED_COUNT + k]!, k, this.traits[k]!));
+        const p = Math.round(unmetPoints(s.need[q * NEED_COUNT + k]!, k, this.traits[k]!));
         if (p <= 0) continue;
-        this.memberSat[b + i] = Math.max(0, this.memberSat[b + i]! - p);
+        s.sat[q] = Math.max(0, s.sat[q]! - p);
         this.day[DAY.PenUnmet] += p;
       }
     }
     this.syncSat(c);
     if (missed) this.penalize(c, SAT.missedPenalty, DAY.PenMissed);
-    for (let i = 0; i < n; i++) this.day[DAY.SatSum] += this.memberSat[b + i]!;
+    for (let i = 0; i < n; i++) this.day[DAY.SatSum] += s.sat[this.pax[c * M + i]!]!;
     this.day[DAY.SatCount] += n;
   }
 
@@ -1971,48 +2336,52 @@ export class Cohorts {
     return this.originWalk(g, c);
   }
 
-  /** Brings the hunger, thirst, toilet and rest levels of the live members up to date. Levels grow linearly from needTick. */
+  /** Brings the hunger, thirst, toilet and rest levels of the members up to date, away or not. Levels grow linearly from needTick. */
   private bringNeeds(c: number): void {
     const dt = Math.max(0, this.tick - this.needTick[c]!);
     this.needTick[c] = this.tick;
-    if (dt === 0) return;
-    const b = c * M;
+    if (dt === 0 || !this.spawned(c)) return;
+    const s = this.passengers;
     const profile = this.profile[c]!;
     for (let i = 0; i < this.size[c]!; i++) {
-      writeTraits(this.memberSeed[b + i]!, profile, this.traits);
-      const base = (b + i) * NEED_COUNT;
+      const q = this.pax[c * M + i]!;
+      writeTraits(s.seed[q]!, profile, this.traits);
+      const base = q * NEED_COUNT;
       for (let k = 0; k < NEED_SHOP; k++) {
-        const level = this.memberNeed[base + k]! + Math.floor(needRatePerTick(k, this.traits[k]!) * dt);
-        this.memberNeed[base + k] = Math.min(65535, level);
+        const level = s.need[base + k]! + Math.floor(needRatePerTick(k, this.traits[k]!) * dt);
+        s.need[base + k] = Math.min(65535, level);
       }
     }
   }
 
   /**
-   * Airside decision point. Picks the most urgent want over its threshold, and when a reachable airside point serves it
-   * and the group can be back in time, sends the members with that want on a visit. True when the cohort left.
+   * Airside decision point. Picks the most urgent want over its threshold among the members with the group, and when a
+   * reachable airside point serves it and the trip ends in time for the gate, sends every member with that want on a
+   * visit of its own to that point (PX6). True when anyone left.
    */
   private decide(g: number, c: number): boolean {
     this.bringNeeds(c);
+    const s = this.passengers;
     const n = this.size[c]!;
-    const b = c * M;
     let need = -1;
     let lead = -1;
     let bestOver = -1;
     for (let k = 0; k < NEED_COUNT; k++) {
       for (let m = 0; m < n; m++) {
-        const over = this.memberNeed[(b + m) * NEED_COUNT + k]! - NEED_THRESHOLD[k]!;
+        const q = this.pax[c * M + m]!;
+        if (s.visit[q] !== VISIT.None) continue;
+        const over = s.need[q * NEED_COUNT + k]! - NEED_THRESHOLD[k]!;
         if (over >= 0 && over > bestOver) {
           bestOver = over;
           need = k;
-          lead = m;
+          lead = q;
         }
       }
     }
     if (need < 0) return false;
     const vp = this.visitTable(g);
     if (!vp) return false;
-    writeTraits(this.memberSeed[b + lead]!, this.profile[c]!, this.traits);
+    writeTraits(s.seed[lead]!, this.profile[c]!, this.traits);
     const gateLeadMin = this.traits[TRAIT.GateLeadMin]!;
     const kindA = need === NEED_SHOP ? this.traits[TRAIT.Fav1]! : NEED_KIND_A[need]!;
     const kindB = need === NEED_SHOP ? this.traits[TRAIT.Fav2]! : NEED_KIND_B[need]!;
@@ -2049,174 +2418,207 @@ export class Cohorts {
     const walkTicks = Math.ceil(bestSeconds * TICKS_PER_SECOND);
     const departure = this.traffic.fEta[f]! + this.traffic.fTurn[f]!;
     if (walkTicks * 2 + visitTicks > departure - gateLeadMin * TICKS_PER_MINUTE - this.tick) return false;
-    const v = this.splitMovers(c, need, lead);
-    if (v < 0) return false;
-    // The members who stay keep their place on the timer wheel, or the group would never wake again.
-    if (v !== c) this.schedule(c, this.tick + STEP);
-    this.visitNeed[v] = need;
-    if (toilet >= 0) {
-      this.walk(g, v, toilet, here, Stage.ToVisit);
-      return true;
+    const threshold = NEED_THRESHOLD[need]!;
+    const to = toilet >= 0 ? this.table(g)!.walkNode[toilet]! : vp.walkNode[point]!;
+    // Member order, so the members leave in the same order on every run.
+    for (let m = 0; m < n; m++) {
+      const q = this.pax[c * M + m]!;
+      if (s.visit[q] !== VISIT.None || s.need[q * NEED_COUNT + need]! < threshold) continue;
+      s.visit[q] = VISIT.ToVisit;
+      s.visitNeed[q] = need;
+      s.node[q] = toilet;
+      s.target[q] = toilet >= 0 ? -1 : vp.cell[point]!;
+      this.away[c]++;
+      this.paxWalk(g, q, here, to);
     }
-    this.target[v] = vp.cell[point]!;
-    this.walkTo(g, v, here, vp.walkNode[point]!, Stage.ToVisit);
     return true;
   }
 
-  /**
-   * Moves the members of `c` whose level of `need` is over its threshold to a sub cohort, keeping member order on both
-   * sides. When every member goes the cohort itself is returned. -1 when the store has no free slot.
-   */
-  private splitMovers(c: number, need: number, lead: number): number {
-    const n = this.size[c]!;
-    const b = c * M;
-    const threshold = NEED_THRESHOLD[need]!;
-    let movers = 0;
-    for (let i = 0; i < n; i++) if (this.memberNeed[(b + i) * NEED_COUNT + need]! >= threshold) movers++;
-    if (movers === n) return c;
-    const v = this.alloc();
-    if (v < 0) return -1;
-    const vb = v * M;
-    this.flight[v] = this.flight[c]!;
-    this.profile[v] = this.profile[c]!;
-    this.building[v] = this.building[c]!;
-    this.recipeSeed[v] = this.memberSeed[b + lead]!;
-    this.bags[v] = 0;
-    this.spendBudget[v] = 0;
-    this.node[v] = -1;
-    this.walkStart[v] = -1;
-    this.flags[v] = FLAG_SUB;
-    this.parent[v] = this.flags[c]! & FLAG_SUB ? this.parent[c]! : c;
-    this.needTick[v] = this.tick;
-    this.waitStart[v] = -1;
-    this.target[v] = -1;
-    this.visitNeed[v] = need;
-    let kept = 0;
-    let moved = 0;
-    for (let i = 0; i < n; i++) {
-      const from = b + i;
-      const to = this.memberNeed[from * NEED_COUNT + need]! >= threshold ? vb + moved++ : b + kept++;
-      if (to === from) continue;
-      this.memberSeed[to] = this.memberSeed[from]!;
-      this.memberSat[to] = this.memberSat[from]!;
-      for (let k = 0; k < NEED_COUNT; k++) this.memberNeed[to * NEED_COUNT + k] = this.memberNeed[from * NEED_COUNT + k]!;
+  /** Sends a passenger on a walk of its own between two walk nodes. It is due when the walk ends. */
+  private paxWalk(g: number, q: number, fromWalk: number, toWalk: number): void {
+    const s = this.passengers;
+    const wg = this.business.walkGraphs[g];
+    s.mode[q] = PAX_MODE.Walking;
+    this.paxTrail[q] = -1;
+    if (!wg || fromWalk < 0 || toWalk < 0 || fromWalk >= wg.nodeCount || toWalk >= wg.nodeCount) s.walkStart[q] = -1;
+    else {
+      s.fromX[q] = wg.nodeX[fromWalk]!;
+      s.fromY[q] = wg.nodeY[fromWalk]!;
+      s.toX[q] = wg.nodeX[toWalk]!;
+      s.toY[q] = wg.nodeY[toWalk]!;
+      s.walkStart[q] = this.tick;
     }
-    this.size[v] = moved;
-    this.size[c] = kept;
-    this.syncFlags(c);
-    this.syncSat(c);
-    this.syncFlags(v);
-    this.syncSat(v);
-    return v;
+    const dist = this.business.walkDistance(this.gridId(g), fromWalk, toWalk);
+    if (Number.isFinite(dist)) this.penalizePax(q, walkPoints(dist), DAY.PenWalk);
+    const ticks = Number.isFinite(dist) ? Math.ceil((dist / this.paxSpeed(q)) * TICKS_PER_SECOND) : RETRY_TICKS;
+    s.schedule(q, this.tick + Math.max(STEP, ticks), this.tick);
   }
 
-  /** A cohort on its way to a toilet joins the queue of its node. After an edit it picks a node again, and gives up when there is none. */
-  private toToilet(g: number, c: number): void {
-    if (this.node[c]! < 0) {
-      const from = this.hereNode(g, c);
+  /** Walk node a visiting passenger stands at or walks to, else where its group stands. */
+  private paxHere(g: number, q: number): number {
+    const s = this.passengers;
+    const wg = this.business.walkGraphs[g];
+    const at = wg && s.walkStart[q]! >= 0 ? nearestNode(wg, cellAt(wg, s.toX[q]!, s.toY[q]!)) : -1;
+    return at >= 0 ? at : this.hereNode(g, s.group[q]!);
+  }
+
+  /** Runs one visit step of a passenger that is due. Only walking and visiting passengers are on the wheel. */
+  private paxStep(q: number): void {
+    const s = this.passengers;
+    const c = s.group[q]!;
+    const g = this.building[c]!;
+    switch (s.visit[q]) {
+      case VISIT.ToVisit:
+        if (s.visitNeed[q] === NEED_TOILET) this.toToilet(g, q);
+        else this.arriveVisit(g, q);
+        break;
+      case VISIT.Visit:
+        this.bringNeeds(c);
+        this.recordVisit(g, q);
+        s.need[q * NEED_COUNT + s.visitNeed[q]!] = 0;
+        this.afterVisit(g, q);
+        break;
+      case VISIT.Back:
+        this.home(q);
+        break;
+    }
+  }
+
+  /** A passenger on its way to a toilet joins the queue of its node. After an edit it picks a node again, and gives up when there is none. */
+  private toToilet(g: number, q: number): void {
+    const s = this.passengers;
+    const c = s.group[q]!;
+    if (s.node[q]! < 0) {
+      const from = this.paxHere(g, q);
       const n = this.pickNode(g, TOILET, TOILET, from, c, true);
       // The new toilet must still leave time to reach the gate, as the first pick did (T67 backlog).
-      if (n < 0 || !this.toiletFits(g, c, n, from)) this.afterVisit(g, c);
-      else this.walk(g, c, n, from, Stage.ToVisit);
+      if (n < 0 || !this.toiletFits(g, q, n, from)) this.afterVisit(g, q);
+      else {
+        s.node[q] = n;
+        this.paxWalk(g, q, from, this.table(g)!.walkNode[n]!);
+      }
       return;
     }
-    this.join(g, c, TOILET, TOILET, Stage.VisitQueue);
+    if (this.business.serviceJoin(this.gridId(g), s.node[q]!, this.paxBase + q, 1)) {
+      s.visit[q] = VISIT.Queue;
+      s.mode[q] = PAX_MODE.Queued;
+      s.waitStart[q] = this.tick;
+    } else s.schedule(q, this.tick + JOIN_RETRY_TICKS, this.tick);
   }
 
-  /** True when a walk to toilet node n and back, plus its queue wait and one service, ends before the gate lead of c's first member. */
-  private toiletFits(g: number, c: number, n: number, from: number): boolean {
+  /** True when a walk to toilet node n and back, plus its queue wait and one service, ends before the passenger's gate lead. */
+  private toiletFits(g: number, q: number, n: number, from: number): boolean {
     const t = this.table(g);
     if (!t) return false;
     const id = this.gridId(g);
-    writeTraits(this.memberSeed[c * M]!, this.profile[c]!, this.traits);
-    const walkTicks = Math.ceil((this.business.walkDistance(id, from, t.walkNode[n]!) / this.speed(c)) * TICKS_PER_SECOND);
+    const s = this.passengers;
+    const c = s.group[q]!;
+    const walkTicks = Math.ceil((this.business.walkDistance(id, from, t.walkNode[n]!) / this.paxSpeed(q)) * TICKS_PER_SECOND);
+    writeTraits(s.seed[q]!, this.profile[c]!, this.traits);
     const visitTicks = gameSecondsToTicks(this.business.serviceWait(id, n, this.tick) + t.meanS[n]!);
     const f = this.flight[c]!;
     const departure = this.traffic.fEta[f]! + this.traffic.fTurn[f]!;
     return walkTicks * 2 + visitTicks <= departure - this.traits[TRAIT.GateLeadMin]! * TICKS_PER_MINUTE - this.tick;
   }
 
-  /** The cohort reached its visit point. It stays for the visit time, or ends the visit when an edit removed the point. */
-  private arriveVisit(g: number, c: number): void {
+  /** The passenger reached its visit point. It stays for the visit time, or ends the visit when an edit removed the point. */
+  private arriveVisit(g: number, q: number): void {
+    const s = this.passengers;
     const vp = this.visitTable(g);
     // By cell alone: seat props and tenant units hold no fixture on their anchor cell.
-    if (!vp || pointAtCell(vp, this.target[c]!) < 0) {
-      this.afterVisit(g, c);
+    if (!vp || pointAtCell(vp, s.target[q]!) < 0) {
+      this.afterVisit(g, q);
       return;
     }
-    this.stage[c] = Stage.Visit;
-    this.schedule(c, this.tick + NEED_VISIT_MIN[this.visitNeed[c]!]! * TICKS_PER_MINUTE);
+    s.visit[q] = VISIT.Visit;
+    s.mode[q] = PAX_MODE.Dwelling;
+    s.schedule(q, this.tick + NEED_VISIT_MIN[s.visitNeed[q]!]! * TICKS_PER_MINUTE, this.tick);
   }
 
-  /** Counts a finished visit of need k and the spend of its members, in the day counters. The single place a visit is counted. */
-  private recordVisit(g: number, c: number): void {
-    const k = this.visitNeed[c]!;
-    this.day[DAY.Visits0 + k]!++;
-    const b = c * M;
-    let spend = 0;
-    for (let i = 0; i < this.size[c]!; i++) {
-      writeTraits(this.memberSeed[b + i]!, this.profile[c]!, this.traits);
-      spend += Math.floor(this.traits[TRAIT.Budget]! * NEED_SPEND_SHARE[k]!);
+  /** A toilet queue let a passenger go: it is rated for the wait and its visit ends. An orphan's slot is freed. */
+  private paxDone(g: number, q: number): void {
+    const s = this.passengers;
+    if (s.visit[q] === VISIT.Orphan) {
+      s.free(q);
+      return;
     }
+    const c = s.group[q]!;
+    if (s.visit[q] !== VISIT.Queue || this.building[c] !== g) return;
+    if (s.waitStart[q]! >= 0) {
+      this.penalizePax(q, queuePoints(this.tick - s.waitStart[q]!, PROFILE_ROWS[this.profile[c]!]!.patienceS), DAY.PenQueue);
+      s.waitStart[q] = -1;
+    }
+    // Levels are brought up to date first, so the reset starts the toilet need over from now.
+    this.bringNeeds(c);
+    this.recordVisit(g, q);
+    s.need[q * NEED_COUNT + NEED_TOILET] = 0;
+    this.afterVisit(g, q);
+  }
+
+  /** A passenger whose toilet node was removed walks on to another one. An orphan's slot is freed. */
+  private paxEvict(g: number, q: number): void {
+    const s = this.passengers;
+    if (s.visit[q] === VISIT.Orphan) {
+      s.free(q);
+      return;
+    }
+    if (s.visit[q] !== VISIT.Queue || this.building[s.group[q]!] !== g) return;
+    s.visit[q] = VISIT.ToVisit;
+    s.mode[q] = PAX_MODE.Walking;
+    s.node[q] = -1;
+    s.waitStart[q] = -1;
+    s.schedule(q, this.tick + STEP, this.tick);
+  }
+
+  /** Counts a finished visit of a passenger and its spend in the day counters. The single place a visit is counted. */
+  private recordVisit(g: number, q: number): void {
+    const s = this.passengers;
+    const k = s.visitNeed[q]!;
+    this.day[DAY.Visits0 + k]!++;
+    writeTraits(s.seed[q]!, this.profile[s.group[q]!]!, this.traits);
+    const spend = Math.floor(this.traits[TRAIT.Budget]! * NEED_SPEND_SHARE[k]!);
     this.day[DAY.Spend] += spend;
-    if (k === NEED_TOILET || this.target[c]! < 0) return;
+    if (k === NEED_TOILET || s.target[q]! < 0) return;
     // A vending machine keeps the airport its sales share (T82); any other spend is the sales of the tenant unit visited (T32).
     const vp = NEED_KIND_V[k]! > 0 ? this.visitTable(g) : null;
-    const p = vp ? findPoint(vp, this.target[c]!, NEED_KIND_V[k]!) : -1;
+    const p = vp ? findPoint(vp, s.target[q]!, NEED_KIND_V[k]!) : -1;
     if (p >= 0) this.business.vendingSale(spend * vp!.share[p]!);
-    else this.business.tenantSale(g, this.target[c]!, spend);
+    else this.business.tenantSale(g, s.target[q]!, spend);
   }
 
-  /** Sets the level of need k of the live members to 0. */
-  private resetNeed(c: number, k: number): void {
-    const b = c * M;
-    for (let i = 0; i < this.size[c]!; i++) this.memberNeed[(b + i) * NEED_COUNT + k] = 0;
-  }
-
-  /** A visit ended. A sub cohort walks back to its group when the group is still airside, anything else carries on airside. */
-  private afterVisit(g: number, c: number): void {
-    this.target[c] = -1;
-    const p = this.parent[c]!;
-    if (this.flags[c]! & FLAG_SUB && this.canRejoin(c, p)) {
-      this.walkTo(g, c, this.hereNode(g, c), this.hereNode(g, p), Stage.Rejoin);
+  /**
+   * A visit ended. With members of its group waiting, the passenger walks back to them. When none is (the whole group
+   * is away), the group gathers where this passenger stands instead, as a group of one carries on from its visit point.
+   */
+  private afterVisit(g: number, q: number): void {
+    const s = this.passengers;
+    const c = s.group[q]!;
+    s.target[q] = -1;
+    s.node[q] = -1;
+    if (this.size[c]! - this.away[c]! > 0) {
+      s.visit[q] = VISIT.Back;
+      this.paxWalk(g, q, this.paxHere(g, q), this.hereNode(g, c));
       return;
     }
-    this.stage[c] = Stage.Airside;
-    this.schedule(c, this.tick + STEP);
+    if (s.walkStart[q]! >= 0) {
+      this.walkFromX[c] = s.fromX[q]!;
+      this.walkFromY[c] = s.fromY[q]!;
+      this.walkToX[c] = s.toX[q]!;
+      this.walkToY[c] = s.toY[q]!;
+      this.walkStart[c] = s.walkStart[q]!;
+      this.node[c] = -1;
+      this.flags[c] = this.flags[c]! | FLAG_AT_VISIT;
+    }
+    this.home(q);
   }
 
-  /** True when `p` is a live airside main cohort of the same flight with room for the members of sub cohort `c`. */
-  private canRejoin(c: number, p: number): boolean {
-    return (
-      p >= 0 &&
-      this.stage[p] === Stage.Airside &&
-      this.flight[p] === this.flight[c] &&
-      !(this.flags[p]! & FLAG_SUB) &&
-      this.size[p]! + this.size[c]! <= M
-    );
-  }
-
-  /** A sub cohort reached its group: its members are appended and the slot is freed. Otherwise it carries on airside on its own. */
-  private rejoin(c: number): void {
-    const p = this.parent[c]!;
-    if (!this.canRejoin(c, p)) {
-      this.stage[c] = Stage.Airside;
-      this.schedule(c, this.tick + STEP);
-      return;
-    }
-    this.bringNeeds(p);
-    this.bringNeeds(c);
-    const dst = p * M + this.size[p]!;
-    const src = c * M;
-    for (let i = 0; i < this.size[c]!; i++) {
-      this.memberSeed[dst + i] = this.memberSeed[src + i]!;
-      this.memberSat[dst + i] = this.memberSat[src + i]!;
-      for (let k = 0; k < NEED_COUNT; k++) this.memberNeed[(dst + i) * NEED_COUNT + k] = this.memberNeed[(src + i) * NEED_COUNT + k]!;
-    }
-    this.size[p] = this.size[p]! + this.size[c]!;
-    this.syncFlags(p);
-    this.syncSat(p);
-    this.free(c);
+  /** The passenger is back with its group. */
+  private home(q: number): void {
+    const s = this.passengers;
+    s.visit[q] = VISIT.None;
+    s.mode[q] = PAX_MODE.Dwelling;
+    s.walkStart[q] = -1;
+    this.away[s.group[q]!]--;
   }
 
   /** Records the walk between two nodes of the grid, or no walk when either id is not a node. */
@@ -2231,6 +2633,10 @@ export class Cohorts {
     this.walkToX[c] = wg.nodeX[to]!;
     this.walkToY[c] = wg.nodeY[to]!;
     this.walkStart[c] = this.tick;
+    for (let i = 0; i < this.size[c]!; i++) {
+      const q = this.pax[c * M + i]!;
+      if (q >= 0) this.paxTrail[q] = -1;
+    }
   }
 
   private gridId(g: number): number {
@@ -2283,18 +2689,7 @@ export class Cohorts {
       bags: this.bags, spendBudget: this.spendBudget, satisfaction: this.satisfaction, recipeSeed: this.recipeSeed,
       flags: this.flags, building: this.building, next: this.next,
       walkFromX: this.walkFromX, walkFromY: this.walkFromY, walkToX: this.walkToX, walkToY: this.walkToY, walkStart: this.walkStart,
-      needTick: this.needTick, parent: this.parent, waitStart: this.waitStart, target: this.target, visitNeed: this.visitNeed,
-      serial: this.serial, born: this.born,
-    };
-  }
-
-  /** Member arrays packed up to `hi` blocks. */
-  private memberArrays(): Record<string, SlotArray> {
-    const n = this.hi * M;
-    return {
-      memberSeed: this.memberSeed.subarray(0, n),
-      memberSat: this.memberSat.subarray(0, n),
-      memberNeed: this.memberNeed.subarray(0, n * NEED_COUNT),
+      needTick: this.needTick, waitStart: this.waitStart, serial: this.serial, born: this.born,
     };
   }
 
@@ -2302,8 +2697,7 @@ export class Cohorts {
     const arrays: Record<string, string> = {};
     const slots = this.slotArrays();
     for (const k of Object.keys(slots)) arrays[k] = packTyped(slots[k].subarray(0, this.hi));
-    const members = this.memberArrays();
-    for (const k of Object.keys(members)) arrays[k] = packTyped(members[k]);
+    arrays.pax = packTyped(this.pax.subarray(0, this.hi * M));
     arrays.wheelHead = packTyped(this.wheelHead);
     arrays.flBoarded = packTyped(this.flBoarded);
     arrays.flGate = packTyped(this.flGate);
@@ -2313,6 +2707,7 @@ export class Cohorts {
       hi: this.hi, freeHead: this.freeHead, rng: this.rng.getState(), arrays,
       day: packTyped(this.day), ringSum: packTyped(this.ringSum), ringCount: packTyped(this.ringCount), ringHead: this.ringHead,
       arr: [this.arrGenerated, this.arrExited, this.arrStranded, this.arrActive], arrRng: this.arrRng.getState(),
+      passengers: this.passengers.saveState(),
     };
   }
 
@@ -2326,6 +2721,10 @@ export class Cohorts {
     this.ensureOccupancy();
     this.sampleCacheVersion = -1;
     this.trailNode.fill(-1);
+    this.paxTrail.fill(-1);
+    this.pax.fill(-1);
+    this.away.fill(0);
+    this.passengers.loadState(s?.passengers);
     if (!s) {
       this.generated = 0;
       this.boarded = 0;
@@ -2375,10 +2774,11 @@ export class Cohorts {
       const a = slots[k];
       if (s.arrays[k] !== undefined) unpackInto(s.arrays[k], a, a.constructor as SlotCtor);
     }
-    const members = this.memberArrays();
-    for (const k of Object.keys(members)) {
-      const a = members[k];
-      if (s.arrays[k] !== undefined) unpackInto(s.arrays[k], a, a.constructor as SlotCtor);
+    if (s.arrays.pax !== undefined) unpackInto(s.arrays.pax, this.pax, Int32Array);
+    const ps = this.passengers;
+    for (let q = 0; q < ps.hi; q++) {
+      const v = ps.visit[q];
+      if (v === VISIT.ToVisit || v === VISIT.Queue || v === VISIT.Visit || v === VISIT.Back) this.away[ps.group[q]!]++;
     }
     unpackInto(s.arrays.wheelHead, this.wheelHead, Int32Array);
     unpackInto(s.arrays.flBoarded, this.flBoarded, Int32Array);
@@ -2411,21 +2811,14 @@ export class Cohorts {
       acc = foldU32(acc, this.walkStart[c]);
       acc = foldU32(acc, this.flags[c]);
       acc = foldU32(acc, this.needTick[c]);
-      acc = foldU32(acc, this.parent[c]);
       acc = foldU32(acc, this.waitStart[c]);
-      acc = foldU32(acc, this.target[c]);
-      acc = foldU32(acc, this.visitNeed[c]);
       acc = foldU32(acc, this.serial[c]);
       acc = foldU32(acc, this.born[c]);
       acc = foldU32(acc, this.satisfaction[c]);
       if (this.stage[c] === Stage.Free) continue;
-      const b = c * M;
-      for (let i = 0; i < this.size[c]; i++) {
-        acc = foldU32(acc, this.memberSeed[b + i]);
-        for (let k = 0; k < NEED_COUNT; k++) acc = foldU32(acc, this.memberNeed[(b + i) * NEED_COUNT + k]);
-        acc = foldU32(acc, this.memberSat[b + i]);
-      }
+      for (let i = 0; i < this.size[c]!; i++) acc = foldU32(acc, this.pax[c * M + i]!);
     }
+    acc = this.passengers.hash(acc);
     for (let k = 0; k < this.day.length; k++) acc = foldU32(acc, Math.round(this.day[k]!) >>> 0);
     acc = foldU32(acc, this.ringHead);
     acc = foldU32(acc, this.arrGenerated);

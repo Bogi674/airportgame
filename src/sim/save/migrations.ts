@@ -13,9 +13,10 @@ import { nodeCells } from '@shared/baggageNodes';
 import type { BagNodeSpec } from '@shared/baggageNodes';
 import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT, type ServiceSave } from '../terminal/serviceNodes';
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits';
+import { migratePassengers49 } from './paxMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 48;
+export const SAVE_VERSION = 49;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -527,6 +528,12 @@ export function migrate(raw: unknown): SaveData {
   if (save.version < 48) {
     alignBuildings(save as { airfield?: unknown; business?: unknown; baggage?: unknown });
     save.version = 48;
+  }
+  // Version 48 to 49: individual passengers (PX6, owner 2026-12-02). Cohort member blocks move into the passenger store
+  // and sub cohorts on a visit become per passenger visits, see migratePassengers49.
+  if (save.version < 49) {
+    migratePassengers49(save as { tick?: number; cohorts?: unknown; business?: unknown });
+    save.version = 49;
   }
   return save as SaveData;
 }

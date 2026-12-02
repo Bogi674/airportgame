@@ -1,5 +1,6 @@
 {
   "capacity": 200000,
+  "passengers": { "note": "Individual passenger store (PX6). capacity: passenger slots allocated once; a group that does not fit waits at the curb or the aircraft and spawns once slots free.", "capacity": 65536 },
   "maxGroup": 6,
   "arrivalSpread": 0.25,
   "boardingHoldS": 600,

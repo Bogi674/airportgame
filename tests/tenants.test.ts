@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AIRCRAFT } from "@data/aircraft";
-import { PROFILES, TENANTS } from "@data/index";
+import { TENANTS } from "@data/index";
 import { NEED_COUNT } from "@data/schemas/needs";
 import { TENANT_CATEGORY_KEYS } from "@data/schemas/tenants";
 import {
@@ -25,7 +25,6 @@ import {
 const CAT = (k: (typeof TENANT_CATEGORY_KEYS)[number]): number =>
   TENANT_CATEGORY_KEYS.indexOf(k);
 const WIDE = AIRCRAFT.findIndex((a) => a.id === "a320neo");
-const M = PROFILES.maxGroup;
 const HUNGER = 0;
 
 function terminalSim(seed?: string): Sim {
@@ -329,7 +328,7 @@ describe("rent and sales", () => {
     }
     expect(c).toBeGreaterThanOrEqual(0);
     for (let m = 0; m < co.size[c]!; m++)
-      co.memberNeed[(c * M + m) * NEED_COUNT + HUNGER] = 5000;
+      co.passengers.need[co.paxOf(c, m) * NEED_COUNT + HUNGER] = 5000;
     for (let t = 0; t < 6000 && unit.salesToday === 0; t++) sim.step();
     expect(unit.salesToday).toBeGreaterThan(0);
   });

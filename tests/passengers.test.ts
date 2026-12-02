@@ -1,0 +1,312 @@
+import { describe, expect, it } from 'vitest';
+import { AIRCRAFT } from '@data/aircraft';
+import { PROFILES } from '@data/index';
+import { NEED_COUNT } from '@data/schemas/needs';
+import { HASH_INIT } from '@sim/hash';
+import { Stage } from '@sim/cohorts/cohorts';
+import { PAX_MODE, PAX_WHEEL, PassengerStore, VISIT } from '@sim/cohorts/passengers';
+import { migratePassengers49 } from '@sim/save/paxMigration';
+import { packTyped, unpackTyped } from '@sim/save/pack';
+import type { ServiceSave } from '@sim/terminal/serviceNodes';
+import type { Sim } from '@sim/sim';
+import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
+
+const M = PROFILES.maxGroup;
+const WIDE = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
+
+describe('passenger store', () => {
+  it('allocates every slot once, returns -1 when full and reuses freed slots', () => {
+    const s = new PassengerStore();
+    for (let i = 0; i < s.cap; i++) expect(s.alloc(0, 0)).toBe(i);
+    expect(s.alloc(0, 0)).toBe(-1);
+    expect(s.spare()).toBe(0);
+    s.free(7);
+    s.free(3);
+    expect(s.mode[3]).toBe(PAX_MODE.Free);
+    expect(s.alloc(5, 2)).toBe(3);
+    expect(s.group[3]).toBe(5);
+    expect(s.member[3]).toBe(2);
+    expect(s.alloc(1, 0)).toBe(7);
+    expect(s.alloc(1, 0)).toBe(-1);
+  });
+
+  it('wakes a scheduled passenger from its bucket and unlinks it', () => {
+    const s = new PassengerStore();
+    const a = s.alloc(0, 0);
+    const b = s.alloc(0, 1);
+    s.schedule(a, 100, 0);
+    s.schedule(b, 100, 0);
+    const bucket = 100 / 5;
+    expect(s.wheelHead[bucket]).toBe(b);
+    expect(s.next[b]).toBe(a);
+    s.unlink(b);
+    expect(s.wheelHead[bucket]).toBe(a);
+    // Never before the next beat.
+    s.schedule(b, 1, 50);
+    expect(s.timer[b]).toBe(55);
+    expect(s.wheelHead.length).toBe(PAX_WHEEL);
+  });
+
+  it('saves and loads to the same hash', () => {
+    const s = new PassengerStore();
+    for (let i = 0; i < 40; i++) {
+      const p = s.alloc(i >> 1, i & 1);
+      s.seed[p] = 1000 + i;
+      s.need[p * NEED_COUNT + 1] = 7 * i;
+      s.sat[p] = 100 - i;
+      s.x[p] = i * 0.5;
+      s.y[p] = -i * 0.25;
+      if (i % 3 === 0) {
+        s.visit[p] = VISIT.ToVisit;
+        s.schedule(p, 30 + i, 0);
+      }
+    }
+    s.free(11);
+    const t = new PassengerStore();
+    t.loadState(JSON.parse(JSON.stringify(s.saveState())));
+    expect(t.hash(HASH_INIT)).toBe(s.hash(HASH_INIT));
+    expect(t.alloc(0, 0)).toBe(11);
+    t.y[0] = 1;
+    expect(t.hash(HASH_INIT)).not.toBe(s.hash(HASH_INIT));
+  });
+});
+
+/** A cohorts save of version 48 with the given cohorts, for the migration alone. */
+function v48(cohorts: { stage: number; size: number; flags?: number; parent?: number; timer?: number; node?: number; target?: number; visitNeed?: number }[]): {
+  tick: number;
+  cohorts: { hi: number; freeHead: number; arrays: Record<string, string>; passengers?: { hi: number; arrays: Record<string, string> } };
+  business: { service: ServiceSave[] };
+} {
+  const hi = cohorts.length;
+  const field = <T extends Int32Array | Uint8Array | Uint32Array | Int16Array | Uint16Array>(a: T, f: (c: (typeof cohorts)[number], i: number) => number): string => {
+    cohorts.forEach((c, i) => (a[i] = f(c, i)));
+    return packTyped(a);
+  };
+  const seeds = new Uint32Array(hi * M);
+  const sat = new Uint8Array(hi * M);
+  for (let i = 0; i < hi * M; i++) {
+    seeds[i] = 5000 + i;
+    sat[i] = 90;
+  }
+  const wheel = new Int32Array(PAX_WHEEL).fill(-1);
+  const next = new Int32Array(hi).fill(-1);
+  cohorts.forEach((c, i) => {
+    if (c.stage === Stage.VisitQueue) return;
+    const b = Math.ceil((c.timer ?? 1000) / 5) & (PAX_WHEEL - 1);
+    next[i] = wheel[b]!;
+    wheel[b] = i;
+  });
+  return {
+    tick: 900,
+    cohorts: {
+      hi,
+      freeHead: -1,
+      arrays: {
+        stage: field(new Uint8Array(hi), (c) => c.stage),
+        size: field(new Uint8Array(hi), (c) => c.size),
+        flags: field(new Uint8Array(hi), (c) => c.flags ?? 0),
+        parent: field(new Int32Array(hi), (c) => c.parent ?? -1),
+        timer: field(new Int32Array(hi), (c) => c.timer ?? 1000),
+        node: field(new Int32Array(hi), (c) => c.node ?? -1),
+        target: field(new Int32Array(hi), (c) => c.target ?? -1),
+        visitNeed: field(new Uint8Array(hi), (c) => c.visitNeed ?? 0),
+        needTick: packTyped(new Int32Array(hi).fill(899)),
+        next: packTyped(next),
+        wheelHead: packTyped(wheel),
+        memberSeed: packTyped(seeds),
+        memberSat: packTyped(sat),
+        memberNeed: packTyped(new Uint16Array(hi * M * NEED_COUNT)),
+      },
+    },
+    business: { service: [] },
+  };
+}
+
+describe('save version 49 migration', () => {
+  it('moves the members of groups past the curb into the store and leaves groups at the curb to spawn later', () => {
+    const save = v48([
+      { stage: Stage.Airside, size: 2 },
+      { stage: Stage.Curb, size: 3 },
+      { stage: Stage.Security, size: 1 },
+    ]);
+    migratePassengers49(save);
+    const ps = save.cohorts.passengers!;
+    expect(ps.hi).toBe(3);
+    const pax = unpackTyped(save.cohorts.arrays.pax!, Int32Array);
+    const seed = unpackTyped(ps.arrays.seed!, Uint32Array);
+    const group = unpackTyped(ps.arrays.group!, Int32Array);
+    expect(Array.from(pax.subarray(0, 2))).toEqual([0, 1]);
+    expect(pax[M]).toBe(-1);
+    expect(pax[2 * M]).toBe(2);
+    expect(seed[1]).toBe(5001);
+    expect(seed[2]).toBe(5000 + 2 * M);
+    expect(Array.from(group)).toEqual([0, 0, 2]);
+    expect(save.cohorts.arrays.memberSeed).toBeUndefined();
+    expect(save.cohorts.arrays.parent).toBeUndefined();
+  });
+
+  it('a sub cohort at a visit point joins its waiting group as a passenger on a visit, and its slot is freed', () => {
+    const save = v48([
+      { stage: Stage.Airside, size: 2 },
+      { stage: Stage.Visit, size: 1, flags: 1, parent: 0, timer: 1500, target: 321, visitNeed: 0 },
+    ]);
+    migratePassengers49(save);
+    const ps = save.cohorts.passengers!;
+    const stage = unpackTyped(save.cohorts.arrays.stage!, Uint8Array);
+    const size = unpackTyped(save.cohorts.arrays.size!, Uint8Array);
+    const pax = unpackTyped(save.cohorts.arrays.pax!, Int32Array);
+    expect(stage[1]).toBe(Stage.Free);
+    expect(save.cohorts.freeHead).toBe(1);
+    expect(size[0]).toBe(3);
+    const q = pax[2]!;
+    expect(q).toBe(2);
+    expect(unpackTyped(ps.arrays.visit!, Uint8Array)[q]).toBe(VISIT.Visit);
+    expect(unpackTyped(ps.arrays.target!, Int32Array)[q]).toBe(321);
+    expect(unpackTyped(ps.arrays.timer!, Int32Array)[q]).toBe(1500);
+    expect(unpackTyped(ps.arrays.seed!, Uint32Array)[q]).toBe(5000 + M);
+    expect(unpackTyped(ps.arrays.wheelHead!, Int32Array)[1500 / 5]).toBe(q);
+    // The freed slot left the cohort wheel.
+    expect(unpackTyped(save.cohorts.arrays.wheelHead!, Int32Array)[1500 / 5]).toBe(-1);
+  });
+
+  it('a sub cohort whose group left becomes a group of its own waiting airside for its members', () => {
+    const save = v48([
+      { stage: Stage.ToGate, size: 2 },
+      { stage: Stage.Rejoin, size: 2, flags: 1, parent: 0, timer: 1200 },
+    ]);
+    migratePassengers49(save);
+    const stage = unpackTyped(save.cohorts.arrays.stage!, Uint8Array);
+    const flags = unpackTyped(save.cohorts.arrays.flags!, Uint8Array);
+    const ps = save.cohorts.passengers!;
+    expect(stage[1]).toBe(Stage.Airside);
+    expect(flags[1]! & 1).toBe(0);
+    const group = unpackTyped(ps.arrays.group!, Int32Array);
+    const visit = unpackTyped(ps.arrays.visit!, Uint8Array);
+    expect(Array.from(group)).toEqual([0, 0, 1, 1]);
+    expect(Array.from(visit)).toEqual([VISIT.None, VISIT.None, VISIT.Back, VISIT.Back]);
+  });
+
+  it('a sub cohort in a toilet queue hands its place to its first member and the others walk back to the queue', () => {
+    const save = v48([
+      { stage: Stage.Airside, size: 1 },
+      { stage: Stage.VisitQueue, size: 2, flags: 1, parent: 0, node: 0, visitNeed: 2 },
+    ]);
+    const slots = 4;
+    const qCohort = new Int32Array(slots).fill(-1);
+    qCohort[0] = 1;
+    const qSize = new Int32Array(slots);
+    qSize[0] = 2;
+    save.business.service.push({
+      count: 1,
+      queueLen: packTyped(Int32Array.of(2)),
+      busyUntil: packTyped(Int32Array.of(0)),
+      serving: packTyped(Int32Array.of(-1)),
+      servingSize: packTyped(Int32Array.of(0)),
+      qCohort: packTyped(qCohort),
+      qSize: packTyped(qSize),
+      qHead: packTyped(Uint16Array.of(0)),
+      qCount: packTyped(Uint16Array.of(1)),
+      evictedCount: 0,
+      evicted: packTyped(new Int32Array(0)),
+    });
+    migratePassengers49(save);
+    const ps = save.cohorts.passengers!;
+    const visit = unpackTyped(ps.arrays.visit!, Uint8Array);
+    const node = unpackTyped(ps.arrays.node!, Int32Array);
+    expect(Array.from(visit)).toEqual([VISIT.None, VISIT.Queue, VISIT.ToVisit]);
+    expect(node[2]).toBe(0);
+    const sn = save.business.service[0]!;
+    expect(unpackTyped(sn.qCohort, Int32Array)[0]).toBe(PROFILES.capacity + 1);
+    expect(unpackTyped(sn.qSize, Int32Array)[0]).toBe(1);
+    expect(unpackTyped(sn.queueLen, Int32Array)[0]).toBe(1);
+  });
+});
+
+/** A terminal with a long departure so groups walk, queue and wait airside. */
+function busySim(seed?: string): Sim {
+  const sim = ownedSim(seed);
+  buildTestAirport(sim);
+  expect(buildTestTerminal(sim, { checkIn: 2, security: 1, gateDesk: 2 })).toEqual([]);
+  expect(sim.traffic.scheduleArrival(WIDE, sim.traffic.nowTick + 100, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
+  return sim;
+}
+
+describe('passenger positions', () => {
+  it('walking members go single file, each at most trailStepM behind the one ahead', () => {
+    const sim = busySim('FILE');
+    const co = sim.cohorts;
+    const s = co.passengers;
+    const gap = PROFILES.walkSample.trailStepM;
+    let checked = 0;
+    for (let t = 0; t < 4000 && checked < 20; t++) {
+      sim.step();
+      // The tick just run placed the cohorts whose slot is that tick modulo 5.
+      for (let c = (sim.tick - 1) % 5; c < co.hi; c += 5) {
+        if (co.size[c]! < 2 || !co.spawned(c) || co.away[c] !== 0) continue;
+        let walkers = 0;
+        for (let m = 0; m < co.size[c]!; m++) if (s.mode[co.paxOf(c, m)] === PAX_MODE.Walking) walkers++;
+        if (walkers !== co.size[c]) continue;
+        for (let m = 1; m < co.size[c]!; m++) {
+          const a = co.paxOf(c, m - 1);
+          const b = co.paxOf(c, m);
+          const d = Math.hypot(s.x[a]! - s.x[b]!, s.y[a]! - s.y[b]!);
+          expect(d).toBeLessThanOrEqual(gap + 1e-3);
+        }
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('queued members of a line each take a spot of their own', () => {
+    const sim = busySim('LINE');
+    const co = sim.cohorts;
+    const s = co.passengers;
+    let checked = 0;
+    for (let t = 0; t < 4000 && checked < 10; t++) {
+      sim.step();
+      const t0 = sim.business.serviceTable(sim.business.grids[0]!.id);
+      if (!t0) continue;
+      for (let k = (sim.tick - 1) % 5; k < t0.count; k += 5) {
+        if (t0.qLineLen[k]! === 0 || t0.qCount[k]! === 0) continue;
+        const spots = new Set<string>();
+        let members = 0;
+        for (let i = 0; i < t0.qCount[k]!; i++) {
+          const c = t0.qCohort[k * t0.slots + ((t0.qHead[k]! + i) % t0.slots)]!;
+          if (c >= co.paxBase || !co.spawned(c)) continue;
+          for (let m = 0; m < co.size[c]!; m++) {
+            const q = co.paxOf(c, m);
+            expect(s.mode[q]).toBe(PAX_MODE.Queued);
+            spots.add(`${s.x[q]},${s.y[q]}`);
+            members++;
+          }
+        }
+        if (members < 2) continue;
+        expect(spots.size).toBe(members);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('every live passenger belongs to a live group that lists it, and the store count matches', () => {
+    const sim = busySim('BOOKS');
+    const co = sim.cohorts;
+    const s = co.passengers;
+    for (let t = 0; t < 3000; t++) sim.step();
+    let members = 0;
+    for (let c = 0; c < co.hi; c++) {
+      if (co.stage[c] === Stage.Free || !co.spawned(c)) continue;
+      for (let m = 0; m < co.size[c]!; m++) {
+        const q = co.paxOf(c, m);
+        expect(s.group[q]).toBe(c);
+        expect(s.member[q]).toBe(m);
+        members++;
+      }
+    }
+    let orphans = 0;
+    for (let q = 0; q < s.hi; q++) if (s.visit[q] === VISIT.Orphan) orphans++;
+    expect(members).toBeGreaterThan(0);
+    expect(s.live).toBe(members + orphans);
+  });
+});

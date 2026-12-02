@@ -133,7 +133,7 @@ export function buildOverlayData(
     if (people.building[c] !== index) continue;
     const st = people.stage[c]!;
     let cell = -1;
-    if (st === Stage.CheckIn || st === Stage.Security || st === Stage.Gate || st === Stage.VisitQueue || st === Stage.Immigration || st === Stage.Customs || st === Stage.Emigration || st === Stage.SecExit) {
+    if (st === Stage.CheckIn || st === Stage.Security || st === Stage.Gate || st === Stage.Immigration || st === Stage.Customs || st === Stage.Emigration || st === Stage.SecExit) {
       const node = people.node[c]!;
       if (node >= 0 && node < sn.count) cell = queueCellOf(sn, node, c, out.nodeCell[node]!, grid);
     } else if (st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.ToGate) {
@@ -142,8 +142,8 @@ export function buildOverlayData(
       else if (st === Stage.ToCheckIn && firstCheckIn >= 0) cell = out.nodeCell[firstCheckIn]!;
       else if (st === Stage.ToSecurity && firstSecurity >= 0) cell = out.nodeCell[firstSecurity]!;
       else if (st === Stage.ToGate && firstGate >= 0) cell = out.nodeCell[firstGate]!;
-    } else if (st === Stage.ToVisit || st === Stage.Visit || st === Stage.Rejoin || st === Stage.ToLounge) {
-      // No service node: the walkers and the visitors count at the cell of the node they walk to.
+    } else if (st === Stage.ToLounge) {
+      // No service node: the walkers count at the cell of the node they walk to.
       if (people.walkStart[c]! >= 0) cell = (people.walkToY[c]! - grid.y0) * grid.w + (people.walkToX[c]! - grid.x0);
       else if (firstGate >= 0) cell = out.nodeCell[firstGate]!;
     } else if (arrivalStage(st)) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
+import { PROFILES } from '@data/index';
 import { Sim } from '@sim/sim';
 import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { packTyped, unpackTyped } from '@sim/save/pack';
@@ -10,6 +11,35 @@ import { SERVICE_KEYS, type ServiceSave } from '@sim/terminal/serviceNodes';
 import { terminalIssues } from '@shared/terminalRooms';
 import { cellIndex, ensureCells, gridOnLevel, newGrid } from '@shared/terminalOps';
 import { buildArrivalTerminal, buildTestAirport, buildTestControlRoom, buildTestTerminal, ownedSim, run, OPTIONS } from './helpers';
+
+type MigratedCohorts = { hi: number; arrays: Record<string, string>; passengers: { hi: number; arrays: Record<string, string> } };
+
+/**
+ * Checks the passenger store a migration to version 49 built: one passenger per member of every group past the curb,
+ * seeded from its group's recipe, at full satisfaction and listed in the group's member block. Returns how many.
+ */
+function expectMigratedPassengers(co: MigratedCohorts): number {
+  const ps = co.passengers;
+  const recipe = unpackTyped(co.arrays.recipeSeed!, Uint32Array);
+  const stage = unpackTyped(co.arrays.stage!, Uint8Array);
+  const size = unpackTyped(co.arrays.size!, Uint8Array);
+  const pax = unpackTyped(co.arrays.pax!, Int32Array);
+  const seed = unpackTyped(ps.arrays.seed!, Uint32Array);
+  const sat = unpackTyped(ps.arrays.sat!, Uint8Array);
+  const group = unpackTyped(ps.arrays.group!, Int32Array);
+  const member = unpackTyped(ps.arrays.member!, Uint8Array);
+  const m = PROFILES.maxGroup;
+  for (let q = 0; q < ps.hi; q++) {
+    expect(seed[q]).toBe(memberSeedOf(recipe[group[q]!]!, member[q]!));
+    expect(sat[q]).toBe(100);
+    expect(pax[group[q]! * m + member[q]!]).toBe(q);
+  }
+  let members = 0;
+  for (let c = 0; c < co.hi; c++) if (stage[c]! > Stage.Curb && stage[c]! !== Stage.Missed && stage[c]! !== Stage.Boarded) members += size[c]!;
+  expect(ps.hi).toBe(members);
+  return ps.hi;
+}
+
 
 function prepared(): Sim {
   const sim = ownedSim();
@@ -162,7 +192,8 @@ describe('saves', () => {
       delete sg.fixtureMode;
     });
     expect(lanes.length).toBeGreaterThan(0);
-    for (const k of ['walkStart', 'needTick', 'parent', 'waitStart', 'target', 'visitNeed', 'memberSeed', 'memberNeed', 'memberSat']) delete data.cohorts.arrays[k];
+    for (const k of ['walkStart', 'needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
+    delete (data.cohorts as { passengers?: unknown }).passengers;
     const out = migrate(data) as unknown as typeof data;
     expect(out.version).toBe(SAVE_VERSION);
     const walkStart = unpackTyped(out.cohorts.arrays.walkStart!, Int32Array);
@@ -177,10 +208,7 @@ describe('saves', () => {
       expect(unpackTyped(sg.fixtureLevel!, Uint8Array)[cell]).toBe(1);
       expect(unpackTyped(sg.fixtureMode!, Uint8Array)[cell]).toBe(0);
     }
-    const seeds = unpackTyped(out.cohorts.arrays.memberSeed!, Uint32Array);
-    const recipe = unpackTyped(out.cohorts.arrays.recipeSeed!, Uint32Array);
-    expect(seeds[0]).toBe(memberSeedOf(recipe[0]!, 0));
-    expect(unpackTyped(out.cohorts.arrays.parent!, Int32Array)[0]).toBe(-1);
+    expectMigratedPassengers(out.cohorts as MigratedCohorts);
     const c = new Sim(sim.seed, OPTIONS);
     c.restore(out);
     expect(c.cohorts.hi).toBe(out.cohorts.hi);
@@ -230,17 +258,12 @@ describe('saves', () => {
       cohorts: { hi: number; arrays: Record<string, string> };
     };
     data.version = 28;
-    for (const k of ['needTick', 'parent', 'waitStart', 'target', 'visitNeed', 'memberSeed', 'memberNeed', 'memberSat']) delete data.cohorts.arrays[k];
-    const out = migrate(data) as unknown as { version: number; cohorts: { hi: number; arrays: Record<string, string> } };
+    for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
+    delete (data.cohorts as { passengers?: unknown }).passengers;
+    const out = migrate(data) as unknown as { version: number; cohorts: MigratedCohorts };
     expect(out.version).toBe(SAVE_VERSION);
     expect(out.cohorts.hi).toBeGreaterThan(0);
-    const seeds = unpackTyped(out.cohorts.arrays.memberSeed!, Uint32Array);
-    const sat = unpackTyped(out.cohorts.arrays.memberSat!, Uint8Array);
-    const recipe = unpackTyped(out.cohorts.arrays.recipeSeed!, Uint32Array);
-    const parent = unpackTyped(out.cohorts.arrays.parent!, Int32Array);
-    expect(seeds[0]).toBe(memberSeedOf(recipe[0]!, 0));
-    expect(sat[0]).toBe(100);
-    expect(parent[0]).toBe(-1);
+    expect(expectMigratedPassengers(out.cohorts)).toBeGreaterThan(0);
   });
 
   it('a version 28 save with a slow member gets the slow flag on migration', () => {
@@ -254,6 +277,8 @@ describe('saves', () => {
       cohorts: { hi: number; arrays: Record<string, string> };
     };
     data.version = 28;
+    delete data.cohorts.arrays.pax;
+    delete (data.cohorts as { passengers?: unknown }).passengers;
     const traits = new Float64Array(TRAIT_COUNT);
     let slowRecipe = 0;
     while (true) {

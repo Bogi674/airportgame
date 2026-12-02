@@ -17,6 +17,7 @@ const profile = z.strictObject({
 export const profilesSchema = z
   .strictObject({
     capacity: z.number().int().positive(),
+    passengers: z.strictObject({ note: z.string(), capacity: z.number().int().positive() }),
     maxGroup: z.number().int().positive(),
     sampleCap: z.number().int().positive(),
     walkSample: z.strictObject({

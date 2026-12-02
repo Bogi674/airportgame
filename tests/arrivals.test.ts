@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT, standGeometry } from '@data/aircraft';
-import { ARRIVALS, NEEDS, PROFILES } from '@data/index';
+import { ARRIVALS, NEEDS } from '@data/index';
 import { Sim } from '@sim/sim';
 import { DAY, Stage, arrivalStage } from '@sim/cohorts/cohorts';
 import { FIXTURE_KEYS, TICKS_PER_MINUTE } from '@shared/business';
@@ -395,7 +395,8 @@ describe('baggage claim (T20 slice 7)', () => {
     const co = sim.cohorts;
     const c = arrivalSlots(sim)[0]!;
     co.profile[c] = PROFILE_KEYS.indexOf('business');
-    const before = co.memberSat[c * PROFILES.maxGroup]!;
+    expect(co.spawn(c)).toBe(true);
+    const before = co.passengers.sat[co.paxOf(c, 0)]!;
     const members = co.size[c]!;
     const wait = gameSecondsToTicks(900);
     const queueBefore = co.day[DAY.PenQueue]!;
@@ -405,7 +406,7 @@ describe('baggage claim (T20 slice 7)', () => {
     co.stage[c] = Stage.Claim;
     (co as unknown as { leaveClaim(c: number, missing: boolean): void }).leaveClaim(c, false);
     const points = Math.round(5 * NEEDS.satisfaction.queuePerMin);
-    expect(before - co.memberSat[c * PROFILES.maxGroup]!).toBe(points);
+    expect(before - co.passengers.sat[co.paxOf(c, 0)]!).toBe(points);
     expect(co.day[DAY.PenQueue]! - queueBefore).toBe(points * members);
     expect(co.day[DAY.ClaimWaitS]! - waitBefore).toBeCloseTo(900, -1);
     expect(co.day[DAY.ClaimCount]! - countBefore).toBe(1);

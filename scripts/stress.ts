@@ -256,6 +256,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
   let peakHi = 0;
   let peakLive = 0;
   let peakPeople = 0;
+  let peakStore = 0;
   let peakArr = 0;
   let peakHired = 0;
   let peakOnDuty = 0;
@@ -278,6 +279,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
       for (let c = 0; c < sim.cohorts.hi; c++) if (sim.cohorts.stage[c] !== 0) live++;
       if (live > peakLive) peakLive = live;
       if (sim.cohorts.active > peakPeople) peakPeople = sim.cohorts.active;
+      if (sim.cohorts.passengers.live > peakStore) peakStore = sim.cohorts.passengers.live;
     }
     // Staff are counted outside the timed section too, every 500 ticks.
     if (hasTerminal && t % 500 === 0) {
@@ -321,7 +323,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
     console.log(`  arrivals peak ${peakArr} people, exited ${co.arrExited}, stranded ${co.arrStranded}`);
   }
   if (s.peopleTerminal) {
-    console.log(`  people peak ${peakLive} cohorts, ${peakPeople} people`);
+    console.log(`  people peak ${peakLive} cohorts, ${peakPeople} people, ${peakStore} individual passengers in the store`);
     peopleReport[s.name] = { cohorts: peakLive, people: peakPeople };
   }
   if (hasTerminal) console.log(`  staff peak ${peakHired} hired, ${peakOnDuty} on duty`);

@@ -859,7 +859,7 @@ describe('snapshot sample of cohort positions', () => {
       for (let i = 0; i < cohortEntries(views); i++) {
         if (views.peopleMode[i] !== PEOPLE_MODE.Seated) continue;
         const c = views.peopleId[i]!;
-        expect([Stage.Airside, Stage.Visit]).toContain(sim.cohorts.stage[c]);
+        expect(sim.cohorts.stage[c]).toBe(Stage.Airside);
         // The entry stands at the middle of a run of size seats of one row, and no seat holds two groups.
         const size = sim.cohorts.size[c]!;
         let found = false;
@@ -1021,9 +1021,15 @@ describe('cohort members', () => {
       const cap = weights.reduce((last, w, k) => (w > 0 ? k + 1 : last), 1);
       expect(co.size[c]).toBeLessThanOrEqual(cap);
       expect(co.satisfaction[c]).toBe(100);
+      // A group spawns its passengers when it reaches the curb.
+      expect(co.spawned(c)).toBe(false);
+      expect(co.spawn(c)).toBe(true);
       for (let i = 0; i < co.size[c]!; i++) {
-        expect(co.memberSeed[c * M + i]).toBe(memberSeedOf(co.recipeSeed[c]!, i));
-        expect(co.memberSat[c * M + i]).toBe(100);
+        const q = co.paxOf(c, i);
+        expect(co.passengers.group[q]).toBe(c);
+        expect(co.passengers.member[q]).toBe(i);
+        expect(co.passengers.seed[q]).toBe(memberSeedOf(co.recipeSeed[c]!, i));
+        expect(co.passengers.sat[q]).toBe(100);
       }
     }
   });
@@ -1051,17 +1057,18 @@ describe('cohort save of members', () => {
     for (let t = 0; t < 1500; t++) a.step();
     const data = JSON.parse(JSON.stringify(a.serialize())) as {
       version: number;
-      cohorts: { arrays: Record<string, string> };
+      cohorts: { arrays: Record<string, string>; passengers?: unknown };
     };
-    for (const k of ['needTick', 'parent', 'waitStart', 'target', 'visitNeed', 'memberSeed', 'memberNeed', 'memberSat']) delete data.cohorts.arrays[k];
+    for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
+    delete data.cohorts.passengers;
     data.version = 27;
     const b = new Sim(a.seed, OPTIONS);
     b.restore(data);
     expect(b.cohorts.hi).toBe(a.cohorts.hi);
     for (let c = 0; c < b.cohorts.hi; c++) {
-      if (b.cohorts.stage[c] === Stage.Free) continue;
+      if (!b.cohorts.spawned(c)) continue;
       for (let i = 0; i < b.cohorts.size[c]!; i++) {
-        expect(b.cohorts.memberSeed[c * PROFILES.maxGroup + i]).toBe(memberSeedOf(b.cohorts.recipeSeed[c]!, i));
+        expect(b.cohorts.passengers.seed[b.cohorts.paxOf(c, i)]).toBe(memberSeedOf(b.cohorts.recipeSeed[c]!, i));
       }
     }
     for (let t = 0; t < 2000; t++) b.step();
