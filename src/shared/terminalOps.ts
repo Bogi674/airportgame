@@ -10,6 +10,7 @@ import {
   TERMINAL_CHUNK,
   TERMINAL_MARGIN,
   WALL,
+  ZONE,
   FIXTURE_ZONES,
   ZONES,
   isShopFixture,
@@ -450,6 +451,12 @@ function cellAt(g: TerminalGrid, x: number, y: number): { floor: number; zone: n
   return i < 0 ? { floor: 0, zone: 0, fixture: 0 } : { floor: g.floor[i], zone: g.zone[i], fixture: g.fixture[i] };
 }
 
+/** Zone a floor cell is painted as, unzoned cells taking their default side. Commercial regions are compared as painted. */
+function sideZone(g: TerminalGrid, i: number): number {
+  if (i < 0) return ZONE.None;
+  return g.zone[i] === 0 ? g.sides?.[i] || ZONE.Public : g.zone[i];
+}
+
 /**
  * Works out what an edit would cost and whether it is allowed, without changing the grid.
  * The sim and the UI previews both call this, so a preview turns red exactly when the sim refuses.
@@ -606,8 +613,10 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
             for (let b = 0; b < across && !endBlocked; b++) {
               const s0 = cellAt(g, cx - ax + b * bx, cy - ay + b * by);
               const s1 = cellAt(g, cx + along * ax + b * bx, cy + along * ay + b * by);
+              const i0 = cellIndex(g, cx - ax + b * bx, cy - ay + b * by);
+              const i1 = cellIndex(g, cx + along * ax + b * bx, cy + along * ay + b * by);
               const open = (c: { floor: number; fixture: number }): boolean => c.floor > 0 && c.fixture === 0;
-              if (!open(s0) || !open(s1) || (s0.zone !== 0 && s1.zone !== 0 && s0.zone !== s1.zone)) endBlocked = true;
+              if (!open(s0) || !open(s1) || sideZone(g, i0) !== sideZone(g, i1)) endBlocked = true;
             }
             if (endBlocked) {
               blocked = blocked ?? { code: 'travelatorEndBlocked' };
@@ -765,6 +774,8 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
   if (e.op === 'wall' && type !== WALL.Wall && type !== WALL.Glass && type !== WALL.Door && type !== WALL.StaffDoor) return none({ code: 'nothingThere' });
   const edgeCost = type === WALL.Wall ? T.wallPerEdge : type === WALL.Glass ? T.glassPerEdge : type === WALL.Door ? T.doorPerEdge : type === WALL.StaffDoor ? T.staffDoorPerEdge : 0;
   const count = horizontal ? x1 - x0 : y1 - y0;
+  // Edges over items are skipped; the first such problem only shows when no edge is written at all.
+  let propProblem: Problem | null = null;
   for (let k = 0; k < count; k++) {
     // A wall only sits next to floor, so its edge is always inside the grid.
     let idx: number;
@@ -787,8 +798,14 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
     if (type !== WALL.None) {
       const ex = horizontal ? x0 + k : e.x0;
       const ey = horizontal ? e.y0 : y0 + k;
-      if (wallCutsProp(g, horizontal, ex, ey)) return none({ code: 'wallCrossesProp' });
-      if ((type === WALL.Door || type === WALL.StaffDoor) && doorFacesProp(g, horizontal, ex, ey)) return none({ code: 'doorOnProp' });
+      if (wallCutsProp(g, horizontal, ex, ey)) {
+        propProblem = propProblem ?? { code: 'wallCrossesProp' };
+        continue;
+      }
+      if ((type === WALL.Door || type === WALL.StaffDoor) && doorFacesProp(g, horizontal, ex, ey)) {
+        propProblem = propProblem ?? { code: 'doorOnProp' };
+        continue;
+      }
     }
     cost += edgeCost;
     const at = idx;
@@ -801,7 +818,7 @@ export function planEdit(g: TerminalGrid, e: TerminalEdit, env: Env): Plan {
       if (type === WALL.Door) insertOpening(g, { h: horizontal ? 1 : 0, x: ex, y: ey, kind: MEDIUM_DOOR_KIND, side: 0, flip: 0 });
     });
   }
-  if (writes.length === 0) return none({ code: type === WALL.None ? 'nothingThere' : 'terminalNeedsFoundation' });
+  if (writes.length === 0) return none(propProblem ?? { code: type === WALL.None ? 'nothingThere' : 'terminalNeedsFoundation' });
   return {
     problem: null,
     cost,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUSINESS } from '@data/index';
 import { FIXTURE_KEYS, WALL, ZONE, ZONES, type Prop, type TerminalGrid } from '@shared/business';
 import { cellsOfRect, convertLegacyFixtures, footprintSteps, planProp, propBlockMask, propCost, propRect, propSpec, propTotals, seatCells, seatSpots, washrooms } from '@shared/props';
-import { ensureCells, newGrid } from '@shared/terminalOps';
+import { ensureCells, newGrid, vEdgeIndex } from '@shared/terminalOps';
 import { labelRooms } from '@shared/terminalRooms';
 import { Sim } from '@sim/sim';
 import { SAVE_VERSION } from '@sim/save/migrations';
@@ -307,10 +307,15 @@ describe('walls and doors laid after items (T76 backlog)', () => {
     expect(run(sim, { type: 'placeProp', building: g.id, asset: 'bench.beam3', x: 157, y: 88, rot: 0 })).toEqual([]);
     const edit = (e: { op: 'wall'; x0: number; y0: number; x1: number; y1: number; variant: number }): string[] =>
       run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: e });
-    expect(edit({ op: 'wall', x0: 79, y0: 43, x1: 79, y1: 45, variant: WALL.Wall })).toContain('wallCrossesProp');
+    // Edges over the bench are skipped and the rest of the drag is built, so a drag that writes some edges succeeds.
+    expect(edit({ op: 'wall', x0: 79, y0: 43, x1: 79, y1: 45, variant: WALL.Wall })).toEqual([]);
+    expect(g.vWall[vEdgeIndex(g, 79, 44)]).not.toBe(WALL.Wall);
     expect(edit({ op: 'wall', x0: 78, y0: 44, x1: 79, y1: 44, variant: WALL.Door })).toContain('doorOnProp');
     // Away from the bench both are laid.
     expect(edit({ op: 'wall', x0: 90, y0: 43, x1: 90, y1: 45, variant: WALL.Wall })).toEqual([]);
+    // A drag across the bench builds the edges off it and skips the ones over it.
+    expect(edit({ op: 'wall', x0: 79, y0: 40, x1: 79, y1: 45, variant: WALL.Wall })).toEqual([]);
+    expect(g.vWall[vEdgeIndex(g, 79, 44)]).not.toBe(WALL.Wall);
   });
 });
 

@@ -38,7 +38,7 @@ import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type Tax
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
 import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
-import { snapStandRow } from '@shared/standSnap';
+import { snapStand, snapStandRow } from '@shared/standSnap';
 import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
@@ -2100,7 +2100,13 @@ export class ToolController {
     if (snap) {
       this.mark = { kind: 'leadIn', p: snap.join, label: this.af.taxiways.find((t) => t.id === snap.taxiwayId)?.name || undefined };
       // A stand that abuts a built one is already flush on that side.
-      const at = snap.neighbourId === undefined ? this.flushStand(snap.x, snap.y, snap.headingDeg, size, true, mods) : snap;
+      let at: Pt = snap;
+      if (snap.neighbourId === undefined) {
+        const flushed = this.flushStand(snap.x, snap.y, snap.headingDeg, size, true, mods);
+        // The lead in is solved again at the slid spot so the nose still meets the taxiway.
+        if (flushed.x !== snap.x || flushed.y !== snap.y) at = snapStand(flushed, size, this.af.taxiways, snap.headingDeg) ?? snap;
+        else at = flushed;
+      }
       return { ...base, x: at.x, y: at.y, heading: snap.headingDeg, leadIn: true };
     }
     const freeHeading = standHeading(heading ?? this.rowHeadingAt(p, mods));

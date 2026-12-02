@@ -93,6 +93,17 @@ describe('travelator walking', () => {
     expect(edge.problem?.code).toBe('travelatorEndBlocked');
   });
 
+  it('refuses a belt whose unzoned end defaults to another zone than the far end', async () => {
+    const { planEdit } = await import('@shared/terminalOps');
+    // Unzoned floor defaults to Public, so the left end is Public and the right end Secure.
+    const g = grid(24, 8);
+    paint(g, 12, 0, 24, 8, ZONE.Secure);
+    const key = FIXTURE_KEYS.indexOf('travelator') + 1;
+    const env = { ctx: null, af: null, others: [] } as never;
+    const across = planEdit(g, { op: 'fixture', x0: 5, y0: 2, x1: 6, y1: 3, variant: key, rot: 0, level: 3 }, env);
+    expect(across.problem?.code).toBe('travelatorEndBlocked');
+  });
+
   it('links its two ends in the zone floods', () => {
     // Public west of column 9, secure east of it behind a wall with an exit. A wall at column 20 leaves only the belt.
     const pier = (belt: boolean): TerminalGrid => {
