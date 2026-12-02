@@ -406,6 +406,15 @@ export class Cohorts {
   private paxTrail = new Int32Array(PROFILES.passengers.capacity).fill(-1);
   private paxTrailAt = new Float64Array(PROFILES.passengers.capacity);
   private paxTrailTo = new Int32Array(PROFILES.passengers.capacity).fill(-1);
+  /**
+   * Per slot: the anchor cell and the mask of members at home that dwellGroup last placed the group for, so a group
+   * that stands still is not placed again. A mask of 0xff means placed otherwise since. Derived, never saved or hashed.
+   */
+  private dwellMask = new Uint8Array(this.cap).fill(0xff);
+  private dwellX = new Int32Array(this.cap);
+  private dwellY = new Int32Array(this.cap);
+  /** Per slot: walkStart of the walk whose end the group was last seen standing at, so arrived walkers skip the route. Derived. */
+  private dwellWalk = new Int32Array(this.cap).fill(-1);
   /** Per service node: walkers already waiting at the end of its line in this sample. Scratch, grown with the table. */
   private tailExtra = new Int32Array(0);
   /** Scratch for lineFront and spareCell. */
@@ -653,6 +662,7 @@ export class Cohorts {
    */
   private release(c: number, queues = true): void {
     const s = this.passengers;
+    this.dwellMask[c] = 0xff;
     for (let i = 0; i < M; i++) {
       const p = this.pax[c * M + i]!;
       if (p < 0) continue;
@@ -1281,6 +1291,7 @@ export class Cohorts {
       const wg = this.business.walkGraphs[g];
       if (!wg) continue;
       const mode = this.visitorPoint(g, wg, q, tick);
+      if (s.group[q]! >= 0) this.dwellMask[s.group[q]!] = 0xff;
       s.x[q] = this.route[0]! * TERMINAL_CELL_M;
       s.y[q] = this.route[1]! * TERMINAL_CELL_M;
       s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
@@ -1299,13 +1310,21 @@ export class Cohorts {
    */
   private placeGroup(c: number, tick: number): void {
     const st = this.stage[c]!;
-    if (st === Stage.Free || st === Stage.Boarded || st === Stage.Missed || this.queued(st) || !this.spawned(c)) return;
+    if (st === Stage.Free || st === Stage.Boarded || st === Stage.Missed || this.queued(st) || !this.spawned(c)) {
+      this.dwellMask[c] = 0xff;
+      return;
+    }
     const g = this.building[c]!;
     const wg = this.business.walkGraphs[g];
     if (!wg) return;
     const s = this.passengers;
     const n = this.size[c]!;
     if (this.walking(st) && this.walkStart[c]! >= 0) {
+      // The leader only walks on, so once it stood at the end of this walk the group stays there.
+      if (this.dwellMask[c] !== 0xff && this.dwellWalk[c] === this.walkStart[c]) {
+        this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+        return;
+      }
       const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
       const to = nearestNode(wg, cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
       const walked = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
@@ -1316,6 +1335,7 @@ export class Cohorts {
         if (s.visit[q] !== VISIT.None) continue;
         onRoute = this.routeAt(g, wg, q, from, to, Math.max(0, walked - k * TRAIL_STEP_M)) === 1;
         if (!onRoute) break;
+        this.dwellMask[c] = 0xff;
         s.x[q] = this.route[0]! * TERMINAL_CELL_M;
         s.y[q] = this.route[1]! * TERMINAL_CELL_M;
         s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
@@ -1325,6 +1345,7 @@ export class Cohorts {
       // The leader is at the end of the walk (or it has no route): the group waits there until the wheel moves it on.
       if (onRoute) return;
       this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+      this.dwellWalk[c] = this.walkStart[c]!;
       return;
     }
     if (this.walkStart[c]! >= 0 || this.flags[c]! & FLAG_AT_VISIT) {
@@ -1343,6 +1364,12 @@ export class Cohorts {
   /** Stands the members with cohort c one per cell on the spiral around logical cell (ax, ay), member order nearest first. */
   private dwellGroup(c: number, ax: number, ay: number): void {
     const s = this.passengers;
+    let mask = 0;
+    for (let i = 0; i < this.size[c]!; i++) if (s.visit[this.pax[c * M + i]!] === VISIT.None) mask |= 1 << i;
+    if (mask === this.dwellMask[c] && ax === this.dwellX[c] && ay === this.dwellY[c]) return;
+    this.dwellMask[c] = mask;
+    this.dwellX[c] = ax;
+    this.dwellY[c] = ay;
     let k = 0;
     for (let i = 0; i < this.size[c]!; i++) {
       const q = this.pax[c * M + i]!;
@@ -1416,6 +1443,7 @@ export class Cohorts {
       const moving = dx !== 0 || dy !== 0;
       const heading = gridHeading(moving ? dx : t.lx[k]! + 0.5 - x0, moving ? dy : t.ly[k]! + 0.5 - y0);
       const n = served >= this.paxBase ? 1 : this.size[served]!;
+      if (served < this.paxBase) this.dwellMask[served] = 0xff;
       for (let m = 0; m < n; m++) {
         const q = served >= this.paxBase ? served - this.paxBase : this.pax[served * M + m]!;
         if (q < 0) continue;
@@ -1430,6 +1458,7 @@ export class Cohorts {
     for (let i = 0; i < t.qCount[k]!; i++) {
       const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
       const n = id >= this.paxBase ? 1 : this.size[id]!;
+      if (id < this.paxBase) this.dwellMask[id] = 0xff;
       for (let m = 0; m < n; m++) {
         const q = id >= this.paxBase ? id - this.paxBase : this.pax[id * M + m]!;
         if (q < 0) continue;
@@ -2722,6 +2751,7 @@ export class Cohorts {
     this.sampleCacheVersion = -1;
     this.trailNode.fill(-1);
     this.paxTrail.fill(-1);
+    this.dwellMask.fill(0xff);
     this.pax.fill(-1);
     this.away.fill(0);
     this.passengers.loadState(s?.passengers);
