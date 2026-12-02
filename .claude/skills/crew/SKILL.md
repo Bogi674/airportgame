@@ -19,7 +19,7 @@ Argument: a task id from `ROADMAP.md`. No argument: the first `todo` or `doing` 
 
 ## Loop
 
-1. **Plan, orchestrator.** Follow the workflow in `CLAUDE.md` up to the plan: settle open decisions with the user, make sure the spec `handoff/tasks/<task>.md` exists, write `handoff/work/<task>.md`, cut the task into slices of at most about 150 changed lines and 5 files. Each slice ends green.
+1. **Plan, orchestrator.** Follow the workflow in `CLAUDE.md` up to the plan: settle open decisions with the user, make sure the spec `handoff/tasks/<task>.md` exists, write `handoff/work/<task>.md`, cut the task into slices of at most about 150 changed lines and 5 files. Each slice ends green. Report to the user how many agents and what models will be used and to deliver what. The report will be made in caveman talk while still keeping the information intact.
 2. **Brief.** Send the coder one brief per slice, in the format below. Spend your tokens here: the brief carries every decision, exact signatures, names, data keys and values, so the coder decides nothing.
 3. **Code.** Call the Agent tool with `subagent_type: coder`, `run_in_background: false`. One coder at a time.
 4. **Check.** Read the five line reply. On `ok`: run `git diff --stat HEAD`, then `npm run verify -- quick 2>&1 | tail -12`. On `blocked`: answer from the docs, or ask the user, then resend only the answer with SendMessage to the same coder.
