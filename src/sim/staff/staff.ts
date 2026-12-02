@@ -508,6 +508,8 @@ export class Staff {
   private findUnplaced(role: number, sh: number): number {
     for (let m = 0; m < this.hi; m++) {
       if (this.role[m] !== role || this.state[m] === STAFF_STATE.Free || this.stIdx[m]! >= 0 || (this.flags[m]! & STAFF_FLAG.Relief) !== 0) continue;
+      // A cleaner whose base went mid job finishes that job in its own grid first, then goes home.
+      if (this.midClean(m)) continue;
       if (sh >= 0 ? this.shift[m] === sh : this.state[m] === STAFF_STATE.Off) return m;
     }
     return -1;
@@ -565,7 +567,7 @@ export class Staff {
       } else if ((this.flags[m]! & STAFF_FLAG.Relief) !== 0) {
         if (this.heldRelief[r * SHIFTS + sh]! < this.keepRelief[r * SHIFTS + sh]!) this.heldRelief[r * SHIFTS + sh]++;
         else this.unplace(m);
-      } else {
+      } else if (!this.midClean(m)) {
         this.stGrid[m] = -1;
       }
     }
@@ -611,6 +613,8 @@ export class Staff {
     for (let m = 0; m < this.hi; m++) {
       if (this.role[m] !== r || this.stIdx[m]! >= 0 || (this.flags[m]! & STAFF_FLAG.Relief) !== 0) continue;
       if (this.state[m] === STAFF_STATE.Off || this.state[m] === STAFF_STATE.Standby) this.free(m);
+      // A member left without a station after the cap fell goes home now instead of being paid to the end of its shift (T68 backlog).
+      else if (this.state[m] === STAFF_STATE.OnDuty || this.state[m] === STAFF_STATE.ToStation || this.state[m] === STAFF_STATE.Commute) this.sendHome(m, tick);
     }
   }
 
@@ -684,7 +688,19 @@ export class Staff {
   /** Grid index a member works in: its station's grid, -1 on the apron crew pool, the first grid for a relief. */
   private gridOf(m: number): number {
     const s = this.stIdx[m]!;
-    return s >= 0 ? this.sGridIdx[s]! : 0;
+    if (s >= 0) return this.sGridIdx[s]!;
+    // A cleaner keeps the grid of its job after its base went (T81 backlog), so the right room is cleaned.
+    if (this.midClean(m) && this.stGrid[m]! >= 0) {
+      const i = this.business.grids.findIndex((g) => g.id === this.stGrid[m]);
+      if (i >= 0) return i;
+    }
+    return 0;
+  }
+
+  /** True while a member walks to a room, cleans it or walks back from it. */
+  private midClean(m: number): boolean {
+    const st = this.state[m];
+    return st === STAFF_STATE.ToClean || st === STAFF_STATE.Cleaning || st === STAFF_STATE.CleanBack;
   }
 
   /** Walk node of the station of a member in its grid, -1 when it has none. */

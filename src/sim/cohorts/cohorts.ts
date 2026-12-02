@@ -2115,11 +2115,25 @@ export class Cohorts {
     if (this.node[c]! < 0) {
       const from = this.hereNode(g, c);
       const n = this.pickNode(g, TOILET, TOILET, from, c, true);
-      if (n < 0) this.afterVisit(g, c);
+      // The new toilet must still leave time to reach the gate, as the first pick did (T67 backlog).
+      if (n < 0 || !this.toiletFits(g, c, n, from)) this.afterVisit(g, c);
       else this.walk(g, c, n, from, Stage.ToVisit);
       return;
     }
     this.join(g, c, TOILET, TOILET, Stage.VisitQueue);
+  }
+
+  /** True when a walk to toilet node n and back, plus its queue wait and one service, ends before the gate lead of c's first member. */
+  private toiletFits(g: number, c: number, n: number, from: number): boolean {
+    const t = this.table(g);
+    if (!t) return false;
+    const id = this.gridId(g);
+    writeTraits(this.memberSeed[c * M]!, this.profile[c]!, this.traits);
+    const walkTicks = Math.ceil((this.business.walkDistance(id, from, t.walkNode[n]!) / this.speed(c)) * TICKS_PER_SECOND);
+    const visitTicks = gameSecondsToTicks(this.business.serviceWait(id, n, this.tick) + t.meanS[n]!);
+    const f = this.flight[c]!;
+    const departure = this.traffic.fEta[f]! + this.traffic.fTurn[f]!;
+    return walkTicks * 2 + visitTicks <= departure - this.traits[TRAIT.GateLeadMin]! * TICKS_PER_MINUTE - this.tick;
   }
 
   /** The cohort reached its visit point. It stays for the visit time, or ends the visit when an edit removed the point. */

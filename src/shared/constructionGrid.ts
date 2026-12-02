@@ -186,3 +186,33 @@ export function gridLabel(g: ConstructionGrid, af: AirfieldPayload): GridLabel {
   if (t.points.length <= 2) return { name, segment: null };
   return { name, segment: Number(segText) + 1 };
 }
+
+/**
+ * The origin a building on these axes takes so its cell corners land on the nodes of the nearest
+ * runway or taxiway grid that runs square with it (owner, 2026-12-02, the save migration to version 48).
+ * `center` picks the nearest grid. Null when no grid runs square with the building, or the origin is
+ * already on a node.
+ */
+export function alignedOrigin(af: Pick<AirfieldPayload, 'runways' | 'taxiways' | 'version'>, ox: number, oy: number, ux: number, uy: number, center: Pt): Pt | null {
+  // Square within half a degree: the dot product with one grid axis is at least cos(0.5 degrees).
+  const square = 0.99996;
+  let best: ConstructionGrid | null = null;
+  let bestD = Infinity;
+  for (const g of gridsFor(af as AirfieldPayload)) {
+    if (Math.abs(ux * g.ax + uy * g.ay) < square && Math.abs(ux * g.cx + uy * g.cy) < square) continue;
+    const ex = g.origin.x + g.ax * g.lengthM;
+    const ey = g.origin.y + g.ay * g.lengthM;
+    const dx = ex - g.origin.x;
+    const dy = ey - g.origin.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((center.x - g.origin.x) * dx + (center.y - g.origin.y) * dy) / len2));
+    const d = Math.hypot(center.x - (g.origin.x + dx * t), center.y - (g.origin.y + dy * t));
+    if (d < bestD) {
+      bestD = d;
+      best = g;
+    }
+  }
+  if (!best) return null;
+  const s = snapToGrid({ x: ox, y: oy }, best);
+  return s.snapped ? s.p : null;
+}

@@ -185,6 +185,20 @@ describe('departure bag flow (T43)', () => {
     expect(table.blocked.some((v) => v === 1)).toBe(true);
   });
 
+  it('keeps screening for a flight with a stand while screened bags of a flight with none wait (T78 backlog)', () => {
+    const l = flow();
+    const waiting = flight(l);
+    l.sim.traffic.fStand[waiting] = -1;
+    const fill = BAGGAGE.screeningMachine.bufferBags + 10;
+    for (let k = 0; k < fill; k += 5) checkIn(l, waiting, 5);
+    for (let t = 0; t < 3000; t++) l.sim.step();
+    const served = flight(l);
+    const serial = l.sim.traffic.serialOf(served);
+    checkIn(l, served, 3);
+    for (let t = 0; t < 3000 && l.sim.baggage.bagsOf(serial, 5) < 3; t++) l.sim.step();
+    expect(l.sim.baggage.bagsOf(serial, 5)).toBe(3);
+  });
+
   it('delivers a batch only to the bay of its own flight\'s stand', () => {
     const l = flow({ secondBay: true });
     const a = flight(l, 0);

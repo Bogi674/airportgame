@@ -72,12 +72,36 @@ describe('travelator walking', () => {
 
   it('leaves out a belt whose ends lie in different zones', () => {
     const g = hall();
-    paint(g, 12, 0, 24, 8, ZONE.Secure);
+    // Placing across two zones is refused (T77 backlog), so the zone changes after the belt is laid.
     put(g, 'travelator', 5, 2, 0, 3);
+    paint(g, 12, 0, 24, 8, ZONE.Secure);
     expect(travelatorLanes(g, effectiveZones(g))).toEqual([]);
     const ok = hall();
     put(ok, 'travelator', 5, 2, 0, 3);
     expect(travelatorLanes(ok, effectiveZones(ok))).toHaveLength(2);
+  });
+
+  it('refuses a belt with an end off the floor or in another zone (T77 backlog)', async () => {
+    const { planEdit } = await import('@shared/terminalOps');
+    const g = hall();
+    paint(g, 12, 0, 24, 8, ZONE.Secure);
+    const key = FIXTURE_KEYS.indexOf('travelator') + 1;
+    const env = { ctx: null, af: null, others: [] } as never;
+    const across = planEdit(g, { op: 'fixture', x0: 5, y0: 2, x1: 6, y1: 3, variant: key, rot: 0, level: 3 }, env);
+    expect(across.problem?.code).toBe('travelatorEndBlocked');
+    const edge = planEdit(hall(), { op: 'fixture', x0: 0, y0: 2, x1: 1, y1: 3, variant: key, rot: 0, level: 1 }, env);
+    expect(edge.problem?.code).toBe('travelatorEndBlocked');
+  });
+
+  it('refuses a belt whose unzoned end defaults to another zone than the far end', async () => {
+    const { planEdit } = await import('@shared/terminalOps');
+    // Unzoned floor defaults to Public, so the left end is Public and the right end Secure.
+    const g = grid(24, 8);
+    paint(g, 12, 0, 24, 8, ZONE.Secure);
+    const key = FIXTURE_KEYS.indexOf('travelator') + 1;
+    const env = { ctx: null, af: null, others: [] } as never;
+    const across = planEdit(g, { op: 'fixture', x0: 5, y0: 2, x1: 6, y1: 3, variant: key, rot: 0, level: 3 }, env);
+    expect(across.problem?.code).toBe('travelatorEndBlocked');
   });
 
   it('links its two ends in the zone floods', () => {

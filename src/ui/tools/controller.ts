@@ -29,7 +29,7 @@ import { unitProblem } from '@shared/tenants';
 import { TENANT_CATEGORY_KEYS } from '@data/schemas/tenants';
 import { artShiftCells, growBlocked } from '@shared/fixtureGrow';
 import { isLeveled, MAX_FIXTURE_LEVEL } from '@shared/fixtureLevels';
-import { ROT_STEP, cellAtWorld, cellIndex, fixtureAnchor, fixtureCells, floorBounds, newGrid, originFor, planEdit, rectWorld, worldToCell, cornerWorld, type TerminalEdit } from '@shared/terminalOps';
+import { ROT_STEP, cellAtWorld, cellIndex, fixtureAnchor, fixtureCells, floorBounds, gridAxes, newGrid, originFor, planEdit, rectWorld, worldToCell, cornerWorld, type TerminalEdit } from '@shared/terminalOps';
 import { bagNodeAt } from '../standInspector';
 import { checkPolygon, checkStrip, estimateStripCost, polygonArea, unownedParcelsUnder, type BuildContext, type Problem } from '@shared/validate';
 import type { Command } from '@sim/commands';
@@ -38,7 +38,8 @@ import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type Tax
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
 import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
-import { snapStandRow } from '@shared/standSnap';
+import { snapStand, snapStandRow } from '@shared/standSnap';
+import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
 import { previewPenetrations, surfaceOutlines, type Penetration } from '@shared/obstacles';
@@ -804,6 +805,69 @@ export class ToolController {
   private placeAt(p: Pt, mods: Mods): Pt {
     const g = this.snapGrid(mods);
     return g ? snapToGrid(p, g).p : p;
+  }
+
+  /** The flush lines of the kinds asked for, cached per airfield payload, version and building list. */
+  private flushCache: { af: AirfieldPayload; version: number; grids: readonly TerminalGrid[]; key: string; lines: FlushLine[] } | null = null;
+  private flushLinesFor(src: FlushSources): FlushLine[] {
+    const grids = useGameStore.getState().terminalGrids;
+    const key = `${src.aprons ? 1 : 0}${src.stands ? 1 : 0}${src.terminals ? 1 : 0}${src.taxiways ? 1 : 0}`;
+    const c = this.flushCache;
+    if (c && c.af === this.af && c.version === this.af.version && c.grids === grids && c.key === key) return c.lines;
+    const lines = flushLines(this.af, grids, src);
+    this.flushCache = { af: this.af, version: this.af.version, grids, key, lines };
+    return lines;
+  }
+
+  /** How close an edge pulls a placement onto it: a few meters, wider when zoomed out. */
+  private flushTol(): number {
+    return Math.max(3, 10 / this.deps.zoom());
+  }
+
+  /** The base point with each frame axis replaced by the flush snap where that axis snapped. */
+  private mergeAxes(base: Pt, f: { p: Pt; onU: boolean; onV: boolean }, u: Pt, v: Pt): Pt {
+    if (!f.onU && !f.onV) return base;
+    const bu = f.onU ? f.p.x * u.x + f.p.y * u.y : base.x * u.x + base.y * u.y;
+    const bv = f.onV ? f.p.x * v.x + f.p.y * v.y : base.x * v.x + base.y * v.y;
+    const q = { x: u.x * bu + v.x * bv, y: u.y * bu + v.y * bv };
+    this.mark = { kind: 'apronEdge', p: q };
+    return q;
+  }
+
+  /**
+   * Slides a stand so a side of its box sits flush on a parallel apron edge or terminal wall within reach, and,
+   * for a stand off any lead in, its nose or tail edge too (owner, 2026-12-02).
+   */
+  private flushStand(x: number, y: number, heading: number, size: StandSize, lateralOnly: boolean, mods: Mods): Pt {
+    const slot = standSlot(size);
+    if (!slot || mods.alt) return { x, y };
+    const lines = this.flushLinesFor({ aprons: true, terminals: true });
+    const tol = this.flushTol();
+    const axis = compassVector(heading);
+    const right = { x: -axis.y, y: axis.x };
+    const mid = (slot.near + slot.far) / 2;
+    const pick = (offsets: number[], along: boolean): number => {
+      let best = 0;
+      let bestD = tol;
+      for (const o of offsets) {
+        const a = along ? o : mid;
+        const c = along ? 0 : o;
+        const pt = { x: x + axis.x * a + right.x * c, y: y + axis.y * a + right.y * c };
+        const f = flushSnap(pt, right, axis, lines, tol);
+        if (along ? !f.onV : !f.onU) continue;
+        const d = along ? (f.p.x - pt.x) * axis.x + (f.p.y - pt.y) * axis.y : (f.p.x - pt.x) * right.x + (f.p.y - pt.y) * right.y;
+        if (Math.abs(d) < Math.abs(bestD)) {
+          best = d;
+          bestD = d;
+        }
+      }
+      return best;
+    };
+    const side = pick([-slot.widthM / 2, slot.widthM / 2], false);
+    const depth = lateralOnly ? 0 : pick([slot.near, slot.far], true);
+    // On a lead in the marker keeps naming the taxiway the stand joins.
+    if (!lateralOnly && (side !== 0 || depth !== 0)) this.mark = { kind: 'apronEdge', p: { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth } };
+    return { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth };
   }
 
   /**
@@ -1935,7 +1999,13 @@ export class ToolController {
    */
   private rectCorner(p: Pt, frame: number, mods: Mods): Pt {
     const g = this.snapGrid(mods);
-    return g ? this.gridMark(p, g) : this.rectSnap(p, frame, mods);
+    const base = g ? this.gridMark(p, g) : this.rectSnap(p, frame, mods);
+    if (mods.alt) return base;
+    // Stand boxes and terminal walls pull the corner flush, over the grid node and the vertex alignment (owner, 2026-12-02).
+    const u = g ? { x: g.ax, y: g.ay } : compassVector(frame);
+    const v = g ? { x: g.cx, y: g.cy } : { x: -u.y, y: u.x };
+    const f = flushSnap(p, u, v, this.flushLinesFor({ stands: true, terminals: true, aprons: true }), this.flushTol());
+    return this.mergeAxes(base, f, u, v);
   }
 
   /** Snaps to the nearest node of a grid and records it as the quiet grid marker. */
@@ -2029,9 +2099,19 @@ export class ToolController {
     const snap = snapStandRow(q, size, this.af.taxiways, this.af.stands, heading);
     if (snap) {
       this.mark = { kind: 'leadIn', p: snap.join, label: this.af.taxiways.find((t) => t.id === snap.taxiwayId)?.name || undefined };
-      return { ...base, x: snap.x, y: snap.y, heading: snap.headingDeg, leadIn: true };
+      // A stand that abuts a built one is already flush on that side.
+      let at: Pt = snap;
+      if (snap.neighbourId === undefined) {
+        const flushed = this.flushStand(snap.x, snap.y, snap.headingDeg, size, true, mods);
+        // The lead in is solved again at the slid spot so the nose still meets the taxiway.
+        if (flushed.x !== snap.x || flushed.y !== snap.y) at = snapStand(flushed, size, this.af.taxiways, snap.headingDeg) ?? snap;
+        else at = flushed;
+      }
+      return { ...base, x: at.x, y: at.y, heading: snap.headingDeg, leadIn: true };
     }
-    return { ...base, x: q.x, y: q.y, heading: standHeading(heading ?? this.rowHeadingAt(p, mods)), leadIn: false };
+    const freeHeading = standHeading(heading ?? this.rowHeadingAt(p, mods));
+    const at = this.flushStand(q.x, q.y, freeHeading, size, false, mods);
+    return { ...base, x: at.x, y: at.y, heading: freeHeading, leadIn: false };
   }
 
   /** The first rule a single stand ghost breaks that the sim checks too: taxiway clearance, then overlap with a built stand. */
@@ -2302,9 +2382,16 @@ export class ToolController {
     const existing = this.buildingAt(p);
     if (existing) return existing;
     const st = useToolStore.getState();
-    const heading = this.rowHeadingAt(p, mods);
     const g = st.tSub === 'foundation' ? this.snapGrid(mods) : null;
-    const q = g ? snapToGrid(p, g).p : { x: Math.round(p.x / 2) * 2, y: Math.round(p.y / 2) * 2 };
+    // A wall, apron edge, stand box or taxiway edge near the corner wins over the grid: the new building squares up
+    // with it and its first wall sits flush on it (owner, 2026-12-02).
+    const lines = mods.alt ? [] : this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true });
+    const tol = this.flushTol();
+    const heading = nearestLineHeading(p, lines, tol, this.rowHeadingAt(p, mods)) ?? this.rowHeadingAt(p, mods);
+    const base = g ? snapToGrid(p, g).p : { x: Math.round(p.x / 2) * 2, y: Math.round(p.y / 2) * 2 };
+    const ax = gridAxes(heading);
+    const f = flushSnap(p, { x: ax.ux, y: ax.uy }, { x: ax.vx, y: ax.vy }, lines, tol);
+    const q = this.mergeAxes(base, f, { x: ax.ux, y: ax.uy }, { x: ax.vx, y: ax.vy });
     const o = originFor(q.x, q.y, heading);
     const t = this.tTemp;
     if (t && t.ox === o.ox && t.oy === o.oy && t.headingDeg === heading) return t;

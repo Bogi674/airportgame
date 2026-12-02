@@ -728,3 +728,12 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Question | Answer |
 | --- | --- |
 | People as 7 px dots with a white ring (`docs/DESIGN_REVISION_6_UI.md` section 6) or true scale | Keep people and staff as true scale sprites; hard rule 12 stands and the 7 px dot look is dropped from R6-12b |
+
+## 2026-12-02 Backlog bug pass
+
+| Question | Answer (owner, 2026-12-02) |
+| --- | --- |
+| Which backlog entries to cover | Real defects only. Recheck entries that later tasks may have fixed and drop the ones that no longer happen. Missing features and the crowd overlaps PX7 will redo stay logged |
+| Terminal grid half a cell off the apron and stand grid | Snap the terminal grid origin and the apron to the 2 m construction grid. An apron drawn with the free tools gives the terminal grid an edge to snap to, and the same holds for stand against apron and stand against terminal grid: everything can sit flush. Saves migrate by shifting existing terminals to the nearest aligned origin |
+| T91 taxi faults under a 20x clock | Try to reproduce with a capped effort of about two rounds; fix if it reproduces, otherwise log what was found |
+| antislop mode | During |

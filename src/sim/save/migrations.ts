@@ -2,7 +2,9 @@ import type { GameOptions } from '@shared/protocol';
 import { ACCEPT_COMMERCIAL, ACCEPT_GA, type CodeLetter } from '@shared/airfield';
 import { sizeCode, sizeForCode } from '@shared/standSizes';
 import { packTyped, unpackTyped } from './pack';
-import { ROT_STEP } from '@shared/terminalOps';
+import { ROT_STEP, cornerWorld, gridAxes } from '@shared/terminalOps';
+import { alignedOrigin } from '@shared/constructionGrid';
+import type { Runway, Taxiway } from '@shared/airfield';
 import { BAGGAGE, GROUND, NEEDS, PROFILES } from '@data/index';
 import { NEED_COUNT } from '@data/schemas/needs';
 import { FLAG_SLOW } from '../cohorts/cohorts';
@@ -13,7 +15,7 @@ import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT, type ServiceSave
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 47;
+export const SAVE_VERSION = 48;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -518,7 +520,43 @@ export function migrate(raw: unknown): SaveData {
     (save as { convertDoors?: boolean }).convertDoors = true;
     save.version = 47;
   }
+  // Version 47 to 48: buildings sit on the construction grid (owner, 2026-12-02). Every building whose axes run square
+  // with a runway or taxiway shifts, by at most half a cell on each axis, so its cell corners land on the nodes of the
+  // nearest such grid; its walls can then sit flush with stands and aprons placed on that grid. A building that holds
+  // a baggage bay is left in place.
+  if (save.version < 48) {
+    alignBuildings(save as { airfield?: unknown; business?: unknown; baggage?: unknown });
+    save.version = 48;
+  }
   return save as SaveData;
+}
+
+/** Shifts every building of a save onto the nearest square construction grid, all its levels by the same offset. */
+function alignBuildings(save: { airfield?: unknown; business?: unknown; baggage?: unknown }): void {
+  const af = save.airfield as { runways?: Runway[]; taxiways?: Taxiway[]; version?: number } | undefined;
+  const grids = (save.business as { grids?: { ox: number; oy: number; headingDeg: number; building?: number; id: number; level?: number; x0?: number; y0?: number; w?: number; h?: number }[] } | undefined)?.grids;
+  if (!af || !grids || grids.length === 0) return;
+  const field = { runways: af.runways ?? [], taxiways: af.taxiways ?? [], version: -1 };
+  // A bay's road connection point merges with roads within 1 m (MERGE_M in roadGraph.ts), and saved vehicles docked at
+  // a bay keep world points. A shifted bay would leave both behind, so its building stays where it is.
+  const bayNodes = (save.baggage as { nodes?: { kind: string; building: number }[] } | undefined)?.nodes ?? [];
+  const bayBuildings = new Set<number>(bayNodes.filter((n) => n.kind === 'bay').map((n) => n.building));
+  const shift = new Map<number, { dx: number; dy: number }>();
+  for (const g of grids) {
+    const building = g.building ?? g.id;
+    if ((g.level ?? 0) !== 0 || shift.has(building) || bayBuildings.has(building)) continue;
+    const ax = gridAxes(g.headingDeg);
+    const cx = (g.x0 ?? 0) + (g.w ?? 0) / 2;
+    const cy = (g.y0 ?? 0) + (g.h ?? 0) / 2;
+    const at = alignedOrigin(field, g.ox, g.oy, ax.ux, ax.uy, cornerWorld(g, cx, cy));
+    if (at && Math.hypot(at.x - g.ox, at.y - g.oy) > 1e-6) shift.set(building, { dx: at.x - g.ox, dy: at.y - g.oy });
+  }
+  for (const g of grids) {
+    const d = shift.get(g.building ?? g.id);
+    if (!d) continue;
+    g.ox += d.dx;
+    g.oy += d.dy;
+  }
 }
 
 /** Fixture ids of the service keys that existed before save versions 31 and 34, and of all service keys. */

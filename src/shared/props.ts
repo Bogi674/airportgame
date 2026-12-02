@@ -190,6 +190,22 @@ function zoneIds(spec: FixtureAsset): number[] {
   return out;
 }
 
+/** True when a placed prop may stand in a zone: its spec lists the zone, or the cell has no zone or the prop is unknown. */
+export function propAllowsZone(p: Prop, zone: number): boolean {
+  const spec = propSpec(p.asset);
+  return !spec || zone === ZONE.None || zoneIds(spec).includes(zone);
+}
+
+/** Placed props whose footprint covers logical cell (x, y). */
+export function propsOnCell(g: TerminalGrid, x: number, y: number): Prop[] {
+  return g.props.filter((p) => {
+    const r = propRect(p);
+    if (!r) return false;
+    const c = cellsOfRect(r);
+    return x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1;
+  });
+}
+
 /** Prop grid squares of a footprint inside logical cell (x, y). */
 function coverIn(r: StepRect, x: number, y: number): number {
   const w = Math.min(r.sx1, (x + 1) * SUB) - Math.max(r.sx0, x * SUB);

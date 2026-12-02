@@ -250,15 +250,25 @@ describe('automatic staffing', () => {
     const sim = terminalSim();
     const st = sim.staff;
     expect(run(sim, { type: 'setStaffCap', role: 1, cap: 2 })).toEqual([]);
-    // The two seats go to the lane; the exit officer already on site is unplaced and works to the end of its shift.
+    // The two seats go to the lane; the exit officer already on site is unplaced and heads home at once, so it is not
+    // paid to the end of its shift (T68 backlog). It stays hired until it clocks out.
     expect(st.hired(1)).toBe(3);
     let placed = 0;
+    let leaving = 0;
     for (let m = 0; m < st.hi; m++) {
       if (st.role[m] !== 1 || st.state[m] === STAFF_STATE.Free) continue;
-      expect(st.state[m]).toBe(STAFF_STATE.OnDuty);
-      if (st.stIdx[m]! >= 0) placed++;
+      if (st.stIdx[m]! >= 0) {
+        expect(st.state[m]).toBe(STAFF_STATE.OnDuty);
+        placed++;
+      } else {
+        expect(st.state[m]).toBe(STAFF_STATE.CommuteHome);
+        leaving++;
+      }
     }
     expect(placed).toBe(2);
+    expect(leaving).toBe(1);
+    for (let t = 0; t < 20_000 && st.hired(1) > 2; t++) sim.step();
+    expect(st.hired(1)).toBe(2);
     expect(run(sim, { type: 'setStaffCap', role: 1, cap: -1 })).toEqual([]);
     expect(st.hired(1)).toBe(12);
   });
@@ -269,14 +279,14 @@ describe('automatic staffing', () => {
     expect(run(sim, { type: 'setStaffCap', role: 0, cap: -2 })).toEqual(['badStaffCap']);
   });
 
-  it('erasing a check in desk frees the off staff and unplaces the one on site', () => {
+  it('erasing a check in desk frees the off staff and sends the one on site home', () => {
     const sim = terminalSim();
     const st = sim.staff;
     const g = sim.business.grids[0]!;
     expect(run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: { op: 'erase', x0: 42, y0: 42, x1: 43, y1: 43, variant: 0 } })).toEqual([]);
     expect(st.stCount).toBe(4);
     let unplaced = 0;
-    for (let m = 0; m < st.hi; m++) if (st.role[m] === 0 && st.state[m] === STAFF_STATE.OnDuty && st.stGrid[m] === -1 && (st.flags[m]! & STAFF_FLAG.Relief) === 0) unplaced++;
+    for (let m = 0; m < st.hi; m++) if (st.role[m] === 0 && st.state[m] === STAFF_STATE.CommuteHome && st.stGrid[m] === -1 && (st.flags[m]! & STAFF_FLAG.Relief) === 0) unplaced++;
     expect(unplaced).toBe(1);
     expect(st.hired(0)).toBe(10);
   });

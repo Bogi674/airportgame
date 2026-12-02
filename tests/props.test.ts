@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUSINESS } from '@data/index';
-import { FIXTURE_KEYS, WALL, ZONE, type Prop, type TerminalGrid } from '@shared/business';
-import { convertLegacyFixtures, footprintSteps, planProp, propBlockMask, propCost, propRect, propSpec, propTotals, seatCells, seatSpots, washrooms } from '@shared/props';
-import { ensureCells, newGrid } from '@shared/terminalOps';
+import { FIXTURE_KEYS, WALL, ZONE, ZONES, type Prop, type TerminalGrid } from '@shared/business';
+import { cellsOfRect, convertLegacyFixtures, footprintSteps, planProp, propBlockMask, propCost, propRect, propSpec, propTotals, seatCells, seatSpots, washrooms } from '@shared/props';
+import { ensureCells, newGrid, vEdgeIndex } from '@shared/terminalOps';
 import { labelRooms } from '@shared/terminalRooms';
 import { Sim } from '@sim/sim';
 import { SAVE_VERSION } from '@sim/save/migrations';
@@ -280,7 +280,7 @@ describe('props in the sim', () => {
     const b = new Sim('GOLDEN-0001', OPTIONS);
     b.restore(data);
     const h = b.business.grids[0]!;
-    expect(SAVE_VERSION).toBe(47);
+    expect(SAVE_VERSION).toBe(48);
     expect(h.fixture.includes(KEY('seating'))).toBe(false);
     expect(h.fixture.includes(KEY('toilet'))).toBe(false);
     expect(h.props.filter((p) => p.asset === 'bench.beam3')).toHaveLength(4);
@@ -293,5 +293,53 @@ describe('props in the sim', () => {
     b.step();
     b.drainEvents(ev);
     expect(ev).toContain('propsConverted|n=3');
+  });
+});
+
+describe('walls and doors laid after items (T76 backlog)', () => {
+  it('refuses a wall through an item and a door onto one', () => {
+    const sim = ownedSim();
+    sim.cash = 100_000_000;
+    buildTestAirport(sim, { standsPerRow: 4 });
+    buildTestTerminal(sim);
+    const g = sim.business.grids[0]!;
+    // A 2 m bench placed 1 m off the cell lines, so the cell line x = 79 (158 m) runs through it.
+    expect(run(sim, { type: 'placeProp', building: g.id, asset: 'bench.beam3', x: 157, y: 88, rot: 0 })).toEqual([]);
+    const edit = (e: { op: 'wall'; x0: number; y0: number; x1: number; y1: number; variant: number }): string[] =>
+      run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: e });
+    // Edges over the bench are skipped and the rest of the drag is built, so a drag that writes some edges succeeds.
+    expect(edit({ op: 'wall', x0: 79, y0: 43, x1: 79, y1: 45, variant: WALL.Wall })).toEqual([]);
+    expect(g.vWall[vEdgeIndex(g, 79, 44)]).not.toBe(WALL.Wall);
+    expect(edit({ op: 'wall', x0: 78, y0: 44, x1: 79, y1: 44, variant: WALL.Door })).toContain('doorOnProp');
+    // Away from the bench both are laid.
+    expect(edit({ op: 'wall', x0: 90, y0: 43, x1: 90, y1: 45, variant: WALL.Wall })).toEqual([]);
+    // A drag across the bench builds the edges off it and skips the ones over it.
+    expect(edit({ op: 'wall', x0: 79, y0: 40, x1: 79, y1: 45, variant: WALL.Wall })).toEqual([]);
+    expect(g.vWall[vEdgeIndex(g, 79, 44)]).not.toBe(WALL.Wall);
+  });
+});
+
+describe('zone paint over items (T76 backlog)', () => {
+  it('refuses a zone the item does not allow and accepts one it allows', () => {
+    const sim = ownedSim();
+    sim.cash = 100_000_000;
+    buildTestAirport(sim, { standsPerRow: 4 });
+    buildTestTerminal(sim);
+    const g = sim.business.grids[0]!;
+    const prop = g.props[0]!;
+    const allowed = propSpec(prop.asset)!.zones.map((z) => (ZONES as readonly string[]).indexOf(z));
+    const denied = [ZONE.Public, ZONE.Commercial, ZONE.Secure, ZONE.Staff, ZONE.International].find((z) => !allowed.includes(z))!;
+    const cell = cellsOfRect(propRect(prop)!);
+    const paint = (variant: number): string[] =>
+      run(sim, {
+        type: 'terminalBuild',
+        building: g.id,
+        ox: g.ox,
+        oy: g.oy,
+        headingDeg: g.headingDeg,
+        edit: { op: 'zone', x0: cell.x0, y0: cell.y0, x1: cell.x0 + 1, y1: cell.y0 + 1, variant },
+      });
+    expect(paint(denied)).toContain('zoneHasProp');
+    expect(paint(allowed[0]!)).not.toContain('zoneHasProp');
   });
 });
