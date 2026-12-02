@@ -722,3 +722,9 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Window effects | None in MVP 1: windows block walking and count as glass for zones. Daylight is parked for MVP 2 |
 | Opening prices | Door S 1 000, door M 1 500 (today's door), door L 6 000, window S 500, window M 900, window L 1 800; no upkeep; built at once like walls |
 | Placing openings | Click only: one opening per click on the wall edge under the cursor, no drag rows |
+
+## 2026-12-02 R6-12b people on the map
+
+| Question | Answer |
+| --- | --- |
+| People as 7 px dots with a white ring (`docs/DESIGN_REVISION_6_UI.md` section 6) or true scale | Keep people and staff as true scale sprites; hard rule 12 stands and the 7 px dot look is dropped from R6-12b |
