@@ -43,12 +43,14 @@ export type BulldozeMode = 'single' | 'area';
 export const AREA_KINDS = ['walls', 'floors', 'doors', 'furniture', 'stations', 'amenities', 'decoration', 'info', 'zones', 'pavement', 'stands', 'runways', 'roads', 'buildings'] as const;
 export type AreaKind = (typeof AREA_KINDS)[number];
 
-/** A world box of the area bulldoze, corners in meters. */
+/** A world box of the area bulldoze, corners in meters: x0,y0 is the press corner, x1,y1 the release corner. */
 export interface AreaBox {
   x0: number;
   y0: number;
   x1: number;
   y1: number;
+  /** Compass heading of the box's up side; missing means north, the world axes. */
+  headingDeg?: number;
 }
 
 export interface Selection {

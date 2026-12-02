@@ -81,6 +81,12 @@ function paintTower(ctx: Ctx, t: Tower, win: TowerWindow): void {
   ring(ctx, x + D, y + D, L.cabM, L.cabSides);
   ctx.fill();
 
+  // The square parts turn with the tower; the round cab needs no turn.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rad(t.headingDeg));
+  ctx.translate(-x, -y);
+
   // Pad under the whole footprint.
   ctx.beginPath();
   ring(ctx, x, y, side, 4);
@@ -93,6 +99,7 @@ function paintTower(ctx: Ctx, t: Tower, win: TowerWindow): void {
   fillRing(ctx, C.base, x, y, L.baseM, 4);
   fillRing(ctx, C.baseRoof, x, y, L.baseM - TP.baseRoofInsetM, 4);
   if (L.walkwayM > 0) fillRing(ctx, C.walkway, x, y, L.walkwayM, L.cabSides);
+  ctx.restore();
 
   // Cab: wall, then glass in the wedge, then mullions in the same wedge when the view is close enough.
   fillRing(ctx, C.wall, x, y, L.cabM, L.cabSides);

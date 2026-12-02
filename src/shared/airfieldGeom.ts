@@ -75,11 +75,9 @@ export function pickObject(af: AirfieldPayload, x: number, y: number, tol: numbe
     if (!best || score < best.dist) best = { kind, id, dist: score };
   };
   for (const tw of af.towers ?? []) {
-    // The footprint grown by the pick tolerance on every side, as an axis aligned square.
+    // The footprint grown by the pick tolerance on every side, turned to the tower's heading.
     const side = BUSINESS.tower.footprintM + 2 * tol;
-    const corners = towerRect(tw.x, tw.y, side);
-    const inside = x >= corners[0].x && x <= corners[1].x && y >= corners[0].y && y <= corners[2].y;
-    if (inside) consider('tower', tw.id, 0, -1200);
+    if (pointInPolygon(x, y, towerRect(tw.x, tw.y, side, tw.headingDeg))) consider('tower', tw.id, 0, -1200);
   }
   for (const d of af.depots ?? []) if (pointInPolygon(x, y, depotRect(d))) consider('depot', d.id, 0, -1100);
   for (const b of af.buildings ?? []) if (pointInPolygon(x, y, buildingRect(b))) consider('building', b.id, 0, -1100);

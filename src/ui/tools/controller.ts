@@ -1,6 +1,6 @@
 import { footprintCells, fixtureUseCells, planPropWithUse, propUseRect, useCellBlocked } from '@shared/useArea';
 import { apronContains, touches } from '@shared/apronGeom';
-import { extendUnitPrice, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
+import { extendUnitPrice, rowSlots, GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M, GA_BLOCK_SIDE_M, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
 import { AIRFIELD, BUSINESS, FIXTURE_CATALOG, GROUND, PAINT, STAND_PLACEMENT, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
 import { buildingDoor, buildingRect, depotExit, depotRect, headingVec, roadSnapTargets, type RoadTarget } from '@shared/roadGraph';
 import { defaultAccepts, sizeCode } from '@shared/standSizes';
@@ -38,7 +38,7 @@ import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type Tax
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
 import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
-import { snapStand, snapStandRow } from '@shared/standSnap';
+import { snapStand, snapStandRow, type StandSnap } from '@shared/standSnap';
 import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
@@ -52,11 +52,11 @@ import { t, tDynamic, tFormat, type StringKey } from '../strings';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
-import { GRID_TOOLS, snapModeOf, useToolStore, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
+import { GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
-import { areaObjects, planLineCut } from './demolishPlans';
+import { areaObjects, boxFrame, boxPolygon, planLineCut } from './demolishPlans';
 import { bagCost, bagGhostCells, bagOrigin, nextBagRot } from './baggageTool';
 import { armOpening, isWindowKind, openingAtCursor, openingEdit, openingGhostShapes, openingOutline, openingPickAt } from './openingTool';
 import { brushCellEdit, cellLine, doorEdit, enterBrushCell, fixtureEdit, footprintRect, hasRotation, nextFixtureRot, transitionOrientationBreaks, zoneEdit } from './fixtureRot';
@@ -76,6 +76,8 @@ interface Deps {
   setHighlight(hover: GhostShape[] | null, selected: GhostShape[] | null): void;
   setCursor(cursor: string): void;
   setGuide(from: Pt | null, to: Pt | null, from2?: Pt, to2?: Pt): void;
+  /** Compass heading of the screen's up axis turned as the camera is. */
+  viewHeading?(): number;
 }
 
 /** The tools that draw an apron piece: build, remove (cut out) and extend the selected apron. */
@@ -226,7 +228,7 @@ export class ToolController {
     }
     if (kind === 'tower') {
       const tw = af.towers?.find((x) => x.id === id);
-      return tw ? [{ k: 'poly', pts: towerRect(tw.x, tw.y, BUSINESS.tower.footprintM) }] : [];
+      return tw ? [{ k: 'poly', pts: towerRect(tw.x, tw.y, BUSINESS.tower.footprintM, tw.headingDeg) }] : [];
     }
     if (kind === 'depot') {
       const d = af.depots?.find((x) => x.id === id);
@@ -871,6 +873,91 @@ export class ToolController {
   }
 
   /**
+   * Slides a GA block, taken from its command point, so a side or its front or back edge sits flush on an apron
+   * edge, terminal wall or stand box within reach. Alt places it free.
+   */
+  private flushBlock(x: number, y: number, heading: number, count: number, mods: Mods): Pt {
+    if (mods.alt) return { x, y };
+    const lines = this.flushLinesFor({ aprons: true, terminals: true, stands: true });
+    const tol = this.flushTol();
+    const axis = compassVector(heading);
+    const right = { x: -axis.y, y: axis.x };
+    const span = STAND_SIZES.small.widthM * count;
+    const midAlong = GA_BLOCK_DEPTH_M / 2 - GA_BLOCK_BACK_M;
+    const pick = (offsets: number[], along: boolean): number => {
+      let best = 0;
+      let bestD = tol;
+      for (const o of offsets) {
+        const a = along ? o : midAlong;
+        const c = along ? span / 2 : o;
+        const pt = { x: x + axis.x * a + right.x * c, y: y + axis.y * a + right.y * c };
+        const f = flushSnap(pt, right, axis, lines, tol);
+        if (along ? !f.onV : !f.onU) continue;
+        const d = along ? (f.p.x - pt.x) * axis.x + (f.p.y - pt.y) * axis.y : (f.p.x - pt.x) * right.x + (f.p.y - pt.y) * right.y;
+        if (Math.abs(d) < Math.abs(bestD)) {
+          best = d;
+          bestD = d;
+        }
+      }
+      return best;
+    };
+    const side = pick([-GA_BLOCK_SIDE_M, span + GA_BLOCK_SIDE_M], false);
+    const depth = pick([-GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M - GA_BLOCK_BACK_M], true);
+    const slid = { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth };
+    if (side !== 0 || depth !== 0) this.mark = { kind: 'apronEdge', p: slid };
+    return slid;
+  }
+
+  /** One stand of a GA block as the ghost and the fit test build it, so both see the same candidate. */
+  private gaStand(x: number, y: number, heading: number, i: number): Stand {
+    return {
+      id: -1 - i,
+      cost: STAND_SIZES.small.cost.remote,
+      number: String(this.af.stands.length + i + 1),
+      x,
+      y,
+      headingDeg: heading,
+      type: 'remote',
+      size: 'small',
+      code: sizeCode('small'),
+      surface: pickedStandSurface(useToolStore.getState().surface, 'small'),
+      pushback: 'auto',
+      accepts: ACCEPT_GA,
+    };
+  }
+
+  /** True when every stand of the block's row, counted from the first stand centre, passes the stand checks. */
+  private gaRowFits(first: StandSnap, count: number): boolean {
+    // The sim's own rounded centres, so the fit test and the ghost judge the same stands.
+    const slots = rowSlots(first.x, first.y, first.headingDeg, count, STAND_SIZES.small.widthM);
+    return slots.every((c, i) => !this.standProblem(this.gaStand(c.x, c.y, first.headingDeg, i)));
+  }
+
+  /**
+   * Where a GA block goes: its stand row snaps like a stand row, with the first stand on a taxiway lead in or
+   * abutting a built stand, else the block slides flush to edges. Alt places it free.
+   */
+  private gaPlan(p: Pt, q: Pt, gridHeading: number | null, mods: Mods): { x: number; y: number; heading: number } {
+    const n = useToolStore.getState().gaCount;
+    const w = STAND_SIZES.small.widthM;
+    const first = mods.alt ? null : snapStandRow(q, 'small', this.af.taxiways, this.af.stands, gridHeading);
+    if (first) {
+      let s = first;
+      if (!this.gaRowFits(first, n)) {
+        const d = compassVector(first.headingDeg);
+        const asLast = snapStandRow({ x: q.x + d.y * w * (n - 1), y: q.y - d.x * w * (n - 1) }, 'small', this.af.taxiways, this.af.stands, first.headingDeg);
+        if (asLast && this.gaRowFits(asLast, n)) s = asLast;
+      }
+      const d = compassVector(s.headingDeg);
+      this.mark = { kind: 'leadIn', p: s.join, label: this.af.taxiways.find((t) => t.id === s.taxiwayId)?.name || undefined };
+      return { x: s.x - d.x * GA_BLOCK_BACK_M, y: s.y - d.y * GA_BLOCK_BACK_M, heading: s.headingDeg };
+    }
+    const heading = this.rowHeadingAt(p, mods);
+    const at = this.flushBlock(q.x, q.y, heading, n, mods);
+    return { x: at.x, y: at.y, heading };
+  }
+
+  /**
    * Heading a row, a block or a new terminal squares up to: the grid heading in grid mode, so the
    * placed object runs along the grid, else the alignment frame as today (T42 R4).
    */
@@ -924,7 +1011,10 @@ export class ToolController {
     } else if (tool === 'lineDemolish' || (tool === 'demolish' && useToolStore.getState().bulldozeMode === 'area')) {
       this.start = p;
       this.dragging = true;
-      if (tool === 'demolish') useToolStore.getState().set({ areaBox: null });
+      if (tool === 'demolish') {
+        this.areaHeading = this.areaHeadingAt(p);
+        useToolStore.getState().set({ areaBox: null });
+      }
     } else if (tool === 'terminal') {
       this.terminalDown(p, mods);
     } else if ((tool === 'taxiway' || tool === 'taxilane') && this.taxiDrawing()) {
@@ -1095,7 +1185,8 @@ export class ToolController {
       case 'building': {
         const q = this.placeAt(p, mods);
         const st2 = useToolStore.getState();
-        this.deps.send({ type: 'buildBuilding', kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: st2.depotHeading });
+        const heading = this.buildingHeading(q, buildingRect({ kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: 0 }), mods);
+        this.deps.send({ type: 'buildBuilding', kind: st2.buildingKind, x: q.x, y: q.y, headingDeg: heading });
         break;
       }
       case 'terminal':
@@ -1175,6 +1266,18 @@ export class ToolController {
       this.deps.setGhost(null);
       return true;
     }
+    if ((e.key === 'r' || e.key === 'R') && st.tool === 'demolish' && st.bulldozeMode === 'area' && !e.ctrlKey && !e.metaKey) {
+      // R turns the box 15 degrees, Shift+R the other way; a box in hand turns, a box still being drawn takes the new heading.
+      const step = e.shiftKey ? -15 : 15;
+      if (this.dragging) {
+        this.areaHeading = (this.areaHeading + step + 360) % 360;
+        this.previewArea(this.cursor);
+      } else if (st.areaBox) {
+        st.set({ areaBox: { ...st.areaBox, headingDeg: ((st.areaBox.headingDeg ?? 0) + step + 360) % 360 } });
+        this.previewArea(this.cursor);
+      }
+      return true;
+    }
     const moving = st.tool === 'terminal' && st.tSub === 'move' ? st.moving : null;
     if (e.key === 'Escape' && moving) {
       // Escape puts a moved item down where it was and goes back to selecting it (T85).
@@ -1209,8 +1312,8 @@ export class ToolController {
       st.set({ apronMode: st.apronMode === 'rect' ? 'polygon' : 'rect' });
       return true;
     }
-    if ((e.key === 'r' || e.key === 'R') && (st.tool === 'depot' || st.tool === 'building') && !e.ctrlKey && !e.metaKey) {
-      st.set({ depotHeading: (st.depotHeading + 90) % 360 });
+    if ((e.key === 'r' || e.key === 'R') && (st.tool === 'depot' || st.tool === 'building' || st.tool === 'tower') && !e.ctrlKey && !e.metaKey) {
+      st.set({ depotHeading: (st.depotHeading + (e.shiftKey ? 15 : 90)) % 360 });
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }
@@ -2079,6 +2182,23 @@ export class ToolController {
     return heading;
   }
 
+  /**
+   * Heading a tower, depot or building ghost takes (owner, 2026-12-02): the nearest apron edge, stand box, terminal
+   * wall or taxiway edge within reach of the footprint squares it up, else the grid in grid mode, else the runway
+   * frame; the player's turn adds on top. Alt keeps the turn alone, on the world axes.
+   */
+  private buildingHeading(p: Pt, footprint0: readonly Pt[], mods: Mods): number {
+    const turn = useToolStore.getState().depotHeading;
+    if (mods.alt) return turn;
+    let half = 0;
+    for (const c of footprint0) half = Math.max(half, Math.hypot(c.x - p.x, c.y - p.y));
+    const g = this.snapGrid(mods);
+    const frame = g ? g.headingDeg : this.frameAt(p);
+    const lines = this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true });
+    const base = nearestLineHeading(p, lines, this.flushTol() + half, frame) ?? frame;
+    return (((Math.round(base + turn)) % 360) + 360) % 360;
+  }
+
   /** Heading the stand ghost faced last, so R turns it from where the player sees it. */
   private standFacing = 0;
   /** The last stand plan and ghost, reused while the pointer stays on the same snapped spot. */
@@ -2092,7 +2212,10 @@ export class ToolController {
     const q = grid ? this.gridMark(p, grid) : p;
     if (!grid) this.mark = null;
     const base = { count: ga ? st.gaCount : 1, spacing: STAND_SIZES[size].widthM, size, ga, surface: pickedStandSurface(st.surface, size), type: ga ? 'remote' : st.standType };
-    if (ga) return { ...base, x: q.x, y: q.y, heading: this.rowHeadingAt(p, mods), leadIn: true };
+    if (ga) {
+      const at = this.gaPlan(p, q, grid ? grid.headingDeg : null, mods);
+      return { ...base, x: at.x, y: at.y, heading: at.heading, leadIn: true };
+    }
     // A single stand faces the nearest centerline and slides onto its lead in (docs/DESIGN_REVISION_4.md section 2.2).
     // On the grid it keeps the grid heading unless the player turned it. Beside a built stand it abuts it with the roads lined up.
     const heading = st.standHeading ?? (grid ? grid.headingDeg : null);
@@ -2114,7 +2237,7 @@ export class ToolController {
     return { ...base, x: at.x, y: at.y, heading: freeHeading, leadIn: false };
   }
 
-  /** The first rule a single stand ghost breaks that the sim checks too: taxiway clearance, then overlap with a built stand. */
+  /** The first rule a stand ghost (each stand of a GA block too) breaks that the sim checks too: taxiway clearance, then overlap with a built stand. */
   private standProblem(s: Stand): Problem | null {
     const slot = standSlot(s.size);
     if (!slot) return { code: 'stand.taxiwayClearance' };
@@ -2141,7 +2264,7 @@ export class ToolController {
       ? gaBlockPricing(this.af.aprons, plan.x, plan.y, plan.heading, plan.count, plan.surface)
       : standRowPricing(this.af.aprons, { x: plan.x, y: plan.y, headingDeg: plan.heading, count: plan.count, spacingM: plan.spacing, size: plan.size, type: plan.type, surface: plan.surface });
     // The stands as they will be built: lead-in lines and curves to the taxiway, stop bars, boxes and numbers.
-    const cands: Stand[] = pricing.slots.map((c, i) => ({
+    const cands: Stand[] = pricing.slots.map((c, i) => plan.ga ? this.gaStand(c.x, c.y, plan.heading, i) : ({
       id: -1 - i,
       cost: STAND_SIZES[plan.size].cost[plan.type],
       number: String(this.af.stands.length + i + 1),
@@ -2153,7 +2276,7 @@ export class ToolController {
       code: sizeCode(plan.size),
       surface: plan.surface,
       pushback: 'auto',
-      accepts: plan.ga ? ACCEPT_GA : defaultAccepts(plan.size),
+      accepts: defaultAccepts(plan.size),
     }));
     // The slot box is always drawn, so a stand far from any taxiway still shows where it would go.
     const shapes: GhostShape[] = [];
@@ -2167,7 +2290,7 @@ export class ToolController {
       const last = pricing.slots[pricing.slots.length - 1];
       problem = this.landProblem({ pts: [first, last], widthM: STAND_SIZES[plan.size].maxSpanM });
       if (!problem && !plan.leadIn) problem = { code: 'stand.noLeadIn', args: { m: STAND_PLACEMENT.leadInReachM } };
-      if (!problem && !plan.ga) problem = this.standProblem(cands[0]);
+      if (!problem) for (const c of cands) { problem = this.standProblem(c); if (problem) break; }
       if (!problem && pricing.tooLarge) problem = { code: 'apronTooLarge' };
     }
     const ghost: Ghost = {
@@ -2201,15 +2324,16 @@ export class ToolController {
     const level = useToolStore.getState().towerLevel;
     const q = this.placeAt(p, mods);
     const side = BUSINESS.tower.footprintM;
-    const rect = towerRect(q.x, q.y, side);
+    const heading = this.buildingHeading(q, towerRect(q.x, q.y, side), mods);
+    const rect = towerRect(q.x, q.y, side, heading);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'towerOnPavement' };
-    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, side)))) problem = { code: 'towerOverlap' };
+    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, side, t.headingDeg)))) problem = { code: 'towerOverlap' };
     this.show(
       {
         valid: problem === null,
         shapes: [{ k: 'poly', pts: rect }],
-        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level }] },
+        preview: { towers: [{ id: -1, cost: 0, x: q.x, y: q.y, level, headingDeg: heading }] },
         label: { x: q.x, y: q.y, text: tFormat('ghost.tower', { level, cost: formatMoney(towerBuildCost(level)) }) },
       },
       problem,
@@ -2219,7 +2343,8 @@ export class ToolController {
 
   private commitTower(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    this.deps.send({ type: 'buildTower', x: q.x, y: q.y, level: useToolStore.getState().towerLevel });
+    const heading = this.buildingHeading(q, towerRect(q.x, q.y, BUSINESS.tower.footprintM), mods);
+    this.deps.send({ type: 'buildTower', x: q.x, y: q.y, level: useToolStore.getState().towerLevel, headingDeg: heading });
   }
 
   // Service roads and depots (T60) ------------------------------------------
@@ -2296,12 +2421,13 @@ export class ToolController {
   /** Ghost of a depot: its footprint, the shed as it will look with its doors on the heading side, and the cost. */
   private previewDepot(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    const d = { id: -1, cost: GROUND.depot.cost, x: q.x, y: q.y, headingDeg: useToolStore.getState().depotHeading };
+    const heading = this.buildingHeading(q, depotRect({ x: q.x, y: q.y, headingDeg: 0 }), mods);
+    const d = { id: -1, cost: GROUND.depot.cost, x: q.x, y: q.y, headingDeg: heading };
     const rect = depotRect(d);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'depotOnPavement' };
     if (!problem && (this.af.depots ?? []).some((o) => towersOverlap(rect, depotRect(o)))) problem = { code: 'onDepot' };
-    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, BUSINESS.tower.footprintM)))) problem = { code: 'onTower' };
+    if (!problem && (this.af.towers ?? []).some((t) => towersOverlap(rect, towerRect(t.x, t.y, BUSINESS.tower.footprintM, t.headingDeg)))) problem = { code: 'onTower' };
     const exit = depotExit(d);
     this.show(
       { valid: problem === null, shapes: this.doorShapes(rect, exit), preview: { depots: [d], roads: [{ id: -1, cost: 0, points: this.roadStub(exit, headingVec(d.headingDeg), mods) }] }, label: { x: q.x, y: q.y, text: tFormat('ghost.depot', { cost: formatMoney(GROUND.depot.cost) }) } },
@@ -2322,7 +2448,8 @@ export class ToolController {
   private previewBuilding(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
     const st = useToolStore.getState();
-    const b = { id: -1, cost: GROUND.buildings[st.buildingKind].cost, kind: st.buildingKind, x: q.x, y: q.y, headingDeg: st.depotHeading };
+    const base = { id: -1, cost: GROUND.buildings[st.buildingKind].cost, kind: st.buildingKind, x: q.x, y: q.y, headingDeg: 0 };
+    const b = { ...base, headingDeg: this.buildingHeading(q, buildingRect(base), mods) };
     const rect = buildingRect(b);
     let problem = this.landProblem({ polygon: rect });
     if (!problem && towerBlocked(this.af, rect)) problem = { code: 'depotOnPavement' };
@@ -2342,7 +2469,8 @@ export class ToolController {
 
   private commitDepot(p: Pt, mods: Mods): void {
     const q = this.placeAt(p, mods);
-    this.deps.send({ type: 'buildDepot', x: q.x, y: q.y, headingDeg: useToolStore.getState().depotHeading });
+    const heading = this.buildingHeading(q, depotRect({ x: q.x, y: q.y, headingDeg: 0 }), mods);
+    this.deps.send({ type: 'buildDepot', x: q.x, y: q.y, headingDeg: heading });
   }
 
   // Terminal ---------------------------------------------------------------
@@ -3189,32 +3317,62 @@ export class ToolController {
   /** Area bulldoze (DEM3): the dashed danger box while dragging, then the box stays until the right panel confirms or cancels. */
   private previewArea(p: Pt): void {
     const st = useToolStore.getState();
-    const box = this.dragging && this.start ? { x0: this.start.x, y0: this.start.y, x1: p.x, y1: p.y } : st.areaBox;
+    const box: AreaBox | null = this.dragging && this.start ? { x0: this.start.x, y0: this.start.y, x1: p.x, y1: p.y, headingDeg: this.areaHeading } : st.areaBox;
     if (!box) {
       this.deps.setGhost(null);
       st.set({ hint: 'hint.areaBulldoze', problem: null, buy: null });
       return;
     }
-    const x0 = Math.min(box.x0, box.x1);
-    const x1 = Math.max(box.x0, box.x1);
-    const y0 = Math.min(box.y0, box.y1);
-    const y1 = Math.max(box.y0, box.y1);
-    const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(x1 - x0)), h: formatNumber(Math.round(y1 - y0)) }) } : undefined;
-    const items = this.areaItems(x0, y0, x1, y1, st.areaFilter);
-    this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] }], items, label });
+    const frame = boxFrame(box);
+    const label = this.dragging ? { x: p.x, y: p.y, text: tFormat('ghost.areaBox', { w: formatNumber(Math.round(Math.abs(frame.du))), h: formatNumber(Math.round(Math.abs(frame.dv))) }) } : undefined;
+    const items = this.areaItems(box, st.areaFilter);
+    this.deps.setGhost({ valid: false, tone: 'area', shapes: [{ k: 'poly', pts: boxPolygon(box) }], items, label });
+  }
+
+  /** Heading the area box takes at the press (owner, 2026-12-02): the object under the cursor, else the camera. */
+  private areaHeadingAt(p: Pt): number {
+    const view = this.deps.viewHeading?.() ?? 0;
+    const hit = pickObject(this.af, p.x, p.y, Math.max(8, 14 / this.deps.zoom()));
+    let h: number | null = null;
+    if (hit) {
+      const id = hit.id;
+      if (hit.kind === 'stand') h = this.af.stands.find((s) => s.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'runway') h = this.af.runways.find((r) => r.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'tower') h = this.af.towers?.find((t) => t.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'depot') h = this.af.depots?.find((d) => d.id === id)?.headingDeg ?? null;
+      else if (hit.kind === 'building') h = this.af.buildings?.find((b) => b.id === id)?.headingDeg ?? null;
+    }
+    h ??= this.buildingAt(p)?.headingDeg ?? this.gridUnder(p)?.headingDeg ?? null;
+    h ??= nearestLineHeading(p, this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true }), this.flushTol(), view);
+    if (h === null) return view;
+    // The quarter turn nearest the camera, so the box reads square to the screen where it can.
+    let best = h;
+    let diff = Infinity;
+    for (let k = 0; k < 4; k++) {
+      const c = (h + k * 90) % 360;
+      const d = Math.abs(((c - view + 540) % 360) - 180);
+      if (d < diff) {
+        diff = d;
+        best = c;
+      }
+    }
+    return best;
   }
 
   /** The last tinted item list with what it was built from, so a pointer move with nothing changed does no work. */
-  private areaCache: { af: AirfieldPayload; filter: Record<AreaKind, boolean>; x0: number; y0: number; x1: number; y1: number; items: GhostShape[] } | null = null;
+  private areaCache: { af: AirfieldPayload; filter: Record<AreaKind, boolean>; box: AreaBox; items: GhostShape[] } | null = null;
+
+  /** Heading the area box takes at the next press; the R keys turn the box by 15 degrees. */
+  private areaHeading = 0;
 
   /** Outlines of the whole objects inside the box, for the rows the panel has checked. */
-  private areaItems(x0: number, y0: number, x1: number, y1: number, filter: Record<AreaKind, boolean>): GhostShape[] {
+  private areaItems(box: AreaBox, filter: Record<AreaKind, boolean>): GhostShape[] {
     const af = this.af;
     const c = this.areaCache;
-    if (c && c.af === af && c.filter === filter && c.x0 === x0 && c.y0 === y0 && c.x1 === x1 && c.y1 === y1) return c.items;
+    if (c && c.af === af && c.filter === filter && c.box.x0 === box.x0 && c.box.y0 === box.y0 && c.box.x1 === box.x1 && c.box.y1 === box.y1 && c.box.headingDeg === box.headingDeg) return c.items;
     const items: GhostShape[] = [];
-    for (const o of areaObjects(af, { x0, y0, x1, y1 })) if (filter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
-    this.areaCache = { af, filter, x0, y0, x1, y1, items };
+    for (const o of areaObjects(af, box)) if (filter[o.row]) items.push(...this.shapesFor(o.kind, o.id));
+    this.areaCache = { af, filter, box, items };
     return items;
   }
 
@@ -3231,7 +3389,7 @@ export class ToolController {
     this.start = null;
     this.dragging = false;
     if (!start || Math.hypot(p.x - start.x, p.y - start.y) < 2) return;
-    useToolStore.getState().set({ areaBox: { x0: start.x, y0: start.y, x1: p.x, y1: p.y } });
+    useToolStore.getState().set({ areaBox: { x0: start.x, y0: start.y, x1: p.x, y1: p.y, headingDeg: this.areaHeading } });
     this.previewArea(p);
   }
 

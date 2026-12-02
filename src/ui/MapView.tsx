@@ -31,6 +31,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
       send: (cmd) => client.send(cmd),
       setGhost: (g) => renderer.setGhost(g),
       zoom: () => cam.zoom,
+      viewHeading: () => (((-cam.rotation * 180) / Math.PI) % 360 + 360) % 360,
       setHighlight: (h, s) => renderer.setHighlight(h, s),
       setGuide: (a, b, a2, b2) => renderer.setGuide(a, b, a2, b2),
       setCursor: (c) => {

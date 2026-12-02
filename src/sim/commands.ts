@@ -34,7 +34,7 @@ export type Command =
   | { type: 'buildGaBlock'; x: number; y: number; headingDeg: number; count: number; surface?: Surface }
   | { type: 'demolish'; kind: 'runway' | 'taxiway' | 'apron' | 'stand' | 'road' | 'depot' | 'building'; id: number }
   /** Builds an ATC tower centred on the point, at the given level from 1 to 5, paying the build cost plus each upgrade. */
-  | { type: 'buildTower'; x: number; y: number; level: number }
+  | { type: 'buildTower'; x: number; y: number; level: number; headingDeg?: number }
   /** Raises a tower by one level. */
   | { type: 'upgradeTower'; id: number }
   /** Removes a tower and refunds a share of what it cost. */

@@ -56,3 +56,26 @@ describe('area bulldoze tint', () => {
     expect(ghosts[1]?.items).toBe(ghosts[0]?.items);
   });
 });
+
+describe('area bulldoze heading', () => {
+  const drag = (view: number, af: typeof EMPTY_AIRFIELD, from: { x: number; y: number }, to: { x: number; y: number }): number | undefined => {
+    const c = new ToolController({ send: () => undefined, setGhost: () => undefined, zoom: () => 1, setHighlight: () => undefined, setCursor: () => undefined, setGuide: () => undefined, viewHeading: () => view });
+    useGameStore.setState({ airfield: af });
+    useToolStore.getState().set({ tool: 'demolish', bulldozeMode: 'area', areaBox: null });
+    const mods = { shift: false, alt: false };
+    c.down(from, mods);
+    c.move(to, mods);
+    c.up(to, mods);
+    return useToolStore.getState().areaBox?.headingDeg;
+  };
+
+  it('squares up with the camera on open ground', () => {
+    expect(drag(30, EMPTY_AIRFIELD, { x: 500, y: 500 }, { x: 560, y: 540 })).toBe(30);
+  });
+
+  it('takes the runway under the press, turned to the quarter nearest the camera', () => {
+    const tilted = { ...runway, headingDeg: 100 } as Runway;
+    expect(drag(10, { ...EMPTY_AIRFIELD, runways: [tilted] }, { x: 50, y: 50 }, { x: 80, y: 70 })).toBe(10);
+    expect(drag(80, { ...EMPTY_AIRFIELD, runways: [tilted] }, { x: 50, y: 50 }, { x: 80, y: 70 })).toBe(100);
+  });
+});
