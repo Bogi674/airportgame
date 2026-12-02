@@ -2114,7 +2114,7 @@ export class ToolController {
     return { ...base, x: at.x, y: at.y, heading: freeHeading, leadIn: false };
   }
 
-  /** The first rule a single stand ghost breaks that the sim checks too: taxiway clearance, then overlap with a built stand. */
+  /** The first rule a stand ghost (each stand of a GA block too) breaks that the sim checks too: taxiway clearance, then overlap with a built stand. */
   private standProblem(s: Stand): Problem | null {
     const slot = standSlot(s.size);
     if (!slot) return { code: 'stand.taxiwayClearance' };
@@ -2167,7 +2167,7 @@ export class ToolController {
       const last = pricing.slots[pricing.slots.length - 1];
       problem = this.landProblem({ pts: [first, last], widthM: STAND_SIZES[plan.size].maxSpanM });
       if (!problem && !plan.leadIn) problem = { code: 'stand.noLeadIn', args: { m: STAND_PLACEMENT.leadInReachM } };
-      if (!problem && !plan.ga) problem = this.standProblem(cands[0]);
+      if (!problem) for (const c of cands) { problem = this.standProblem(c); if (problem) break; }
       if (!problem && pricing.tooLarge) problem = { code: 'apronTooLarge' };
     }
     const ghost: Ghost = {

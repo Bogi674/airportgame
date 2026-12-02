@@ -750,3 +750,13 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Capacity | 65 536 passenger slots from a data file; a group that does not fit waits at the curb or aircraft and spawns once slots free |
 | Crew | Run at the orchestrator's discretion (owner changed the crew skill on 2026-12-02) |
 | antislop mode | During |
+
+## 2026-12-02 T103 build tool fixes: GA block, area bulldoze, building rotation
+
+| Question | Answer (owner, 2026-12-02) |
+| --- | --- |
+| Tower and supporting building heading | Auto align plus free turn: the ghost takes the heading of the nearest apron edge, terminal wall, stand box or taxiway edge, R turns 90 degrees and Shift+R 15 degrees on top of it, Alt places free. The sim accepts any whole degree; the tower gains a heading with a save migration |
+| Area bulldoze box angle | Both: the heading of the object under the press (stand, building, tower, depot, runway, taxiway, apron edge, terminal grid), else the camera angle so the box is square to the screen. R and Shift+R turn the box by 15 degrees |
+| GA stand block snapping | All three: flush to apron edges, terminal walls and stand boxes; continue an existing stand row; lead in to a parallel taxiway like the single stand tool |
+| GA block ghost says Ready but the sim refuses the overlap | Bug: the ghost must run the stand checks the sim runs on every stand of the block |
+| antislop mode | During |
