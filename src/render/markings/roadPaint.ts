@@ -1,6 +1,7 @@
 import { GROUND, PAINT } from '@data/index';
-import type { AirfieldPayload, Building, Depot, ServiceRoad } from '@shared/airfield';
+import type { AirfieldPayload, Building, Depot } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
+import { roadPaintGeom, type RoadPaintGeom } from '@shared/roadGeom';
 import { buildRoadGraph, crossingHoldM, depotExit, headingVec, type RoadGraph } from '@shared/roadGraph';
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
@@ -21,9 +22,19 @@ const HALF = GROUND.road.widthM / 2;
 
 const lineM = (w: RoadWindow, meters: number, minPx: number): number => Math.max(meters, minPx / w.scale);
 
+/** Whether the bounding box of `pts`, grown by `pad`, overlaps the window, so a long straight road is kept. */
 function nearWindow(pts: readonly Pt[], w: RoadWindow, pad: number): boolean {
-  for (const p of pts) if (p.x >= w.minX - pad && p.x <= w.maxX + pad && p.y >= w.minY - pad && p.y <= w.maxY + pad) return true;
-  return false;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return maxX >= w.minX - pad && minX <= w.maxX + pad && maxY >= w.minY - pad && minY <= w.maxY + pad;
 }
 
 function polyline(ctx: Ctx, pts: readonly Pt[]): void {
@@ -32,44 +43,134 @@ function polyline(ctx: Ctx, pts: readonly Pt[]): void {
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
 }
 
+const geoms = new WeakMap<AirfieldPayload, RoadPaintGeom>();
+
+/** The road paint geometry of the payload, computed once per payload object (it reads roads, stands, taxiways and buildings). */
+function geomOf(af: AirfieldPayload): RoadPaintGeom {
+  let g = geoms.get(af);
+  if (!g) {
+    g = roadPaintGeom(af);
+    geoms.set(af, g);
+  }
+  return g;
+}
+
+/** Primitives farther than this outside the window are culled, in meters. */
+const LINE_PAD_M = 20;
+
 /** The road surface of every service road: a 7 m band with round joins, under the taxiway pavement it crosses. */
-export function paintRoadSurface(ctx: Ctx, roads: readonly ServiceRoad[], w: RoadWindow): void {
+export function paintRoadSurface(ctx: Ctx, af: AirfieldPayload, w: RoadWindow): void {
+  if ((af.roads ?? []).length === 0) return;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
   ctx.strokeStyle = RP.fill;
   ctx.lineWidth = GROUND.road.widthM;
-  for (const r of roads) {
-    if (!nearWindow(r.points, w, 200)) continue;
-    polyline(ctx, r.points);
+  for (const pts of geomOf(af).surfaces) {
+    if (!nearWindow(pts, w, 200)) continue;
+    polyline(ctx, pts);
     ctx.stroke();
+  }
+  fillJunctions(ctx, af, w);
+  ctx.restore();
+}
+
+/** The pavement inside each junction: the corner fillets between its legs, in the road color. */
+function fillJunctions(ctx: Ctx, af: AirfieldPayload, w: RoadWindow): void {
+  ctx.fillStyle = RP.fill;
+  for (const pts of geomOf(af).fills) {
+    if (!nearWindow(pts, w, LINE_PAD_M)) continue;
+    polyline(ctx, pts);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+/**
+ * Junctions on top of the stand strips: the junction pavement again, so a road joining a strip opens its
+ * edge line, and the white kerb lines around each corner.
+ */
+export function paintRoadJunctions(ctx: Ctx, af: AirfieldPayload, w: RoadWindow): void {
+  if ((af.roads ?? []).length === 0) return;
+  ctx.save();
+  fillJunctions(ctx, af, w);
+  if (w.scale >= RP.minScale) {
+    ctx.strokeStyle = PAINT.colors.white;
+    ctx.lineWidth = lineM(w, RP.lineWidthM, RP.lineMinPx);
+    for (const pts of geomOf(af).kerbLines) {
+      if (!nearWindow(pts, w, LINE_PAD_M)) continue;
+      polyline(ctx, pts);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
 /**
- * Road lines on top: white edge lines inset from the road edge, a dashed white center line between the
- * two lanes, and at each taxiway crossing a solid white hold line across the road on both sides, where
- * vehicles wait for aircraft (GAME_DESIGN section 10).
+ * Road lines on top: white edge lines, a dashed white center line, give way bars and
+ * triangles, lane arrows and zebra crossings at building doors. Then at each taxiway crossing a solid white
+ * hold line across the road on both sides, where vehicles wait for aircraft (GAME_DESIGN section 10).
  */
 export function paintRoadLines(ctx: Ctx, af: AirfieldPayload, w: RoadWindow): void {
-  const roads = af.roads ?? [];
-  if (roads.length === 0 || w.scale < RP.minScale) return;
+  if ((af.roads ?? []).length === 0 || w.scale < RP.minScale) return;
+  const geom = geomOf(af);
   ctx.save();
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'butt';
   ctx.strokeStyle = PAINT.colors.white;
+  ctx.fillStyle = PAINT.colors.white;
   ctx.lineWidth = lineM(w, RP.lineWidthM, RP.lineMinPx);
-  for (const r of roads) {
-    if (!nearWindow(r.points, w, 200)) continue;
-    for (const side of [1, -1]) {
-      const off = offsetLine(r.points, side * (HALF - RP.edgeInsetM));
-      polyline(ctx, off);
-      ctx.stroke();
-    }
-    ctx.setLineDash([RP.dashM, RP.dashM]);
-    polyline(ctx, r.points);
+  for (const pts of geom.edgeLines) {
+    if (!nearWindow(pts, w, LINE_PAD_M)) continue;
+    polyline(ctx, pts);
     ctx.stroke();
-    ctx.setLineDash([]);
+  }
+  ctx.setLineDash([RP.dashM, RP.dashM]);
+  for (const pts of geom.centerLines) {
+    if (!nearWindow(pts, w, LINE_PAD_M)) continue;
+    polyline(ctx, pts);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const g of geom.giveWays) {
+    if (!nearWindow(g.bar, w, LINE_PAD_M)) continue;
+    ctx.lineWidth = RP.giveWayWidthM;
+    ctx.setLineDash([RP.giveWayDashM, RP.giveWayDashM]);
+    polyline(ctx, g.bar);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.lineWidth = lineM(w, RP.lineWidthM, RP.lineMinPx);
+  for (const g of geom.giveWays) {
+    if (!nearWindow(g.tri, w, LINE_PAD_M)) continue;
+    polyline(ctx, g.tri);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  // Each arrow is centered on its point: a shaft of arrowLenM with a head arrowWidthM wide, the head as long as it is wide.
+  const half = RP.arrowLenM / 2;
+  for (const a of geom.arrows) {
+    if (!nearWindow([a], w, LINE_PAD_M)) continue;
+    const bx = a.x + a.ux * (half - RP.arrowWidthM);
+    const by = a.y + a.uy * (half - RP.arrowWidthM);
+    const hw = RP.arrowWidthM / 2;
+    ctx.beginPath();
+    ctx.moveTo(a.x - a.ux * half, a.y - a.uy * half);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    polyline(ctx, [
+      { x: a.x + a.ux * half, y: a.y + a.uy * half },
+      { x: bx - a.uy * hw, y: by + a.ux * hw },
+      { x: bx + a.uy * hw, y: by - a.ux * hw },
+    ]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  for (const pts of geom.zebras) {
+    if (!nearWindow(pts, w, LINE_PAD_M)) continue;
+    polyline(ctx, pts);
+    ctx.closePath();
+    ctx.fill();
   }
   // Hold lines: where the graph puts a crossing node, at the hold distance along each road leg leaving it.
   ctx.lineWidth = RP.holdWidthM;
@@ -149,41 +250,6 @@ export function paintRoadCrossings(ctx: Ctx, af: AirfieldPayload, w: RoadWindow)
     ctx.setLineDash([]);
   });
   ctx.restore();
-}
-
-/** A polyline moved sideways by `d` meters, joined by the miter of each pair of segments. */
-function offsetLine(pts: readonly Pt[], d: number): Pt[] {
-  const out: Pt[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(pts.length - 1, i + 1)];
-    let nx = 0;
-    let ny = 0;
-    for (const [p, q] of [
-      [a, pts[i]],
-      [pts[i], b],
-    ] as const) {
-      const dx = q.x - p.x;
-      const dy = q.y - p.y;
-      const len = Math.sqrt(dx * dx + dy * dy);
-      if (len === 0) continue;
-      nx += -dy / len;
-      ny += dx / len;
-    }
-    const nl = Math.sqrt(nx * nx + ny * ny) || 1;
-    nx /= nl;
-    ny /= nl;
-    // The miter of an interior corner is longer than the offset, so the line keeps its distance from both edges.
-    let k = 1;
-    if (i > 0 && i < pts.length - 1) {
-      const dx = b.x - pts[i].x;
-      const dy = b.y - pts[i].y;
-      const len = Math.sqrt(dx * dx + dy * dy) || 1;
-      k = 1 / Math.max(0.5, nx * (-dy / len) + ny * (dx / len));
-    }
-    out.push({ x: pts[i].x + nx * d * k, y: pts[i].y + ny * d * k });
-  }
-  return out;
 }
 
 /**

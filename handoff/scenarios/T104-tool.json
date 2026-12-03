@@ -1,0 +1,123 @@
+{
+  "buy": [
+    [
+      2880,
+      4880,
+      6400,
+      6000
+    ]
+  ],
+  "commands": [
+    {
+      "type": "buildRunway",
+      "x": 3000,
+      "y": 5000,
+      "headingDeg": 90,
+      "lengthM": 2600,
+      "code": "C",
+      "approach": "precision",
+      "surface": "asphalt",
+      "tier": 2
+    },
+    {
+      "type": "buildRoad",
+      "points": [
+        {
+          "x": 3300,
+          "y": 5600
+        },
+        {
+          "x": 3600,
+          "y": 5600
+        },
+        {
+          "x": 3600,
+          "y": 5850
+        }
+      ]
+    },
+    {
+      "type": "buildRoad",
+      "points": [
+        {
+          "x": 3450,
+          "y": 5600
+        },
+        {
+          "x": 3450,
+          "y": 5800
+        }
+      ]
+    },
+    {
+      "type": "buildRoad",
+      "points": [
+        {
+          "x": 3350,
+          "y": 5700
+        },
+        {
+          "x": 3550,
+          "y": 5700
+        }
+      ]
+    }
+  ],
+  "camera": {
+    "x": 3460,
+    "y": 5660,
+    "zoom": 5
+  },
+  "actions": [
+    {
+      "tool": "tool-flightops"
+    },
+    {
+      "tool": "menutab-depot"
+    },
+    {
+      "tool": "card-road"
+    },
+    {
+      "click": [
+        3380,
+        5650
+      ]
+    },
+    {
+      "move": [
+        3449,
+        5652.5
+      ]
+    },
+    {
+      "wait": 300
+    },
+    {
+      "shot": "join-road",
+      "clip": {
+        "w": 1000,
+        "h": 650
+      }
+    },
+    {
+      "move": [
+        3425,
+        5651.5
+      ]
+    },
+    {
+      "wait": 300
+    },
+    {
+      "shot": "angle",
+      "clip": {
+        "w": 1000,
+        "h": 650
+      }
+    }
+  ],
+  "report": [
+    "airfield.roads.length"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "buy": [[2880, 4880, 6400, 6000]],
+  "commands": [
+    { "type": "buildRunway", "x": 3000, "y": 5000, "headingDeg": 90, "lengthM": 2600, "code": "C", "approach": "precision", "surface": "asphalt", "tier": 2 },
+    { "type": "buildRoad", "points": [{ "x": 3300, "y": 5600 }, { "x": 3600, "y": 5600 }, { "x": 3600, "y": 5850 }] },
+    { "type": "buildRoad", "points": [{ "x": 3450, "y": 5600 }, { "x": 3450, "y": 5800 }] },
+    { "type": "buildRoad", "points": [{ "x": 3350, "y": 5700 }, { "x": 3550, "y": 5700 }] }
+  ],
+  "camera": { "x": 3460, "y": 5690, "zoom": 2 },
+  "hideUi": true,
+  "actions": [
+    { "expect": { "path": "airfield.roads.length", "equals": 3 } },
+    { "shot": "overview", "clip": { "w": 1200, "h": 800 } },
+    { "camera": { "x": 3450, "y": 5610, "zoom": 10 } },
+    { "shot": "tee", "clip": { "w": 900, "h": 600 } },
+    { "camera": { "x": 3450, "y": 5700, "zoom": 10 } },
+    { "shot": "cross", "clip": { "w": 900, "h": 600 } },
+    { "camera": { "x": 3595, "y": 5605, "zoom": 10 } },
+    { "shot": "bend", "clip": { "w": 900, "h": 600 } }
+  ],
+  "report": ["airfield.roads.length"]
+}

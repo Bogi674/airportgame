@@ -5,7 +5,12 @@ import { packTyped, unpackTyped } from './pack';
 import { ROT_STEP, cornerWorld, gridAxes } from '@shared/terminalOps';
 import { alignedOrigin } from '@shared/constructionGrid';
 import type { Runway, Taxiway } from '@shared/airfield';
-import { BAGGAGE, GROUND, NEEDS, PROFILES } from '@data/index';
+import { BAGGAGE, GROUND, NEEDS, PROFILES, STAND_SIZES } from '@data/index';
+import { standSlot } from '@shared/standGeom';
+import { headingVec, hasRoadStrip } from '@shared/roadGraph';
+import { roundApronPt } from '@shared/apronPricing';
+import type { Pt } from '@shared/geom';
+import type { ServiceRoad, Stand } from '@shared/airfield';
 import { NEED_COUNT } from '@data/schemas/needs';
 import { FLAG_SLOW } from '../cohorts/cohorts';
 import { FIXTURE_KEYS } from '@shared/business';
@@ -16,7 +21,7 @@ import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits
 import { migratePassengers49 } from './paxMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 50;
+export const SAVE_VERSION = 51;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -541,7 +546,49 @@ export function migrate(raw: unknown): SaveData {
     for (const t of af?.towers ?? []) t.headingDeg ??= 0;
     save.version = 50;
   }
+  // Version 50 to 51: version 50 to 51, T104 one 8 m road width: road ends that sat on an old stand anchor move to the new anchor.
+  if (save.version < 51) {
+    migrateRoadEnds51(save as { airfield?: unknown });
+    save.version = 51;
+  }
   return save as SaveData;
+}
+
+/** A road end this close to an old stand anchor counts as sitting on it. */
+const ROAD_END_MATCH_M = 1.5;
+
+/** Moves the end points of saved roads from the anchors of the old 7 m road and 12 m strip to the 8 m ones. */
+function migrateRoadEnds51(save: { airfield?: unknown }): void {
+  const af = save.airfield as { stands?: Stand[]; roads?: ServiceRoad[] } | undefined;
+  if (!af?.stands || !af.roads) return;
+  // Old data: the strip was 12 m wide, the plain stand connection sat half the old 7 m road width past the box.
+  const OLD_STRIP_HALF = 6;
+  const OLD_ROAD_HALF = 3.5;
+  const NEW_HALF = 4;
+  for (const s of af.stands) {
+    const slot = standSlot(s.size);
+    if (!slot) continue;
+    const fwd = headingVec(s.headingDeg);
+    const right = { x: -fwd.y, y: fwd.x };
+    const strip = hasRoadStrip(s);
+    const at = (k: number, side: number): Pt => {
+      const hw = strip ? STAND_SIZES[s.size].widthM / 2 : 0;
+      return { x: s.x + fwd.x * k + right.x * hw * side, y: s.y + fwd.y * k + right.y * hw * side };
+    };
+    const sides = strip ? [0, -1, 1] : [0];
+    const oldK = slot.far + (strip ? OLD_STRIP_HALF : OLD_ROAD_HALF);
+    const newK = slot.far + NEW_HALF;
+    for (const side of sides) {
+      const from = at(oldK, side);
+      const to = at(newK, side);
+      for (const road of af.roads) {
+        for (const i of [0, road.points.length - 1]) {
+          const p = road.points[i];
+          if (p && Math.hypot(p.x - from.x, p.y - from.y) <= ROAD_END_MATCH_M) road.points[i] = { x: roundApronPt(to.x), y: roundApronPt(to.y) };
+        }
+      }
+    }
+  }
 }
 
 /** Shifts every building of a save onto the nearest square construction grid, all its levels by the same offset. */
