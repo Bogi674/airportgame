@@ -4,7 +4,7 @@ import { foldU32 } from '../hash';
 import { packTyped, unpackInto } from '../save/pack';
 
 /** What a passenger's position follows. Free marks an unused slot. */
-export const PAX_MODE = { Free: 0, Walking: 1, Queued: 2, Dwelling: 3, Served: 4 } as const;
+export const PAX_MODE = { Free: 0, Walking: 1, Queued: 2, Dwelling: 3, Served: 4, Seated: 5 } as const;
 
 /**
  * Where a passenger is in a visit of its own (PX6). None: it is with its group. ToVisit: walking to a visit point or a
@@ -58,6 +58,22 @@ export class PassengerStore {
   toX = new Int16Array(this.cap);
   toY = new Int16Array(this.cap);
   walkStart = new Int32Array(this.cap).fill(-1);
+  /**
+   * Movement (PX7). The goal the placement asks for in metres and the heading at it, the waypoint the passenger walks
+   * to, the grid its position is on (-1 unknown), 1 when it is drawn and moves, and its seat on that grid (-1 for none).
+   * The position x, y follows the goal at walking speed. A position on another grid, or of a passenger not shown yet,
+   * jumps to the goal.
+   */
+  gx = new Float32Array(this.cap);
+  gy = new Float32Array(this.cap);
+  gHead = new Uint8Array(this.cap);
+  wx = new Float32Array(this.cap);
+  wy = new Float32Array(this.cap);
+  pgrid = new Int16Array(this.cap).fill(-1);
+  shown = new Uint8Array(this.cap);
+  seat = new Int32Array(this.cap).fill(-1);
+  /** Walk speed in m/s, 0 until the cohorts work it out. Derived from the seed and the profile, never saved. */
+  speed = new Float32Array(this.cap);
   /** Free list link and wheel link. */
   next = new Int32Array(this.cap);
   readonly wheelHead = new Int32Array(PAX_WHEEL).fill(-1);
@@ -66,6 +82,10 @@ export class PassengerStore {
   freeHead = -1;
   live = 0;
   private readonly xBits = new Uint32Array(this.x.buffer);
+  private readonly gxBits = new Uint32Array(this.gx.buffer);
+  private readonly gyBits = new Uint32Array(this.gy.buffer);
+  private readonly wxBits = new Uint32Array(this.wx.buffer);
+  private readonly wyBits = new Uint32Array(this.wy.buffer);
   private readonly yBits = new Uint32Array(this.y.buffer);
 
   /** Slots still free. */
@@ -91,6 +111,10 @@ export class PassengerStore {
     this.target[p] = -1;
     this.waitStart[p] = -1;
     this.walkStart[p] = -1;
+    this.pgrid[p] = -1;
+    this.shown[p] = 0;
+    this.seat[p] = -1;
+    this.speed[p] = 0;
     this.next[p] = -1;
     return p;
   }
@@ -141,6 +165,7 @@ export class PassengerStore {
       seed: this.seed, sat: this.sat, group: this.group, member: this.member, mode: this.mode, heading: this.heading, x: this.x, y: this.y,
       visit: this.visit, visitNeed: this.visitNeed, node: this.node, target: this.target, timer: this.timer, waitStart: this.waitStart,
       fromX: this.fromX, fromY: this.fromY, toX: this.toX, toY: this.toY, walkStart: this.walkStart, next: this.next,
+      gx: this.gx, gy: this.gy, gHead: this.gHead, wx: this.wx, wy: this.wy, pgrid: this.pgrid, shown: this.shown, seat: this.seat,
     };
   }
 
@@ -159,6 +184,10 @@ export class PassengerStore {
     this.visit.fill(VISIT.None);
     this.group.fill(-1);
     this.wheelHead.fill(-1);
+    this.pgrid.fill(-1);
+    this.shown.fill(0);
+    this.seat.fill(-1);
+    this.speed.fill(0);
     if (!s) {
       this.hi = 0;
       this.freeHead = -1;
@@ -175,6 +204,15 @@ export class PassengerStore {
     }
     if (s.arrays.need !== undefined) unpackInto(s.arrays.need, this.need, Uint16Array);
     if (s.arrays.wheelHead !== undefined) unpackInto(s.arrays.wheelHead, this.wheelHead, Int32Array);
+    if (s.arrays.gx === undefined) {
+      // Saves before version 52 hold no movement: everyone stands on its spot, which the next placement makes its goal.
+      for (let p = 0; p < this.hi; p++) {
+        this.gx[p] = this.wx[p] = this.x[p]!;
+        this.gy[p] = this.wy[p] = this.y[p]!;
+        this.gHead[p] = this.heading[p]!;
+        this.shown[p] = this.mode[p] === PAX_MODE.Free ? 0 : 1;
+      }
+    }
   }
 
   /** Folds the store into a running hash. Free slots add only their free list link. */
@@ -201,6 +239,14 @@ export class PassengerStore {
       acc = foldU32(acc, this.timer[p]!);
       acc = foldU32(acc, this.waitStart[p]!);
       acc = foldU32(acc, this.walkStart[p]!);
+      acc = foldU32(acc, this.gxBits[p]!);
+      acc = foldU32(acc, this.gyBits[p]!);
+      acc = foldU32(acc, this.gHead[p]!);
+      acc = foldU32(acc, this.wxBits[p]!);
+      acc = foldU32(acc, this.wyBits[p]!);
+      acc = foldU32(acc, this.pgrid[p]!);
+      acc = foldU32(acc, this.shown[p]!);
+      acc = foldU32(acc, this.seat[p]!);
     }
     for (let b = 0; b < PAX_WHEEL; b++) acc = foldU32(acc, this.wheelHead[b]!);
     return acc;

@@ -12,9 +12,9 @@ const BOUNDS_MARGIN_M = 1;
 const GROUP_SLOTS = 256;
 
 /**
- * Passengers as a render sample (hard rule 6). Each snapshot cohort draws as a group of up to size figures
- * from the baked atlas, packed inside its queue cell and turned by the cohort heading. The figure count is capped
- * by setCap, and the nearest cohorts win when over it.
+ * Passengers as a render sample (hard rule 6). Each snapshot entry is a single passenger or staff member, drawn
+ * as one figure from the baked atlas and turned by its heading. The figure count is capped by setCap, and the
+ * nearest entries win when over it.
  */
 export class People {
   private cap = SNAPSHOT_PEOPLE_CAPACITY;

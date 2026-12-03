@@ -255,7 +255,7 @@ export class Renderer {
 
   private applyQuality(): void {
     const level = this.governor.level;
-    this.people.setCap(level >= 1 ? 1500 : 3000);
+    this.people.setCap(level >= 1 ? 3000 : 6000);
     this.setQualityDprCap(level >= 3 ? 1 : 2);
   }
 
