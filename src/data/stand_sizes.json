@@ -172,7 +172,7 @@
     "gaNoseRingM": 1.5,
     "gaLabelInsetM": 5,
     "gaLabelBackM": 1.5,
-    "serviceRoadM": 12,
+    "serviceRoadM": 8,
     "roadEdgeInsetM": 0.4,
     "roadArrowAt": 0.15,
     "cabLengthM": 3.5,

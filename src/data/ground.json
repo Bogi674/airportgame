@@ -2,17 +2,22 @@
  "version": 1,
  "note": "Service roads, apron lanes and the ground handling depot (docs/DESIGN_REVISION_4.md sections 4 and 5, D17 and D18, user answers of 2026-11-18). Meters, km/h and the game currency. A new depot comes with the start counts of business.json gse.",
  "road": {
-  "widthM": 7,
-  "laneOffsetM": 1.75,
+  "widthM": 8,
+  "laneOffsetM": 2,
   "speedKmh": 25,
   "surface": "asphalt",
   "snapM": 8,
   "minSegmentM": 4,
   "stubM": 12,
-  "nearbyM": 300
+  "nearbyM": 300,
+  "bendRadiusM": 6,
+  "kerbRadiusM": 4,
+  "arrowEveryM": 60,
+  "arrowEndClearM": 10,
+  "zebraBackM": 3
  },
  "apronLane": {
-  "laneOffsetM": 3,
+  "laneOffsetM": 2,
   "speedKmh": 15
  },
  "approach": {

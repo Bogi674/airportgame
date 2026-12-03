@@ -18,6 +18,11 @@ export const groundSchema = z.strictObject({
     stubM: z.number().positive(),
     /** Road snap points within this distance of the cursor show their markers (T84). */
     nearbyM: z.number().positive(),
+    bendRadiusM: z.number().positive(),
+    kerbRadiusM: z.number().positive(),
+    arrowEveryM: z.number().positive(),
+    arrowEndClearM: z.number().positive(),
+    zebraBackM: z.number().positive(),
   }),
   apronLane: lane,
   approach: z.strictObject({ slowLastM: z.number().positive(), speedKmh: z.number().positive() }),
