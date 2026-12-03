@@ -1541,7 +1541,8 @@ export class Renderer {
       const md = (-b * sh + d * ch) * k;
       const wx = a * x + cc * y + e;
       const wy = b * x + d * y + f;
-      ctx.setTransform(ma, mb, mc, md, wx - (ma + mc) * (sprite.width / 2), wy - (mb + md) * (sprite.height / 2));
+      // The sprite center goes on the position: half the width along its x axis and half the height along its y axis.
+      ctx.setTransform(ma, mb, mc, md, wx - ma * (sprite.width / 2) - mc * (sprite.height / 2), wy - mb * (sprite.width / 2) - md * (sprite.height / 2));
       ctx.drawImage(sprite.canvas, 0, 0);
     }
   }
@@ -1639,7 +1640,7 @@ export class Renderer {
       const md = (-b * sh + d * ch) * k2;
       const wx = a * x + cc * y + e;
       const wy = b * x + d * y + f;
-      ctx.setTransform(ma, mb, mc, md, wx - (ma + mc) * (sprite.width / 2), wy - (mb + md) * (sprite.height / 2));
+      ctx.setTransform(ma, mb, mc, md, wx - ma * (sprite.width / 2) - mc * (sprite.height / 2), wy - mb * (sprite.width / 2) - md * (sprite.height / 2));
       ctx.drawImage(sprite.canvas, 0, 0);
     }
     if (this.debug) this.drawFlags(curr, a, b, cc, d, e, f);
