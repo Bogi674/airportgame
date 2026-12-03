@@ -19,7 +19,7 @@ import { tierForZoom, type Rot, type Tier } from '../sprites/fixturePlan';
 import type { KitCategory } from '../sprites/fixtureKit';
 import { paintStands } from './standPaint';
 import { paintTowers } from './towerPaint';
-import { paintBuildings, paintDepots, paintRoadCrossings, paintRoadLines, paintRoadSurface } from './roadPaint';
+import { paintBuildings, paintDepots, paintRoadCrossings, paintRoadJunctions, paintRoadLines, paintRoadSurface } from './roadPaint';
 import { pavementColor, planFor, type Area, type HoldMark, type Line, type Plan } from './taxiPlan';
 import { TRAVELATOR_ASSETS } from '@shared/travelator';
 import { TENANTS } from '@data/index';
@@ -178,18 +178,8 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   // Service roads go under the taxiway pavement they cross, so the taxiway stays continuous (T60). They are
   // clipped off the shoulders too; paintRoadCrossings carries them on faintly over both.
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(win.minX, win.minY, win.maxX - win.minX, win.maxY - win.minY);
-  for (const a of plan.shoulders) {
-    if (!overlaps(win, a.minX, a.minY, a.maxX, a.maxY)) continue;
-    for (const r of a.rings) {
-      ctx.moveTo(r[0].x, r[0].y);
-      for (let i = 1; i < r.length; i++) ctx.lineTo(r[i].x, r[i].y);
-      ctx.closePath();
-    }
-  }
-  ctx.clip('evenodd');
-  paintRoadSurface(ctx, af.roads ?? [], win);
+  clipOffShoulders(ctx, plan, win);
+  paintRoadSurface(ctx, af, win);
   paintRoadLines(ctx, af, win);
   ctx.restore();
   paintAreas(ctx, plan.areas, win);
@@ -217,6 +207,11 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   paintEdgeLights(ctx, plan, win);
   for (const g of terminals) paintTerminal(ctx, g, win);
   paintStands(ctx, af, af.stands, win);
+  // Junctions again over the stand strips, kept off the taxiway shoulders like the road surface.
+  ctx.save();
+  clipOffShoulders(ctx, plan, win);
+  paintRoadJunctions(ctx, af, win);
+  ctx.restore();
   paintTowers(ctx, af.towers ?? [], win);
   paintDepots(ctx, af.depots ?? [], win);
   paintBuildings(ctx, af.buildings ?? [], win);
@@ -679,6 +674,21 @@ function paintRunwayMarks(ctx: Ctx, r: Runway, win: Window): void {
   ctx.restore();
 }
 
+/** Clips to the window minus every taxiway shoulder ring, so road paint stays off taxiway pavement. */
+function clipOffShoulders(ctx: Ctx, plan: Plan, win: Window): void {
+  ctx.beginPath();
+  ctx.rect(win.minX, win.minY, win.maxX - win.minX, win.maxY - win.minY);
+  for (const a of plan.shoulders) {
+    if (!overlaps(win, a.minX, a.minY, a.maxX, a.maxY)) continue;
+    for (const r of a.rings) {
+      ctx.moveTo(r[0].x, r[0].y);
+      for (let i = 1; i < r.length; i++) ctx.lineTo(r[i].x, r[i].y);
+      ctx.closePath();
+    }
+  }
+  ctx.clip('evenodd');
+}
+
 /**
  * Draws not yet built objects with the same painting as the finished ones, so a preview shows the
  * real shape: runway with its markings, stands with lead-in curves, stop bars and restraint boxes.
@@ -693,8 +703,10 @@ export function paintGhostObjects(ctx: Ctx, af: AirfieldPayload, preview: GhostP
   if (preview.stands) paintStands(ctx, af, preview.stands, win, preview.looseStands);
   if (preview.towers) paintTowers(ctx, preview.towers, win);
   if (preview.roads) {
-    paintRoadSurface(ctx, preview.roads, win);
-    paintRoadLines(ctx, { ...af, roads: preview.roads }, win);
+    const roadAf = { ...af, roads: preview.roads };
+    paintRoadSurface(ctx, roadAf, win);
+    paintRoadLines(ctx, roadAf, win);
+    paintRoadJunctions(ctx, roadAf, win);
   }
   if (preview.depots) paintDepots(ctx, preview.depots, win);
   if (preview.buildings) paintBuildings(ctx, preview.buildings, win);
