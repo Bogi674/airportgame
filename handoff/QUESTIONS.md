@@ -760,3 +760,12 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | GA stand block snapping | All three: flush to apron edges, terminal walls and stand boxes; continue an existing stand row; lead in to a parallel taxiway like the single stand tool |
 | GA block ghost says Ready but the sim refuses the overlap | Bug: the ghost must run the stand checks the sim runs on every stand of the block |
 | antislop mode | During |
+
+## 2026-12-03 T104 service road fixes
+
+| Question | Answer (owner, 2026-12-03) |
+| --- | --- |
+| Road width (drawn 7 m, stand strip 12 m) | Follow the real airport standard and change the stands to match. The standard PDFs could not be fetched in the session, so the orchestrator took common airside practice: two lanes of 4 m, 8 m in all, for drawn roads and the stand strip, lane offset 2 m. Unverified against a source; the owner may correct it |
+| Road bends | A small curve like today, smaller than a taxiway bend, and every marking follows it: centerline bend radius 6 m |
+| Markings | Junction mouths with rounded kerbs, a give way line where a road joins another, lane arrows, a zebra where a road meets a building door |
+| antislop mode | During |
