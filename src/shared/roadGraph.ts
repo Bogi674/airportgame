@@ -154,6 +154,8 @@ export interface RoadGraph {
   edgeB: number[];
   edgeLen: number[];
   edgeKind: number[];
+  /** Index in `af.roads` of the drawn road an edge comes from, -1 for stand strip lane edges. */
+  edgeRoad: number[];
   /** Edge ids at each node, in edge order. */
   adj: number[][];
   /** Connection node per stand, same order as `af.stands`, or -1 for a stand with no anchors. */
@@ -170,6 +172,8 @@ interface Seg {
   a: Pt;
   b: Pt;
   kind: number;
+  /** Index in `af.roads`, -1 for strip lanes. */
+  road: number;
 }
 
 
@@ -185,7 +189,7 @@ export function crossingHoldM(t: Pick<Taxiway, 'widthM' | 'code' | 'surface'> | 
 }
 /** Builds the road graph of an airfield. Deterministic: every list is walked in its stored order. */
 export function buildRoadGraph(af: AirfieldPayload): RoadGraph {
-  const g: RoadGraph = { nodeX: [], nodeY: [], nodeCross: [], nodeDegree: [], edgeA: [], edgeB: [], edgeLen: [], edgeKind: [], adj: [], standConn: [], depotNode: [], buildingNode: [], bayNode: [] };
+  const g: RoadGraph = { nodeX: [], nodeY: [], nodeCross: [], nodeDegree: [], edgeA: [], edgeB: [], edgeLen: [], edgeKind: [], edgeRoad: [], adj: [], standConn: [], depotNode: [], buildingNode: [], bayNode: [] };
   const nodeAt = (p: Pt): number => {
     for (let i = 0; i < g.nodeX.length; i++) {
       const dx = g.nodeX[i] - p.x;
@@ -211,13 +215,13 @@ export function buildRoadGraph(af: AirfieldPayload): RoadGraph {
     }
     g.standConn.push(nodeAt(a.conn));
     if (a.ends) {
-      segs.push({ a: a.ends[0], b: a.conn, kind: EDGE_LANE });
-      segs.push({ a: a.conn, b: a.ends[1], kind: EDGE_LANE });
+      segs.push({ a: a.ends[0], b: a.conn, kind: EDGE_LANE, road: -1 });
+      segs.push({ a: a.conn, b: a.ends[1], kind: EDGE_LANE, road: -1 });
     }
   }
-  for (const r of af.roads ?? []) {
-    for (let i = 1; i < r.points.length; i++) segs.push({ a: r.points[i - 1], b: r.points[i], kind: EDGE_ROAD });
-  }
+  (af.roads ?? []).forEach((r, ri) => {
+    for (let i = 1; i < r.points.length; i++) segs.push({ a: r.points[i - 1], b: r.points[i], kind: EDGE_ROAD, road: ri });
+  });
   // Points that split a segment when they lie on it: every anchor node and every segment end.
   const splitters: Pt[] = [];
   for (let i = 0; i < g.nodeX.length; i++) splitters.push({ x: g.nodeX[i], y: g.nodeY[i] });
@@ -266,7 +270,7 @@ export function buildRoadGraph(af: AirfieldPayload): RoadGraph {
       }
       const n = nodeAt({ x: s.a.x + dx * cut.t, y: s.a.y + dy * cut.t });
       if (cut.cross >= 0) g.nodeCross[n] = cut.cross;
-      if (prev >= 0 && n !== prev) addEdge(g, prev, n, s.kind);
+      if (prev >= 0 && n !== prev) addEdge(g, prev, n, s.kind, s.road);
       prev = n;
       prevT = cut.t;
     }
@@ -274,7 +278,7 @@ export function buildRoadGraph(af: AirfieldPayload): RoadGraph {
   return g;
 }
 
-function addEdge(g: RoadGraph, a: number, b: number, kind: number): void {
+function addEdge(g: RoadGraph, a: number, b: number, kind: number, road: number): void {
   for (const e of g.adj[a]) if ((g.edgeA[e] === b && g.edgeB[e] === a) || (g.edgeA[e] === a && g.edgeB[e] === b)) return;
   const dx = g.nodeX[b] - g.nodeX[a];
   const dy = g.nodeY[b] - g.nodeY[a];
@@ -283,6 +287,7 @@ function addEdge(g: RoadGraph, a: number, b: number, kind: number): void {
   g.edgeB.push(b);
   g.edgeLen.push(Math.sqrt(dx * dx + dy * dy));
   g.edgeKind.push(kind);
+  g.edgeRoad.push(road);
   g.adj[a].push(e);
   g.adj[b].push(e);
   g.nodeDegree[a]++;

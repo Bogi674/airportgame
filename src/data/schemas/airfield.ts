@@ -340,6 +340,15 @@ export const paintSchema = z.strictObject({
     minScale: positive,
     crossingSurfaceAlpha: z.number().min(0).max(1),
     crossingLineAlpha: z.number().min(0).max(1),
+    giveWayDashM: positive,
+    giveWayWidthM: positive,
+    giveWayTriWidthM: positive,
+    giveWayTriLenM: positive,
+    giveWayTriBackM: positive,
+    arrowLenM: positive,
+    arrowWidthM: positive,
+    zebraStripeM: positive,
+    zebraDepthM: positive,
   }),
   /** Supporting building look (T65): roof color per kind, fuel tanks, doors. */
   building: z.strictObject({
