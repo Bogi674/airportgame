@@ -19,12 +19,17 @@ const EDGE_EPS = 0.01;
 const SEP2 = MOTION.separationM ** 2;
 const SETTLE_DWELL2 = MOTION.settleDwellM ** 2;
 const ARRIVE2 = MOTION.arriveM ** 2;
+const REST2 = Math.max(MOTION.restM, MOTION.settleDwellM) ** 2;
 /** A waypoint closer than this, in metres, counts as reached. */
 const WAYPOINT_EPS_M = 1e-4;
 /** Two walkers closer than this squared, in metres, stand on one spot. */
 const SAME_SPOT2 = 1e-8;
 /** How far inside its settle ring a waiting passenger stops when it walks back, in metres. */
 const SETTLE_DWELL_IN = MOTION.settleDwellM - MOTION.arriveM;
+/** Passenger modes as plain module values, read once per step of every passenger. */
+const FREE = PAX_MODE.Free;
+const WALKING = PAX_MODE.Walking;
+const DWELLING = PAX_MODE.Dwelling;
 
 /** Flow fields of one grid: cell steps to a goal cell, -1 where it cannot be reached. Reused least recently used. */
 interface FieldSet {
@@ -84,33 +89,48 @@ export class PaxMotion {
 
   /** One tick of movement for every shown passenger. `tick` picks the passengers whose waypoint is planned again. */
   step(tick: number, s: PassengerStore, grids: readonly TerminalGrid[], wgs: readonly WalkGraph[]): void {
-    this.head.fill(-1);
-    for (let q = 0; q < s.hi; q++) {
-      if (s.mode[q] === PAX_MODE.Free || s.shown[q] === 0) continue;
-      const key = this.keyOf(s, grids, q);
-      if (key < 0) continue;
-      this.link[q] = this.head[key]!;
-      this.head[key] = q;
+    const head = this.head;
+    const link = this.link;
+    const base = this.base;
+    const modes = s.mode;
+    const shown = s.shown;
+    const pgrid = s.pgrid;
+    const xs = s.x;
+    const ys = s.y;
+    const gxs = s.gx;
+    const gys = s.gy;
+    const hi = s.hi;
+    head.fill(-1);
+    for (let q = 0; q < hi; q++) {
+      if (modes[q] === FREE || shown[q] === 0) continue;
+      const g = pgrid[q]!;
+      const grid = grids[g];
+      if (!grid) continue;
+      const cell = cellOf(grid, xs[q]!, ys[q]!);
+      if (cell < 0) continue;
+      const key = base[g]! + cell;
+      link[q] = head[key]!;
+      head[key] = q;
     }
     const r = tick % MOTION.replanTicks;
-    for (let q = 0; q < s.hi; q++) {
-      if (s.mode[q] === PAX_MODE.Free || s.shown[q] === 0) continue;
-      const g = s.pgrid[q]!;
+    const turn = tick % MOTION.settledEvery;
+    const sepTurn = tick % MOTION.sepEvery;
+    for (let q = 0; q < hi; q++) {
+      const mode = modes[q]!;
+      if (mode === FREE || shown[q] === 0) continue;
+      if ((q + turn) % MOTION.settledEvery !== 0) {
+        // A passenger on its spot, or a waiting one within restM of its spot, shuffles only every settledEvery ticks.
+        const dx = gxs[q]! - xs[q]!;
+        const dy = gys[q]! - ys[q]!;
+        if (dx * dx + dy * dy <= (mode === DWELLING ? REST2 : ARRIVE2)) continue;
+      }
+      const g = pgrid[q]!;
       const grid = grids[g];
       const wg = wgs[g];
       if (!grid || !wg) continue;
       if (q % MOTION.replanTicks === r) this.plan(s, q, g, grid, wg);
-      this.move(s, q, g, grid, wg);
+      this.move(s, q, g, grid, wg, (q + sepTurn) % MOTION.sepEvery === 0);
     }
-  }
-
-  /** Hash key of passenger q from its position, -1 off its grid. */
-  private keyOf(s: PassengerStore, grids: readonly TerminalGrid[], q: number): number {
-    const g = s.pgrid[q]!;
-    const grid = grids[g];
-    if (!grid) return -1;
-    const cell = cellOf(grid, s.x[q]!, s.y[q]!);
-    return cell < 0 ? -1 : this.base[g]! + cell;
   }
 
   /** Keeps passenger q where it is: its goal cannot be reached on foot, so it waits for the next goal. */
@@ -185,46 +205,42 @@ export class PaxMotion {
   }
 
   /** Steps passenger q toward its waypoint, pushed apart from its neighbours, and stops it at every closed cell edge. */
-  private move(s: PassengerStore, q: number, g: number, grid: TerminalGrid, wg: WalkGraph): void {
+  private move(s: PassengerStore, q: number, g: number, grid: TerminalGrid, wg: WalkGraph, sepTurn: boolean): void {
     const x = s.x[q]!;
     const y = s.y[q]!;
     const gdx = s.gx[q]! - x;
     const gdy = s.gy[q]! - y;
     const dg2 = gdx * gdx + gdy * gdy;
     const mode = s.mode[q]!;
-    const free = mode === PAX_MODE.Walking || mode === PAX_MODE.Dwelling;
+    const free = mode === WALKING || mode === DWELLING;
     let mx = 0;
     let my = 0;
-    if (dg2 <= (mode === PAX_MODE.Dwelling ? SETTLE_DWELL2 : ARRIVE2)) {
-      if (mode !== PAX_MODE.Dwelling) {
+    if (dg2 <= (mode === DWELLING ? SETTLE_DWELL2 : ARRIVE2)) {
+      if (mode !== DWELLING) {
         s.x[q] = s.gx[q]!;
         s.y[q] = s.gy[q]!;
       }
       s.heading[q] = s.gHead[q]!;
-      if (mode !== PAX_MODE.Dwelling) return;
+      if (mode !== DWELLING) return;
     } else {
-      let tx = s.wx[q]! - x;
-      let ty = s.wy[q]! - y;
-      let dw = Math.sqrt(tx * tx + ty * ty);
-      if (dw < WAYPOINT_EPS_M) {
-        this.plan(s, q, g, grid, wg);
-        tx = s.wx[q]! - x;
-        ty = s.wy[q]! - y;
-        dw = Math.sqrt(tx * tx + ty * ty);
-        if (dw < WAYPOINT_EPS_M) return;
-      }
+      const tx = s.wx[q]! - x;
+      const ty = s.wy[q]! - y;
+      const dw = Math.sqrt(tx * tx + ty * ty);
+      // On its waypoint it waits for its next plan: one that cannot reach its goal must not search again every tick.
+      if (dw < WAYPOINT_EPS_M) return;
       const dg = Math.sqrt(dg2);
       const catchUp = Math.min(MOTION.catchUpMax, 1 + Math.max(0, dg - MOTION.catchUpDistM) / MOTION.catchUpDistM);
       const reach = s.speed[q]! * catchUp * TICK_SECONDS;
       // A waiting passenger is drawn back only into its settle ring, so it never fights a neighbour on the same spot.
-      const len = mode === PAX_MODE.Dwelling ? Math.min(dw, reach, dg - SETTLE_DWELL_IN) : Math.min(dw, reach);
+      const len = mode === DWELLING ? Math.min(dw, reach, dg - SETTLE_DWELL_IN) : Math.min(dw, reach);
       mx = (tx / dw) * len;
       my = (ty / dw) * len;
       if (dw <= reach && (s.wx[q] !== s.gx[q] || s.wy[q] !== s.gy[q])) this.plan(s, q, g, grid, wg);
     }
-    if (free) {
+    // Walkers keep their distance every sepEvery ticks, waiting passengers on every tick they move.
+    if (free && (mode === DWELLING || sepTurn)) {
       const sep = this.push(s, q, grid, g, x, y);
-      if (mode === PAX_MODE.Dwelling && sep === 0 && mx === 0 && my === 0) return;
+      if (mode === DWELLING && sep === 0 && mx === 0 && my === 0) return;
       mx += this.px;
       my += this.py;
     }
@@ -249,7 +265,8 @@ export class PaxMotion {
     let near2 = Infinity;
     let nearX = 0;
     let nearY = 0;
-    for (let oy = -1; oy <= 1; oy++) {
+    let scanned = 0;
+    scan: for (let oy = -1; oy <= 1; oy++) {
       const ny = cy + oy;
       if (ny < 0 || ny >= grid.h) continue;
       for (let ox = -1; ox <= 1; ox++) {
@@ -257,6 +274,7 @@ export class PaxMotion {
         if (nx < 0 || nx >= W) continue;
         for (let j = this.head[this.base[g]! + ny * W + nx]!; j >= 0; j = this.link[j]!) {
           if (j === q) continue;
+          if (scanned++ === MOTION.sepScan) break scan;
           const dx = x - s.x[j]!;
           const dy = y - s.y[j]!;
           const d2 = dx * dx + dy * dy;
@@ -351,7 +369,7 @@ export class PaxMotion {
 export function walkingTo(s: PassengerStore, q: number): boolean {
   const dx = s.gx[q]! - s.x[q]!;
   const dy = s.gy[q]! - s.y[q]!;
-  return dx * dx + dy * dy > (s.mode[q] === PAX_MODE.Dwelling ? SETTLE_DWELL2 : ARRIVE2);
+  return dx * dx + dy * dy > (s.mode[q] === DWELLING ? SETTLE_DWELL2 : ARRIVE2);
 }
 
 /** Array cell of the point (x, y) in metres of a grid's logical frame, -1 off the grid. */

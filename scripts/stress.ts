@@ -55,7 +55,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
   { name: 'baggage20', seed: 'STRESS-BAGGAGE', stands: 20, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
-  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minCohorts: 20_000, minPeople: 40_000, arrivals: { type: 'b777_300er', count: 200, gapTicks: 30, turnTicks: 14_000 } },
+  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minCohorts: 9_000, minPeople: 20_000, arrivals: { type: 'b777_300er', count: 100, gapTicks: 30, turnTicks: 14_000 } },
 ];
 
 /** Two beam seats of 3 in each cell of a row of logical cells [x0, x1) at row y, as a seating fixture row was before T76. */

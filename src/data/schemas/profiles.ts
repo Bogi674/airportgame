@@ -42,6 +42,10 @@ export const profilesSchema = z
       dwellPairM: z.number().nonnegative().max(0.9),
       dwellSpreadSpots: z.number().int().positive(),
       sideStepShare: z.number().positive().max(1),
+      sepScan: z.number().int().positive(),
+      settledEvery: z.number().int().positive(),
+      sepEvery: z.number().int().positive(),
+      restM: z.number().positive(),
       speedJitter: z.number().nonnegative().max(0.5),
     }),
     walkSample: z.strictObject({

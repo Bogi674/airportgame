@@ -130,8 +130,18 @@ function spiral(r: number): Int8Array {
 }
 /** Offsets of the cells around a dwell anchor. Built once. */
 const SPIRAL = spiral(DWELL_RING);
+/** Zones and visit states read per cell or per passenger in hot loops, as plain module values. */
+/** Slots of the failed seat search cache, a power of two. */
+const SEAT_MISS_SLOTS = 64;
+const ZONE_PUBLIC = ZONE.Public;
+const ZONE_SECURE = ZONE.Secure;
+const VISIT_TO = VISIT.ToVisit;
+const VISIT_AT = VISIT.Visit;
+const VISIT_BACK = VISIT.Back;
 /** Offsets of the cells a crowd behind a full queue line spreads over (PX5). Built once. */
 const CROWD_SPIRAL = spiral(BUSINESS.queueLine.crowdRingCells);
+/** One row of the crowd cell table: a count and up to every spiral cell. */
+const CROWD_ROW = CROWD_SPIRAL.length / 2 + 1;
 const DWELL_TRIES = Math.min(PROFILES.walkSample.dwellTries, SPIRAL.length / 2);
 /** Spiral spots the first member of a waiting group may start on, chosen by cohort slot. */
 const DWELL_SPREAD = Math.min(MOTION.dwellSpreadSpots, DWELL_TRIES);
@@ -932,7 +942,7 @@ export class Cohorts {
     const s = this.passengers;
     for (let q = r; q < s.hi; q += STEP) {
       const v = s.visit[q];
-      if (v !== VISIT.ToVisit && v !== VISIT.Visit && v !== VISIT.Back) continue;
+      if (v !== VISIT_TO && v !== VISIT_AT && v !== VISIT_BACK) continue;
       const g = this.building[s.group[q]!]!;
       const wg = this.business.walkGraphs[g];
       if (!wg) continue;
@@ -969,7 +979,7 @@ export class Cohorts {
     if (this.walking(st) && this.walkStart[c]! >= 0) {
       const t = this.table(g);
       const line = t && this.joinsLine(g, c) ? t.qLead[this.node[c]!]! : -1;
-      const rank = t && line >= 0 ? lineSkip(t, line) + this.queuedPassengers(t, line) : 0;
+      const rank = t && line >= 0 ? lineSkip(t, line) + this.queuedPassengers(t, line, g) : 0;
       if (t && line >= 0) this.queueSpot(g, t, line, rank);
       const toX = line >= 0 ? Math.floor(this.route[0]!) : this.walkToX[c]!;
       const toY = line >= 0 ? Math.floor(this.route[1]!) : this.walkToY[c]!;
@@ -1036,12 +1046,21 @@ export class Cohorts {
   }
 
   /** Passengers queued at node k: one per orphan entry, the size of the cohort for the rest. */
-  private queuedPassengers(t: ServiceNodes, k: number): number {
+  private queuedPassengers(t: ServiceNodes, k: number, g: number): number {
+    // Counted once per node and tick: every group walking to the line asks for it.
+    if (this.queuedTick !== this.tick) {
+      this.queuedTick = this.tick;
+      for (const a of this.queuedCount) a.fill(-1);
+    }
+    let cache = this.queuedCount[g];
+    if (!cache || cache.length < t.count) cache = this.queuedCount[g] = new Int32Array(t.count).fill(-1);
+    if (cache[k]! >= 0) return cache[k]!;
     let n = 0;
     for (let i = 0; i < t.qCount[k]!; i++) {
       const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
       n += id >= this.paxBase ? 1 : this.size[id]!;
     }
+    cache[k] = n;
     return n;
   }
 
@@ -1136,6 +1155,22 @@ export class Cohorts {
     let i = s.seat[q]!;
     if (i < 0 || i >= sp.count || own[i] !== q || s.pgrid[q] !== g) {
       i = -1;
+      // Free seats are counted once per grid and tick, so a full hall turns waiting groups away without a search.
+      if (this.seatLeftTick !== this.tick) {
+        this.seatLeftTick = this.tick;
+        if (this.seatLeft.length < this.business.grids.length) this.seatLeft = new Int32Array(this.business.grids.length);
+        this.seatLeft.fill(-1);
+      }
+      if (this.seatLeft[g]! < 0) {
+        let free = 0;
+        for (let j = 0; j < sp.count; j++) if (this.seatFree(g, j)) free++;
+        this.seatLeft[g] = free;
+      }
+      if (this.seatLeft[g] === 0) return false;
+      // Many groups wait around one spot: a search that found nothing there is not run again this tick.
+      const miss = (((ax * 31 + ay) * 7 + rule + g * 13) >>> 0) & (SEAT_MISS_SLOTS - 1);
+      const mb = miss * 4;
+      if (this.seatMiss[mb] === ax && this.seatMiss[mb + 1] === ay && this.seatMiss[mb + 2] === rule * 65536 + g && this.seatMiss[mb + 3] === this.tick) return false;
       const head = this.seatHead[g]!;
       const next = this.seatNext[g]!;
       for (let j = 0; j < SEAT_SPIRAL.length && i < 0; j += 2) {
@@ -1144,7 +1179,7 @@ export class Cohorts {
         if (lx < 0 || ly < 0 || lx >= grid.w || ly >= grid.h) continue;
         const cell = ly * grid.w + lx;
         const zone = grid.zone[cell];
-        if (rule === 1 ? zone === ZONE.Public : rule === 2 && zone === ZONE.Secure) continue;
+        if (rule === 1 ? zone === ZONE_PUBLIC : rule === 2 && zone === ZONE_SECURE) continue;
         for (let k = head[cell]!; k >= 0; k = next[k]!) {
           if (this.seatFree(g, k)) {
             i = k;
@@ -1152,8 +1187,16 @@ export class Cohorts {
           }
         }
       }
-      if (i < 0) return false;
+      if (i < 0) {
+        const mb = ((((ax * 31 + ay) * 7 + rule + g * 13) >>> 0) & (SEAT_MISS_SLOTS - 1)) * 4;
+        this.seatMiss[mb] = ax;
+        this.seatMiss[mb + 1] = ay;
+        this.seatMiss[mb + 2] = rule * 65536 + g;
+        this.seatMiss[mb + 3] = this.tick;
+        return false;
+      }
       own[i] = q;
+      this.seatLeft[g]!--;
     }
     this.setGoal(q, g, sp.x[i]!, sp.y[i]!, gridHeading(sp.fx[i]!, sp.fy[i]!), PAX_MODE.Seated, i);
     return true;
@@ -1322,24 +1365,47 @@ export class Cohorts {
     // The way the line leaves the desk: from the line's first spot (or the desk itself for a one spot line) to its end.
     const bx = ex - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineX[lb]!) : t.lx[k]!);
     const by = ey - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineY[lb]!) : t.ly[k]!);
-    let valid = 0;
-    for (let pass = 0; pass < 2; pass++) {
-      // The first pass counts the cells to stand on, the second takes cell floor(o / 2), wrapping past the last one.
-      const want = pass === 0 ? -1 : Math.floor(o / 2) % valid;
-      let seen = 0;
+    if (this.crowdVersion !== this.business.serviceVersion) {
+      this.crowdVersion = this.business.serviceVersion;
+      this.crowdTab.length = 0;
+    }
+    // The cells to stand on are found once per node until the next edit: a long crowd asks for them once per passenger.
+    let tab = this.crowdTab[g];
+    if (!tab || tab.length < t.count * CROWD_ROW) tab = this.crowdTab[g] = new Int16Array(t.count * CROWD_ROW).fill(-1);
+    const row = k * CROWD_ROW;
+    if (tab[row]! < 0) {
+      let len = 0;
       for (let i = 0; i < CROWD_SPIRAL.length; i += 2) {
         const dx = CROWD_SPIRAL[i]!;
         const dy = CROWD_SPIRAL[i + 1]!;
         if (dx * bx + dy * by < 0) continue;
         const cell = cellAt(wg, ex + dx, ey + dy);
         if (cell < 0 || !openCell(grid, wg, cell) || t.lineMask[cell] === 1) continue;
-        if (pass === 1 && seen++ === want) return this.crowdAt(t, last, o, ex + dx, ey + dy);
-        valid++;
+        tab[row + 1 + len++] = i;
       }
-      if (valid === 0) return false;
+      tab[row] = len;
     }
-    return false;
+    const len = tab[row]!;
+    if (len === 0) return false;
+    // Two passengers to a cell, wrapping past the last one.
+    const i = tab[row + 1 + (Math.floor(o / 2) % len)]!;
+    return this.crowdAt(t, last, o, ex + CROWD_SPIRAL[i]!, ey + CROWD_SPIRAL[i + 1]!);
   }
+
+  /**
+   * Crowd cells per grid, a row of CROWD_ROW per service node: the count (-1 not found yet), then the spiral offsets of
+   * the cells. Dropped when the service version changes.
+   */
+  private readonly crowdTab: Int16Array[] = [];
+  private crowdVersion = -1;
+  /** Free seats left per grid on tick seatLeftTick, -1 not counted yet. */
+  private seatLeft = new Int32Array(0);
+  private seatLeftTick = -1;
+  /** Seat searches that found nothing, per slot: anchor x, y, rule and grid, tick. A search on another tick misses. */
+  private readonly seatMiss = new Int32Array(SEAT_MISS_SLOTS * 4).fill(-1);
+  /** Passengers queued per service node of each grid on tick queuedTick, -1 not counted yet. */
+  private queuedCount: Int32Array[] = [];
+  private queuedTick = -1;
 
   /** Writes the crowd spot o on cell (x, y) behind the line ending at slot `last`, as crowdSpot leaves it. */
   private crowdAt(t: ServiceNodes, last: number, o: number, x: number, y: number): boolean {
@@ -2581,6 +2647,10 @@ export class Cohorts {
   loadState(s: CohortsSave | undefined, lastTick: number): void {
     this.tick = lastTick;
     this.sampleCacheVersion = -1;
+    this.crowdVersion = -1;
+    this.seatLeftTick = -1;
+    this.seatMiss.fill(-1);
+    this.queuedTick = -1;
     this.paxTrail.fill(-1);
     this.dwellMask.fill(0xff);
     this.pax.fill(-1);
