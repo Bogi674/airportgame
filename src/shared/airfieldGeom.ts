@@ -174,7 +174,7 @@ export function snapToRunwayEdge(af: AirfieldPayload, x: number, y: number, radi
 }
 
 /** What a guide line follows (T84). `gesture` is the segment being drawn, `world` the north and east axes. */
-export type GuideKind = 'runway' | 'taxiway' | 'apron' | 'gesture' | 'world';
+export type GuideKind = 'runway' | 'taxiway' | 'apron' | 'gesture' | 'world' | 'road';
 
 export interface GuideLine {
   /** The anchor the line starts from and the point on it nearest the pointer. */
@@ -247,6 +247,14 @@ export function alignGuide(af: AirfieldPayload, extra: readonly Pt[], x: number,
       if (i > 0) dirs.push([t.points[i].x - t.points[i - 1].x, t.points[i].y - t.points[i - 1].y]);
       if (i < t.points.length - 1) dirs.push([t.points[i + 1].x - t.points[i].x, t.points[i + 1].y - t.points[i].y]);
       anchor(t.points[i], dirs, 'taxiway');
+    }
+  }
+  for (const r of af.roads ?? []) {
+    for (let i = 0; i < r.points.length; i++) {
+      const dirs: [number, number][] = [];
+      if (i > 0) dirs.push([r.points[i].x - r.points[i - 1].x, r.points[i].y - r.points[i - 1].y]);
+      if (i < r.points.length - 1) dirs.push([r.points[i + 1].x - r.points[i].x, r.points[i + 1].y - r.points[i].y]);
+      anchor(r.points[i], dirs, 'road');
     }
   }
   for (const a of af.aprons) {

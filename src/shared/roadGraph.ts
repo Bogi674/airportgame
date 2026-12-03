@@ -100,7 +100,7 @@ export function standRoadAnchors(s: Stand): StandRoadAnchors | null {
 }
 
 /** What a road snap point belongs to (T84), for its tooltip. */
-export type RoadTargetKind = 'depot' | 'building' | 'stand' | 'bay' | 'roadEnd';
+export type RoadTargetKind = 'depot' | 'building' | 'stand' | 'bay' | 'roadEnd' | 'roadVertex' | 'roadSegment';
 
 export interface RoadTarget {
   p: Pt;
@@ -128,6 +128,7 @@ export function roadSnapTargets(af: AirfieldPayload): RoadTarget[] {
     const n = r.points.length;
     out.push({ p: r.points[0], kind: 'roadEnd', dir: unit(r.points[1], r.points[0]) });
     out.push({ p: r.points[n - 1], kind: 'roadEnd', dir: unit(r.points[n - 2], r.points[n - 1]) });
+    for (let i = 1; i < n - 1; i++) out.push({ p: r.points[i], kind: 'roadVertex', dir: null });
   }
   return out;
 }
@@ -138,9 +139,43 @@ function unit(a: Pt, b: Pt): Pt | null {
   return l < 1e-9 ? null : { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
 }
 
+/**
+ * The closest point on any drawn road centerline within reach of p (a T junction). Its direction is the unit
+ * normal of that segment pointing toward p, so a road joining there meets the segment square to it.
+ */
+export function nearestOnRoad(af: AirfieldPayload, p: Pt, reach: number): RoadTarget | null {
+  let best: RoadTarget | null = null;
+  let bestD = Infinity;
+  const c = { x: 0, y: 0, t: 0 };
+  for (const r of af.roads ?? []) {
+    for (let i = 1; i < r.points.length; i++) {
+      const a = r.points[i - 1];
+      const b = r.points[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 1e-9) continue;
+      closestOnSegment(p.x, p.y, a.x, a.y, b.x, b.y, c);
+      const d = Math.hypot(p.x - c.x, p.y - c.y);
+      if (d > reach || d >= bestD) continue;
+      bestD = d;
+      let nx = -dy / len;
+      let ny = dx / len;
+      if (nx * (p.x - c.x) + ny * (p.y - c.y) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      best = { p: { x: c.x, y: c.y }, kind: 'roadSegment', dir: { x: nx, y: ny } };
+    }
+  }
+  return best;
+}
+
 /** Every point the road tool snaps to: depot exits, building doors, stand connection points, strip ends, baggage bays and road ends. */
 export function roadSnapPoints(af: AirfieldPayload): Pt[] {
-  return roadSnapTargets(af).map((t) => t.p);
+  return roadSnapTargets(af)
+    .filter((t) => t.kind !== 'roadVertex')
+    .map((t) => t.p);
 }
 
 export interface RoadGraph {

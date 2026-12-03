@@ -2,7 +2,7 @@ import { footprintCells, fixtureUseCells, planPropWithUse, propUseRect, useCellB
 import { apronContains, touches } from '@shared/apronGeom';
 import { extendUnitPrice, rowSlots, GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M, GA_BLOCK_SIDE_M, gaBlockPricing, keptPavement, mergePiece, removePlan, roundApronPoly, standHeading, standRowPricing, type RemovePlan } from '@shared/apronPricing';
 import { AIRFIELD, BUSINESS, FIXTURE_CATALOG, GROUND, PAINT, STAND_PLACEMENT, STAND_SIZES, SURFACE_SPEC, SURFACE_DATA } from '@data/index';
-import { buildingDoor, buildingRect, depotExit, depotRect, headingVec, roadSnapTargets, type RoadTarget } from '@shared/roadGraph';
+import { buildingDoor, buildingRect, depotExit, depotRect, headingVec, nearestOnRoad, roadSnapTargets, type RoadTarget } from '@shared/roadGraph';
 import { defaultAccepts, sizeCode } from '@shared/standSizes';
 import { ACCEPT_GA, codeIndex, compassVector, CODES, runwaySide, towerRect, type AirfieldPayload, type Apron, type CodeLetter, type HoldingPoint, type PadSide, type Runway, type Stand, type StandSize, type StandType, type Surface, type Taxiway } from '@shared/airfield';
 import {
@@ -2354,8 +2354,13 @@ export class ToolController {
     return this.roadSnap(p, mods).p;
   }
 
-  /** The road point at the cursor and the target it snapped to, if any (T84). */
+  /**
+   * The road point at the cursor and the target it snapped to, if any (T84). Order: road points within reach,
+   * any point on a drawn road, then the grid when Alt is held, else the vertex, centerline and guide snaps
+   * with the 15 degree steps of the taxiway tool.
+   */
   private roadSnap(p: Pt, mods: Mods): { p: Pt; target: RoadTarget | null } {
+    this.mark = null;
     const reach = Math.max(GROUND.road.snapM, 16 / this.deps.zoom());
     let best: RoadTarget | null = null;
     let bestD = reach;
@@ -2366,7 +2371,17 @@ export class ToolController {
         best = t;
       }
     }
-    return best ? { p: { x: best.p.x, y: best.p.y }, target: best } : { p: this.placeAt(p, mods), target: null };
+    best ??= nearestOnRoad(this.af, p, reach);
+    if (best) {
+      this.deps.setGuide(null, null);
+      return { p: { x: best.p.x, y: best.p.y }, target: best };
+    }
+    if (mods.alt) {
+      this.deps.setGuide(null, null);
+      return { p: this.placeAt(p, mods), target: null };
+    }
+    const prev = this.pts.length > 0 ? this.pts[this.pts.length - 1] : null;
+    return { p: this.snap(p, prev, mods, false, TAXI_TOOL.angleStepDeg), target: null };
   }
 
   /** Markers on the road snap points near the cursor, so the player sees where a road can join (T84). */
@@ -2393,10 +2408,12 @@ export class ToolController {
     const q = snap.p;
     const shapes: GhostShape[] = [];
     this.nearbyRoadMarkers(q, shapes);
-    let tip: string | undefined;
+    let tip: string | null;
     if (snap.target) {
       shapes.push({ k: 'marker', x: q.x, y: q.y, shape: 'ring' });
       tip = tDynamic(`ghost.roadTarget.${snap.target.kind}`);
+    } else {
+      tip = this.markDecor(shapes);
     }
     if (this.pts.length === 0) {
       // Before the first click a road stub follows the cursor, leaving a snapped point the way a road would (T84).
@@ -2415,6 +2432,7 @@ export class ToolController {
   private commitRoad(): void {
     if (this.pts.length >= 2) this.deps.send({ type: 'buildRoad', points: this.pts });
     this.pts = [];
+    this.deps.setGuide(null, null);
     this.move(this.cursor, { shift: false, alt: false });
   }
 
