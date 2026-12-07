@@ -64,7 +64,7 @@ export function Segmented<T extends string | number>(props: { options: readonly 
   return (
     <div class="seg" role="group" aria-label={props.label} data-testid={props.testid}>
       {props.options.map((o) => (
-        <button key={String(o.value)} class="sg" aria-pressed={o.value === props.value} title={o.title} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
+        <button key={String(o.value)} class="sg" data-testid={props.testid ? `${props.testid}-${o.value}` : undefined} aria-pressed={o.value === props.value} title={o.title} disabled={o.disabled} onClick={() => props.onChange(o.value)}>
           {o.label}
         </button>
       ))}

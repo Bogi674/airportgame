@@ -15,11 +15,13 @@
 //   "hideUi": false,                          hide every panel so only the map shows
 //   "viewport": { "w": 1600, "h": 1000 },
 //   "actions": [                             pointer and keyboard input, world coordinates in meters
+//     { "hover": "weather" },                move the mouse over the element with this data-testid
 //     { "tool": "tool-taxiway" },            click the element with this data-testid
 //     { "click": [x, y] }, { "move": [x, y] }, { "down": [x, y] }, { "up": [x, y] },
 //     { "key": "Enter" }, { "wait": 500 },
 //     { "camera": { "x": 1, "y": 2, "zoom": 3 } },
 //     { "shot": "name", "clip": { "w": 700, "h": 500 } },  clip is centered on the viewport
+//     { "shot": "name", "clip": { "x": 200, "y": 0, "w": 700, "h": 500 } },  with x and y the clip starts at that CSS pixel
 //     { "expect": { "path": "airfield.stands.0.size", "equals": "small" } }   fails the run when the store value differs
 //   ],
 //   "report": ["airfield.runways.length", "cash"]   values from the game store printed at the end
@@ -116,7 +118,7 @@ let shots = 0;
 const shoot = async (file, clip) => {
   const path = join(outDir, `${file}.png`);
   const opts = { path };
-  if (clip) opts.clip = { x: Math.max(0, vw / 2 - clip.w / 2), y: Math.max(0, vh / 2 - clip.h / 2), width: clip.w, height: clip.h };
+  if (clip) opts.clip = { x: clip.x ?? Math.max(0, vw / 2 - clip.w / 2), y: clip.y ?? Math.max(0, vh / 2 - clip.h / 2), width: clip.w, height: clip.h };
   await page.screenshot(opts);
   console.log(`saved ${path}`);
   shots++;
@@ -139,6 +141,11 @@ for (const a of sc.actions ?? []) {
     const p = await toScreen(a.up);
     await page.mouse.move(p.x, p.y, { steps: 6 });
     await page.mouse.up();
+  } else if (a.hover) {
+    // Enter from the left in steps so mouseenter handlers fire like a real pointer.
+    const hb = await page.locator(`[data-testid="${a.hover}"]`).boundingBox();
+    await page.mouse.move(hb.x - 20, hb.y + hb.height / 2);
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2, { steps: 6 });
   } else if (a.key) await page.keyboard.press(a.key);
   else if (a.wait) await page.waitForTimeout(a.wait);
   else if (a.camera) {
