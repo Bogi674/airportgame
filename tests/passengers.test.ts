@@ -5,13 +5,17 @@ import { NEED_COUNT } from '@data/schemas/needs';
 import { HASH_INIT } from '@sim/hash';
 import { Stage } from '@sim/cohorts/cohorts';
 import { PAX_MODE, PAX_WHEEL, PassengerStore, VISIT } from '@sim/cohorts/passengers';
+import { migrate } from '@sim/save/migrations';
 import { migratePassengers49 } from '@sim/save/paxMigration';
 import { packTyped, unpackTyped } from '@sim/save/pack';
 import type { ServiceSave } from '@sim/terminal/serviceNodes';
-import type { Sim } from '@sim/sim';
-import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
+import { Sim } from '@sim/sim';
+import { buildTestAirport, buildTestTerminal, ownedSim, OPTIONS } from './helpers';
 
 const M = PROFILES.maxGroup;
+/** The toilet need index and a level high enough to send a passenger to the toilet at once. */
+const TOILET_NEED = 2;
+const STARVING = 5000;
 const WIDE = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
 
 describe('passenger store', () => {
@@ -232,25 +236,27 @@ function busySim(seed?: string): Sim {
 }
 
 describe('passenger positions', () => {
-  it('walking members go single file, each at most trailStepM behind the one ahead', () => {
+  it('members of a walking group stay together, within the spread of one file of pairs', () => {
     const sim = busySim('FILE');
     const co = sim.cohorts;
     const s = co.passengers;
-    const gap = PROFILES.walkSample.trailStepM;
+    const m = PROFILES.paxMotion;
     let checked = 0;
     for (let t = 0; t < 4000 && checked < 20; t++) {
       sim.step();
-      // The tick just run placed the cohorts whose slot is that tick modulo 5.
-      for (let c = (sim.tick - 1) % 5; c < co.hi; c += 5) {
-        if (co.size[c]! < 2 || !co.spawned(c) || co.away[c] !== 0) continue;
+      for (let c = 0; c < co.hi; c++) {
+        const n = co.size[c]!;
+        if (n < 2 || !co.spawned(c) || co.away[c] !== 0) continue;
         let walkers = 0;
-        for (let m = 0; m < co.size[c]!; m++) if (s.mode[co.paxOf(c, m)] === PAX_MODE.Walking) walkers++;
-        if (walkers !== co.size[c]) continue;
-        for (let m = 1; m < co.size[c]!; m++) {
-          const a = co.paxOf(c, m - 1);
-          const b = co.paxOf(c, m);
-          const d = Math.hypot(s.x[a]! - s.x[b]!, s.y[a]! - s.y[b]!);
-          expect(d).toBeLessThanOrEqual(gap + 1e-3);
+        for (let k = 0; k < n; k++) if (s.mode[co.paxOf(c, k)] === PAX_MODE.Walking) walkers++;
+        if (walkers !== n) continue;
+        const limit = (Math.ceil(n / 2) - 1) * m.pairGapM + 2 * (m.pairSideM + m.jitterM) + 1;
+        for (let a = 0; a < n; a++) {
+          for (let b = a + 1; b < n; b++) {
+            const pa = co.paxOf(c, a);
+            const pb = co.paxOf(c, b);
+            expect(Math.hypot(s.gx[pa]! - s.gx[pb]!, s.gy[pa]! - s.gy[pb]!)).toBeLessThanOrEqual(limit);
+          }
         }
         checked++;
       }
@@ -309,4 +315,72 @@ describe('passenger positions', () => {
     expect(members).toBeGreaterThan(0);
     expect(s.live).toBe(members + orphans);
   });
+});
+
+describe('passenger movement in saves', () => {
+  /**
+   * Steps a terminal with toilets until a passenger waits in a toilet queue, then pushes its flight back, which leaves
+   * the passenger as an orphan in that queue. Tries a few seeds and returns the sim, or null when none gave one.
+   */
+  function simWithOrphan(): Sim | null {
+    for (const seed of ['ORPH-1', 'ORPH-2', 'ORPH-3', 'ORPH-4']) {
+      const sim = ownedSim(seed);
+      buildTestAirport(sim);
+      expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2, toilet: 2 })).toEqual([]);
+      expect(sim.traffic.scheduleArrival(WIDE, sim.traffic.nowTick + 100, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
+      const co = sim.cohorts;
+      const s = co.passengers;
+      // Member 0 of the first airside group of two or more is made desperate, so it queues at a toilet on its own.
+      let c = -1;
+      for (let t = 0; t < 6000 && c < 0; t++) {
+        sim.step();
+        for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.away[i] === 0 && co.size[i]! >= 2) c = i;
+      }
+      if (c < 0) continue;
+      const q = co.paxOf(c, 0);
+      s.need[q * NEED_COUNT + TOILET_NEED] = STARVING;
+      co.needTick[c] = sim.traffic.nowTick;
+      for (let t = 0; t < 600 && s.visit[q] !== VISIT.Queue; t++) sim.step();
+      if (s.visit[q] !== VISIT.Queue) continue;
+      co.onPushback(co.flight[c]!);
+      if ((s.visit[q] as number) === VISIT.Orphan) return sim;
+    }
+    return null;
+  }
+
+  it('a save with an orphan in flight restores the same hash and keeps running in step', () => {
+    const a = simWithOrphan();
+    expect(a, 'no seed gave an orphan').not.toBeNull();
+    const data: unknown = JSON.parse(JSON.stringify(a!.serialize()));
+    const b = new Sim(a!.seed, OPTIONS);
+    b.restore(data);
+    expect(b.stateHash()).toBe(a!.stateHash());
+    for (let t = 0; t < 600; t++) {
+      a!.step();
+      b.step();
+    }
+    expect(b.stateHash()).toBe(a!.stateHash());
+  }, 120000);
+
+  it('a version 51 save without movement loads with every goal on its position', () => {
+    const sim = busySim('V51');
+    for (let t = 0; t < 1500; t++) sim.step();
+    expect(sim.cohorts.passengers.live).toBeGreaterThan(0);
+    const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; cohorts: { passengers: { arrays: Record<string, string> } } };
+    data.version = 51;
+    for (const k of ['gx', 'gy', 'gHead', 'wx', 'wy', 'pgrid', 'shown', 'seat']) delete data.cohorts.passengers.arrays[k];
+    const migrated = migrate(data) as unknown as typeof data;
+    expect(migrated.version).toBe(52);
+    const store = new PassengerStore();
+    store.loadState(migrated.cohorts.passengers as never);
+    let live = 0;
+    for (let p = 0; p < store.hi; p++) {
+      if (store.mode[p] === PAX_MODE.Free) continue;
+      live++;
+      expect(store.gx[p]).toBe(store.x[p]);
+      expect(store.gy[p]).toBe(store.y[p]);
+      expect(store.shown[p]).toBe(1);
+    }
+    expect(live).toBe(sim.cohorts.passengers.live);
+  }, 60000);
 });

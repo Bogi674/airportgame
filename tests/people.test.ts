@@ -394,21 +394,30 @@ describe('arrival people sample (T20)', () => {
     let walkPublic = false;
     let dwellClaim = false;
     let queuedPassport = false;
+    // Passengers standing (not walking, not seated) in the previous sample, by passenger slot.
+    let stood = new Set<number>();
+    let stands = new Set<number>();
     for (let tick = 0; tick < 12000; tick++) {
       sim.step();
       if (tick % 20 !== 0 || co.arrActive === 0) continue;
-      co.writeSample(views, sim.tick);
+      co.writeSample(views);
       const n = views.header[SnapHeader.PeopleCount]!;
-      const cells = new Set<number>();
       for (let i = 0; i < n; i++) {
         const { lx, ly } = logicalCell(sim, views.peopleX[i]!, views.peopleY[i]!);
         const cell = cellIndex(g, lx, ly);
-        // A walker whose lane is taken passes over the centre line (PX1), so only standing figures own their cell.
-        if (views.peopleMode[i] !== PEOPLE_MODE.Walking) {
-          expect(cells.has(cell), `two entries on cell ${lx},${ly}`).toBe(false);
-          cells.add(cell);
+        // Passengers that have stood since the last sample keep apart; seated ones sit side by side and walkers pass
+        // each other, and a passenger who just arrived may still be stepping clear of a neighbour.
+        const standing = (k: number): boolean => views.peopleMode[k] !== PEOPLE_MODE.Walking && views.peopleMode[k] !== PEOPLE_MODE.Seated;
+        if (standing(i)) stands.add(views.peopleId[i]!);
+        if (standing(i) && stood.has(views.peopleId[i]!)) {
+          for (let j = 0; j < i; j++) {
+            if (!standing(j) || !stood.has(views.peopleId[j]!)) continue;
+            const d = Math.hypot(views.peopleX[i]! - views.peopleX[j]!, views.peopleY[i]! - views.peopleY[j]!);
+            expect(d, `entries ${i} and ${j} at ${lx},${ly}`).toBeGreaterThanOrEqual(0.5);
+          }
         }
-        const c = views.peopleId[i]!;
+        expect(views.peopleSize[i]).toBe(1);
+        const c = co.passengers.group[views.peopleId[i]!]!;
         const st = co.stage[c]!;
         if (!arrivalStage(st)) continue;
         const zone = wg.effective[cell]!;
@@ -417,7 +426,9 @@ describe('arrival people sample (T20)', () => {
         if (views.peopleMode[i] === PEOPLE_MODE.Dwelling && st === Stage.Claim && Math.hypot(lx - 56, ly - 44) <= 8) dwellClaim = true;
         if (views.peopleMode[i] === PEOPLE_MODE.Queued && st === Stage.Immigration && Math.hypot(lx - 72, ly - 52) <= 6) queuedPassport = true;
       }
-      co.writeSample(again, sim.tick);
+      stood = stands;
+      stands = new Set<number>();
+      co.writeSample(again);
       expect(again.header[SnapHeader.PeopleCount]).toBe(n);
       expect(Array.from(again.peopleX.subarray(0, n))).toEqual(Array.from(views.peopleX.subarray(0, n)));
       expect(Array.from(again.peopleY.subarray(0, n))).toEqual(Array.from(views.peopleY.subarray(0, n)));

@@ -1107,7 +1107,7 @@ export class Sim {
       n++;
     }
     views.header[SnapHeader.VehicleCount] = n;
-    this.cohorts.writeSample(views, this.tick);
+    this.cohorts.writeSample(views);
     writeCrewSample(views, this.turns, this.traffic);
     this.staff.writeSample(views, this.tick);
   }

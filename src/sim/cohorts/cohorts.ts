@@ -13,15 +13,15 @@ import { BOARDING } from '../ops/turnaround';
 import type { ServiceNodes } from '../terminal/serviceNodes';
 import { SIDE, buildVisitPoints, findPoint, pointAtCell, type VisitPoints } from '../terminal/visitPoints';
 import type { TerminalGrid } from '@shared/business';
-import { distanceRowIn, nearestNode, newSampleCache, type SampleCache } from '../terminal/walkDistance';
-import { lineOfSight, type WalkGraph } from '../terminal/walkGraph';
+import { nearestNode, newSampleCache, type SampleCache } from '../terminal/walkDistance';
+import type { WalkGraph } from '../terminal/walkGraph';
 import { ROUTE_OUT, cellAt, routePoint } from './walkSample';
+import { PaxMotion, open as openCell, sees, walkingTo } from './paxMotion';
 import { COHORT_DRAW, TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from './traits';
 import { PAX_MODE, PAX_STEP, PAX_WHEEL, PassengerStore, VISIT, type PassengersSave } from './passengers';
 import { HEADING_STEPS, PEOPLE_MODE, SNAPSHOT_PEOPLE_CAPACITY, SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import { atan2Det, cosLut, sinLut, TWO_PI } from '@shared/trig';
 import { flowStep } from '@shared/terminalZones';
-import { TRAVELATOR } from '@shared/travelator';
 import { VENDING_KIND, seatSpots, type SeatSpots } from '@shared/props';
 import { AIRCRAFT, standGeometry } from '@data/aircraft';
 
@@ -113,13 +113,8 @@ const EGATE = FIXTURE_KEYS.indexOf('eGate') + 1;
 const CUSTOMS = FIXTURE_KEYS.indexOf('customs') + 1;
 const SEC_EXIT = FIXTURE_KEYS.indexOf('securityExit') + 1;
 
-/** Side step of a sampled walker in cells, the squared least gap between drawn groups in metres, and the lanes tried in order. */
-const LANE = PROFILES.walkSample.laneOffsetCells;
-const MIN_GAP2 = PROFILES.walkSample.minGapM ** 2;
-const LANES = Int8Array.of(0, 1, -1);
-/** A walker whose lanes are all taken trails up to TRAIL_STEPS steps of TRAIL_STEP_M metres behind on its route (PX1). */
-const TRAIL_STEPS = PROFILES.walkSample.trailSteps;
-const TRAIL_STEP_M = PROFILES.walkSample.trailStepM;
+const MOTION = PROFILES.paxMotion;
+const DWELL_RING = PROFILES.walkSample.dwellRingCells;
 
 /** Offsets (dx, dy) of the cells within r cells of an anchor, nearest first, as flat pairs. */
 function spiral(r: number): Int8Array {
@@ -134,11 +129,22 @@ function spiral(r: number): Int8Array {
   return out;
 }
 /** Offsets of the cells around a dwell anchor. Built once. */
-const SPIRAL = spiral(PROFILES.walkSample.dwellRingCells);
-const DWELL_TRIES = Math.min(PROFILES.walkSample.dwellTries, SPIRAL.length / 2);
+const SPIRAL = spiral(DWELL_RING);
+/** Zones and visit states read per cell or per passenger in hot loops, as plain module values. */
+/** Slots of the failed seat search cache, a power of two. */
+const SEAT_MISS_SLOTS = 64;
+const ZONE_PUBLIC = ZONE.Public;
+const ZONE_SECURE = ZONE.Secure;
+const VISIT_TO = VISIT.ToVisit;
+const VISIT_AT = VISIT.Visit;
+const VISIT_BACK = VISIT.Back;
 /** Offsets of the cells a crowd behind a full queue line spreads over (PX5). Built once. */
 const CROWD_SPIRAL = spiral(BUSINESS.queueLine.crowdRingCells);
-
+/** One row of the crowd cell table: a count and up to every spiral cell. */
+const CROWD_ROW = CROWD_SPIRAL.length / 2 + 1;
+const DWELL_TRIES = Math.min(PROFILES.walkSample.dwellTries, SPIRAL.length / 2);
+/** Spiral spots the first member of a waiting group may start on, chosen by cohort slot. */
+const DWELL_SPREAD = Math.min(MOTION.dwellSpreadSpots, DWELL_TRIES);
 /** Offsets (dx, dy) of the cells a group searches for free seats, nearest first, as flat pairs (PX2). Built once. */
 const SEAT_SPIRAL = (() => {
   const r = PROFILES.walkSample.seatReachCells;
@@ -265,12 +271,6 @@ function gridHeading(ex: number, ey: number): number {
   return Math.round((atan2Det(ey, ex) * HEADING_STEPS) / TWO_PI) & (HEADING_STEPS - 1);
 }
 
-/** Room id of the walk node nearest to an array cell, -1 when there is none. */
-function nearestNodeRoom(wg: WalkGraph, cell: number): number {
-  const node = nearestNode(wg, cell);
-  return node < 0 ? -1 : wg.nodeRoom[node]!;
-}
-
 /** Per slot arrays the save packs up to `hi`, and the per flight arrays and wheel that it packs whole. */
 type SlotArray = Int16Array | Uint8Array | Uint16Array | Int32Array | Uint32Array;
 type SlotCtor = { new (buffer: ArrayBuffer): SlotArray; BYTES_PER_ELEMENT: number };
@@ -372,8 +372,6 @@ export class Cohorts {
   private tick = 0;
   /** The business service version the queued cohorts were last checked against. */
   private seenVersion: number;
-  /** One mark per cell of the grid being sampled, 1 once a figure stands there in the current sample. */
-  private occupied = new Int32Array(0);
   /** Sample caches of the walk rows, one per grid. Derived, never saved or hashed. */
   private sampleCaches: SampleCache[] = [];
   private sampleCacheVersion = -1;
@@ -381,9 +379,14 @@ export class Cohorts {
   private seats: SeatSpots[] = [];
   private seatHead: Int32Array[] = [];
   private seatNext: Int32Array[] = [];
-  /** Seats taken in the sample of the grid being written, and how many are still free there. Scratch. */
-  private seatTaken = new Uint8Array(0);
-  private seatsFree = 0;
+  /** Per grid: the passenger holding each seat, -1 for none. Derived, never saved or hashed. */
+  private seatOwner: Int32Array[] = [];
+  /** Per cell of the grid being placed: standing passengers there. Scratch. */
+  private readonly standing = new Int32Array(M);
+  /** The grid whose axes the ax fields hold. */
+  private axGrid: TerminalGrid | null = null;
+  /** Moves every shown passenger one tick toward its goal. */
+  private readonly motion = new PaxMotion(PROFILES.passengers.capacity);
   /** Visit points per grid. Derived from the grids, never saved or hashed. */
   private visitTables: VisitPoints[] = [];
   private readonly route = new Float64Array(ROUTE_OUT);
@@ -397,11 +400,6 @@ export class Cohorts {
   private ringHead = 0;
   /** Scratch trait vector of one member. */
   private readonly traits = new Float64Array(TRAIT_COUNT);
-  /** Per slot: last route node a walker was resumed from and the length walked up to it. Derived, never saved or hashed. */
-  private trailNode = new Int32Array(this.cap).fill(-1);
-  private trailAt = new Float64Array(this.cap);
-  /** Walk node the trail above leads to, so a trail is resumed only toward the same target. Derived, never saved. */
-  private trailTo = new Int32Array(this.cap).fill(-1);
   /** The same trail per passenger, for the positions the sim keeps (PX6). Derived, never saved or hashed. */
   private paxTrail = new Int32Array(PROFILES.passengers.capacity).fill(-1);
   private paxTrailAt = new Float64Array(PROFILES.passengers.capacity);
@@ -415,13 +413,8 @@ export class Cohorts {
   private dwellY = new Int32Array(this.cap);
   /** Per slot: walkStart of the walk whose end the group was last seen standing at, so arrived walkers skip the route. Derived. */
   private dwellWalk = new Int32Array(this.cap).fill(-1);
-  /** Per service node: walkers already waiting at the end of its line in this sample. Scratch, grown with the table. */
-  private tailExtra = new Int32Array(0);
   /** Scratch for lineFront and spareCell. */
   private readonly front = new Float32Array(2);
-  private readonly spare = new Int32Array(2);
-  /** Scratch route for a walker trailing behind its own position. */
-  private readonly behind = new Float64Array(ROUTE_OUT);
   /** World position written by toWorld. */
   private readonly world = new Float64Array(2);
   /** Axes and heading of the grid being sampled. */
@@ -442,7 +435,6 @@ export class Cohorts {
     this.flGate = new Int32Array(traffic.fState.length);
     this.flActive = new Int32Array(traffic.fState.length);
     this.seenVersion = business.serviceVersion;
-    this.ensureOccupancy();
   }
 
   /** A free slot, or -1 when the store is full. */
@@ -672,6 +664,8 @@ export class Cohorts {
         s.visit[p] = VISIT.Orphan;
         s.group[p] = -1;
         s.target[p] = this.building[c]!;
+        // The speed follows the group-less rule from here on, so a restore (which cannot see the profile) agrees.
+        s.speed[p] = this.walkSpeedOf(p);
         continue;
       }
       if (v === VISIT.ToVisit || v === VISIT.Visit || v === VISIT.Back) s.unlink(p);
@@ -749,6 +743,15 @@ export class Cohorts {
       if (s.target[p] === g) s.free(p);
       else if (s.target[p]! > g) s.target[p] = s.target[p]! - 1;
     }
+    // Placed passengers on the removed grid vanish from view; those on later grids follow the renumbering.
+    for (let q = 0; q < s.hi; q++) {
+      if (s.mode[q] === PAX_MODE.Free) continue;
+      if (s.pgrid[q] === g) {
+        s.shown[q] = 0;
+        s.pgrid[q] = -1;
+        s.seat[q] = -1;
+      } else if (s.pgrid[q]! > g) s.pgrid[q] = s.pgrid[q]! - 1;
+    }
     for (let c = 0; c < this.hi; c++) {
       const st = this.stage[c];
       if (st === Stage.Free) continue;
@@ -781,14 +784,7 @@ export class Cohorts {
     }
   }
 
-  /** Sizes the cell marks for the largest grid. Runs when the tables change or a save loads, never per snapshot. */
-  private ensureOccupancy(): void {
-    let largest = 0;
-    for (const g of this.business.grids) largest = Math.max(largest, g.w * g.h);
-    if (this.occupied.length < largest) this.occupied = new Int32Array(largest);
-  }
-
-  /** Rebuilds the walk row caches of the sample when the graphs changed. Allocates only then. */
+  /** Rebuilds the walk row caches and the seats of every grid when the graphs changed. Allocates only then. */
   private ensureSampleCaches(): void {
     const wgs = this.business.walkGraphs;
     let stale = this.sampleCacheVersion !== this.business.walkVersion || this.sampleCaches.length !== wgs.length;
@@ -796,8 +792,9 @@ export class Cohorts {
     if (!stale) return;
     this.sampleCaches = wgs.map((wg) => newSampleCache(wg));
     this.sampleCacheVersion = this.business.walkVersion;
-    this.trailNode.fill(-1, 0, this.hi);
     this.paxTrail.fill(-1, 0, this.passengers.hi);
+    // Spots and seats may have moved, so every group is placed again.
+    this.dwellMask.fill(0xff, 0, this.hi);
     this.seats = this.business.grids.map((grid) => seatSpots(grid));
     this.seatHead = this.business.grids.map((grid) => new Int32Array(grid.w * grid.h).fill(-1));
     this.seatNext = this.seats.map((sp) => new Int32Array(sp.count).fill(-1));
@@ -813,201 +810,103 @@ export class Cohorts {
         this.seatHead[g]![cell] = i;
       }
     });
-    const most = this.seats.reduce((m, sp) => Math.max(m, sp.count), 0);
-    if (this.seatTaken.length < most) this.seatTaken = new Uint8Array(most);
+    // Claims are kept by seat index while the index exists; the owner table is rebuilt from the passengers.
+    this.seatOwner = this.seats.map((sp) => new Int32Array(sp.count).fill(-1));
+    const s = this.passengers;
+    for (let q = 0; q < s.hi; q++) {
+      const i = s.seat[q]!;
+      if (s.mode[q] === PAX_MODE.Free || i < 0) continue;
+      const own = this.seatOwner[s.pgrid[q]!];
+      if (own && i < own.length) own[i] = q;
+      else s.seat[q] = -1;
+    }
   }
 
-  /** World position in metres of the centred logical point (lx, ly) of a grid, left in this.world. */
+  /** World position in metres of the logical point (lx, ly) of a grid, left in this.world. Sets the grid axes first. */
   private toWorld(grid: TerminalGrid, lx: number, ly: number): void {
-    this.world[0] = grid.ox + (this.axUx * lx + this.axVx * ly) * TERMINAL_CELL_M;
-    this.world[1] = grid.oy + (this.axUy * lx + this.axVy * ly) * TERMINAL_CELL_M;
-  }
-
-  /**
-   * True when a walker may stand at this.world on array cell `cell`: floor, free, in its zone, in its room and clear of
-   * other groups. With ride set, a free travelator cell also counts, so riders show on the belt (T77).
-   */
-  private clear(views: SnapshotViews, grid: TerminalGrid, wg: WalkGraph, cell: number, rule: number, room: number, ride = false): boolean {
-    if (cell < 0 || this.occupied[cell] !== 0) return false;
-    if (!ride || grid.fixture[cell] !== TRAVELATOR) {
-      if (wg.cellMain[cell]! < 0 || grid.fixture[cell] !== 0) return false;
-      const zone = grid.zone[cell];
-      if (rule === 1 ? zone === ZONE.Public : rule === 2 && zone === ZONE.Secure) return false;
-      if (room >= 0) {
-        const node = nearestNode(wg, cell);
-        if (node < 0 || wg.nodeRoom[node] !== room) return false;
-      }
-    }
-    const cx = cell % grid.w;
-    const cy = (cell - cx) / grid.w;
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= grid.w || ny >= grid.h) continue;
-        const m = this.occupied[ny * grid.w + nx]! - 1;
-        if (m < 0) continue;
-        const gx = views.peopleX[m]! - this.world[0]!;
-        const gy = views.peopleY[m]! - this.world[1]!;
-        if (gx * gx + gy * gy < MIN_GAP2) return false;
-      }
-    }
-    return true;
-  }
-
-  /** Writes entry n for cohort c at this.world, facing the grid step (ex, ey), and marks its cell when it is on the grid (not -1). */
-  private put(views: SnapshotViews, n: number, c: number, ex: number, ey: number, mode: number, cell: number): void {
-    views.peopleX[n] = this.world[0]!;
-    views.peopleY[n] = this.world[1]!;
-    views.peopleProfile[n] = this.profile[c]!;
-    views.peopleSize[n] = this.size[c]! - this.away[c]!;
-    views.peopleSeed[n] = this.recipeSeed[c]!;
-    views.peopleHeading[n] = Math.round(((this.axA + atan2Det(ey, ex)) * HEADING_STEPS) / TWO_PI) & (HEADING_STEPS - 1);
-    views.peopleId[n] = c;
-    views.peopleMode[n] = mode;
-    if (cell >= 0) this.occupied[cell] = n + 1;
-  }
-
-  /**
-   * Writes the people for the renderer in four passes per grid: served, queued, dwelling and walking (PX1). The group
-   * a node serves is drawn on its pass points, moving through a transition fixture as its service runs. Queued cohorts
-   * stand single file on the node's line by rank, behind the served group at a desk, and face the cell ahead. Dwelling
-   * cohorts (airside, or arrived and waiting for their wake) take the nearest clear cell of a spiral around the node
-   * they walked to, before any walker, so passing walkers never push them around. Walking cohorts are placed on their route,
-   * by the time walked, on their own lane when it is clear and on the centre line otherwise, so no walker drops out.
-   * Reads only, the sim state does not change, and only the derived caches are written.
-   */
-  writeSample(views: SnapshotViews, tick: number): void {
-    this.ensureSampleCaches();
-    const cap = Math.min(PROFILES.sampleCap, SNAPSHOT_PEOPLE_CAPACITY);
-    let n = 0;
-    for (let g = 0; g < this.business.grids.length && n < cap; g++) {
-      const t = this.table(g);
-      if (!t) continue;
-      const grid = this.business.grids[g]!;
-      const wg = this.business.walkGraphs[g]!;
-      this.occupied.fill(0, 0, grid.w * grid.h);
-      // Axes of the grid, as terminalOps gridAxes gives them. Constant per grid, so computed once here.
+    if (grid !== this.axGrid) {
+      // Axes of the grid, as terminalOps gridAxes gives them.
+      this.axGrid = grid;
       this.axA = grid.headingDeg * DEG;
       this.axUx = sinLut(this.axA);
       this.axUy = -cosLut(this.axA);
       this.axVx = -this.axUy;
       this.axVy = this.axUx;
-      if (this.tailExtra.length < t.count) this.tailExtra = new Int32Array(t.count);
-      this.tailExtra.fill(0, 0, t.count);
-      this.seatTaken.fill(0);
-      this.seatsFree = this.seats[g]?.count ?? 0;
-      n = this.sampleServed(views, n, cap, grid, t, tick);
-      n = this.sampleQueued(views, n, cap, grid, wg, t);
-      n = this.sampleDwellers(views, n, cap, g, grid, wg, tick);
-      n = this.sampleWalkers(views, n, cap, g, grid, wg, tick);
-      n = this.sampleVisitors(views, n, cap, g, grid, wg, tick);
+    }
+    this.world[0] = grid.ox + (this.axUx * lx + this.axVx * ly) * TERMINAL_CELL_M;
+    this.world[1] = grid.oy + (this.axUy * lx + this.axVy * ly) * TERMINAL_CELL_M;
+  }
+
+  /**
+   * Writes one people entry per shown passenger for the renderer (PX8): where the sim has it, facing its way, drawn
+   * walking while it is on its way to its goal and in its goal's pose once there. Reads only, the sim state does not change.
+   */
+  writeSample(views: SnapshotViews): void {
+    const s = this.passengers;
+    const grids = this.business.grids;
+    const cap = Math.min(PROFILES.sampleCap, SNAPSHOT_PEOPLE_CAPACITY);
+    let n = 0;
+    for (let q = 0; q < s.hi && n < cap; q++) {
+      if (s.mode[q] === PAX_MODE.Free || s.shown[q] === 0) continue;
+      const grid = grids[s.pgrid[q]!];
+      if (!grid) continue;
+      this.toWorld(grid, s.x[q]! / TERMINAL_CELL_M, s.y[q]! / TERMINAL_CELL_M);
+      const m = s.mode[q]!;
+      const group = s.group[q]!;
+      views.peopleX[n] = this.world[0]!;
+      views.peopleY[n] = this.world[1]!;
+      views.peopleProfile[n] = group >= 0 ? this.profile[group]! : 0;
+      views.peopleSize[n] = 1;
+      views.peopleSeed[n] = s.seed[q]!;
+      views.peopleHeading[n] = (Math.round((this.axA * HEADING_STEPS) / TWO_PI) + s.heading[q]!) & (HEADING_STEPS - 1);
+      views.peopleId[n] = q;
+      views.peopleMode[n] = walkingTo(s, q)
+        ? PEOPLE_MODE.Walking
+        : m === PAX_MODE.Seated
+          ? PEOPLE_MODE.Seated
+          : m === PAX_MODE.Queued || m === PAX_MODE.Served
+            ? PEOPLE_MODE.Queued
+            : PEOPLE_MODE.Dwelling;
+      n++;
     }
     views.header[SnapHeader.PeopleCount] = n;
   }
 
-  /** Writes entry n for passenger q alone at this.world, at grid frame heading step `heading`, and marks its cell when it is on the grid (not -1). */
-  private putPax(views: SnapshotViews, n: number, q: number, heading: number, mode: number, cell: number): void {
-    const s = this.passengers;
-    views.peopleX[n] = this.world[0]!;
-    views.peopleY[n] = this.world[1]!;
-    views.peopleProfile[n] = this.profile[s.group[q]!]!;
-    views.peopleSize[n] = 1;
-    views.peopleSeed[n] = s.seed[q]!;
-    views.peopleHeading[n] = (Math.round((this.axA * HEADING_STEPS) / TWO_PI) + heading) & (HEADING_STEPS - 1);
-    // Ids past the cohort slots name passengers, so the renderer never mixes a visitor up with a group.
-    views.peopleId[n] = this.cap + q;
-    views.peopleMode[n] = mode;
-    if (cell >= 0) this.occupied[cell] = n + 1;
-  }
-
-  /** Draws the passengers away from their group on a visit of their own, walking or at the visit point, where they are at `tick`. */
-  private sampleVisitors(views: SnapshotViews, n: number, cap: number, g: number, grid: TerminalGrid, wg: WalkGraph, tick: number): number {
-    const s = this.passengers;
-    for (let q = 0; q < s.hi && n < cap; q++) {
-      const v = s.visit[q];
-      if ((v !== VISIT.ToVisit && v !== VISIT.Visit && v !== VISIT.Back) || this.building[s.group[q]!] !== g) continue;
-      const mode = this.visitorPoint(g, wg, q, tick);
-      const lx = this.route[0]!;
-      const ly = this.route[1]!;
-      this.toWorld(grid, lx, ly);
-      const heading = gridHeading(this.route[2]!, this.route[3]!);
-      this.putPax(views, n, q, heading, mode === PAX_MODE.Walking ? PEOPLE_MODE.Walking : PEOPLE_MODE.Dwelling, cellAt(wg, Math.floor(lx), Math.floor(ly)));
-      n++;
-    }
-    return n;
-  }
-
   /**
-   * Places walker c at (px, py) in logical cell units on its own lane, else the centre, else the other lane, and
-   * returns true, or returns false when every lane is taken. A side lane must be in sight of the centre cell.
+   * Gives passenger q a goal on grid g at the logical point (lx, ly), facing heading step `heading` there in `mode`, on
+   * seat `seat` (-1 for none). A passenger not shown yet, or on another grid, stands there at once; any other walks there.
    */
-  private placeWalker(
-    views: SnapshotViews,
-    n: number,
-    c: number,
-    grid: TerminalGrid,
-    wg: WalkGraph,
-    px: number,
-    py: number,
-    sx: number,
-    sy: number,
-    rule: number,
-    room: number,
-  ): boolean {
-    const centreCell = cellAt(wg, Math.floor(px), Math.floor(py));
-    for (let l = 0; l < LANES.length; l++) {
-      const off = LANES[(c + l) % LANES.length]! * LANE;
-      const qx = px - sy * off;
-      const qy = py + sx * off;
-      const laneCell = cellAt(wg, Math.floor(qx), Math.floor(qy));
-      if (off !== 0 && (centreCell < 0 || laneCell < 0 || !lineOfSight(grid, centreCell, laneCell, wg.access))) continue;
-      this.toWorld(grid, qx, qy);
-      if (!this.clear(views, grid, wg, laneCell, rule, room, true)) continue;
-      this.put(views, n, c, sx, sy, PEOPLE_MODE.Walking, laneCell);
-      return true;
+  private setGoal(q: number, g: number, lx: number, ly: number, heading: number, mode: number, seat: number): void {
+    const s = this.passengers;
+    const x = lx * TERMINAL_CELL_M;
+    const y = ly * TERMINAL_CELL_M;
+    if (s.speed[q] === 0) s.speed[q] = this.walkSpeedOf(q);
+    if (s.shown[q] === 0 || s.pgrid[q] !== g) {
+      s.x[q] = x;
+      s.y[q] = y;
+      s.heading[q] = heading;
     }
-    return false;
+    const dx = x - s.gx[q]!;
+    const dy = y - s.gy[q]!;
+    // A goal that moved far is planned at once, not on the next beat of the motion.
+    if (dx * dx + dy * dy > TERMINAL_CELL_M * TERMINAL_CELL_M) {
+      s.wx[q] = s.x[q]!;
+      s.wy[q] = s.y[q]!;
+    }
+    s.gx[q] = x;
+    s.gy[q] = y;
+    s.gHead[q] = heading;
+    s.mode[q] = mode;
+    s.pgrid[q] = g;
+    s.shown[q] = 1;
+    s.seat[q] = seat;
   }
 
-  /**
-   * Seats cohort c on a run of free seats of one row, the nearest within reach of logical cell (ax, ay) in a zone its
-   * rule allows, and writes entry n at the middle of the run, facing the seats' way. False when no run is free.
-   */
-  private sit(views: SnapshotViews, n: number, c: number, g: number, grid: TerminalGrid, ax: number, ay: number, rule: number): boolean {
-    const sp = this.seats[g];
-    const size = this.size[c]! - this.away[c]!;
-    if (!sp || this.seatsFree < size) return false;
-    const head = this.seatHead[g]!;
-    const next = this.seatNext[g]!;
-    for (let i = 0; i < SEAT_SPIRAL.length; i += 2) {
-      const lx = ax + SEAT_SPIRAL[i]! - grid.x0;
-      const ly = ay + SEAT_SPIRAL[i + 1]! - grid.y0;
-      if (lx < 0 || ly < 0 || lx >= grid.w || ly >= grid.h) continue;
-      const cell = ly * grid.w + lx;
-      const zone = grid.zone[cell];
-      if (rule === 1 ? zone === ZONE.Public : rule === 2 && zone === ZONE.Secure) continue;
-      for (let s = head[cell]!; s >= 0; s = next[s]!) {
-        for (let start = Math.max(0, s - size + 1); start <= s; start++) {
-          let ok = start + size <= sp.count;
-          for (let k = start; ok && k < start + size; k++) ok = sp.row[k] === sp.row[s] && this.seatTaken[k] === 0;
-          if (!ok) continue;
-          let mx = 0;
-          let my = 0;
-          this.seatsFree -= size;
-          for (let k = start; k < start + size; k++) {
-            this.seatTaken[k] = 1;
-            mx += sp.x[k]!;
-            my += sp.y[k]!;
-          }
-          this.toWorld(grid, mx / size, my / size);
-          this.put(views, n, c, sp.fx[s]!, sp.fy[s]!, PEOPLE_MODE.Seated, -1);
-          return true;
-        }
-      }
-    }
-    return false;
+  /** Walk speed of passenger q in m/s: its profile speed, slowed by reduced mobility, spread a little by its seed. */
+  private walkSpeedOf(q: number): number {
+    const s = this.passengers;
+    const base = s.group[q]! >= 0 ? this.paxSpeed(q) : WALK_SPEED[0]!;
+    return base * (1 + ((s.seed[q]! & 255) / 255 - 0.5) * 2 * MOTION.speedJitter);
   }
 
   /** True when cohort c walks to a service node of grid g whose queue (its bank lead's, PX5) has a line, so it joins that line's tail. */
@@ -1015,127 +914,6 @@ export class Cohorts {
     const t = this.table(g);
     const k = this.node[c]!;
     return t !== null && t !== undefined && k >= 0 && k < t.count && t.qLineLen[t.qLead[k]!]! > 0;
-  }
-
-  /** Draws the group each node serves on the node's pass points, by the share of its expected service time gone. */
-  private sampleServed(views: SnapshotViews, n: number, cap: number, grid: TerminalGrid, t: ServiceNodes, tick: number): number {
-    for (let k = 0; k < t.count && n < cap; k++) {
-      const c = t.serving[k]!;
-      if (c < 0 || t.kind[k] === TOILET) continue;
-      const rate = t.servers[k]! * t.staffFactor[k]!;
-      const expected = rate > 0 ? gameSecondsToTicks((t.servingSize[k]! * t.meanS[k]!) / rate) : 0;
-      const left = t.busyUntil[k]! - tick;
-      const f = expected > 0 ? Math.min(1, Math.max(0, 1 - left / expected)) : 0.5;
-      const x0 = t.passX0[k]!;
-      const y0 = t.passY0[k]!;
-      const dx = t.passX1[k]! - x0;
-      const dy = t.passY1[k]! - y0;
-      const moving = dx !== 0 || dy !== 0;
-      const px = x0 + dx * f;
-      const py = y0 + dy * f;
-      // A moving group faces its way through the fixture, a still one faces the desk.
-      const fx = moving ? dx : t.lx[k]! + 0.5 - px;
-      const fy = moving ? dy : t.ly[k]! + 0.5 - py;
-      const sx = Math.abs(fx) >= Math.abs(fy) ? Math.sign(fx) : 0;
-      const sy = sx === 0 ? Math.sign(fy) : 0;
-      this.toWorld(grid, px, py);
-      const ax = Math.floor(px) - grid.x0;
-      const ay = Math.floor(py) - grid.y0;
-      const mark = ax >= 0 && ay >= 0 && ax < grid.w && ay < grid.h ? ay * grid.w + ax : -1;
-      this.put(views, n, c, sx, sy, moving ? PEOPLE_MODE.Walking : PEOPLE_MODE.Queued, mark);
-      n++;
-    }
-    return n;
-  }
-
-  /**
-   * Draws the queued cohorts single file on each node's line. At a desk the served group holds the first cell, so the
-   * queue starts one cell back. A node without a line (a washroom) uses its queue cells.
-   */
-  private sampleQueued(views: SnapshotViews, n: number, cap: number, grid: TerminalGrid, wg: WalkGraph, t: ServiceNodes): number {
-    for (let k = 0; k < t.count && n < cap; k++) {
-      const lineLen = t.qLineLen[k]!;
-      const line = lineLen > 0;
-      const skip = lineSkip(t, k);
-      const ranks = line ? t.qCount[k]! : Math.min(t.qCount[k]!, t.qCellLen[k]!);
-      const off = t.qCellOffset[k]!;
-      const lb = k * t.slots;
-      for (let i = 0; i < ranks && n < cap; i++) {
-        let lx: number;
-        let ly: number;
-        let frontX: number;
-        let frontY: number;
-        if (line && i + skip < lineLen) {
-          const j = i + skip;
-          lx = t.qLineX[lb + j]!;
-          ly = t.qLineY[lb + j]!;
-          this.lineFront(t, k, j, this.front);
-          frontX = this.front[0]!;
-          frontY = this.front[1]!;
-        } else if (line) {
-          // A queue longer than its line waits in a loose crowd behind the line's end, else on its last cell (PX5).
-          const free = this.spareCell(grid, wg, t, k);
-          const last = lb + lineLen - 1;
-          lx = free ? this.spare[0]! : t.qLineX[last]!;
-          ly = free ? this.spare[1]! : t.qLineY[last]!;
-          frontX = t.qLineX[last]!;
-          frontY = t.qLineY[last]!;
-        } else {
-          const cell = off + i;
-          lx = t.qCellX[cell]!;
-          ly = t.qCellY[cell]!;
-          const parent = t.qCellParent[cell]!;
-          frontX = parent < 0 ? t.lx[k]! : t.qCellX[off + parent]!;
-          frontY = parent < 0 ? t.ly[k]! : t.qCellY[off + parent]!;
-        }
-        const mark = (Math.floor(ly) - grid.y0) * grid.w + (Math.floor(lx) - grid.x0);
-        if (!line && this.occupied[mark] !== 0) continue;
-        const c = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
-        if (c >= this.paxBase) {
-          // A passenger on a visit of its own: drawn alone, facing the cell ahead.
-          this.toWorld(grid, lx + 0.5, ly + 0.5);
-          this.putPax(views, n, c - this.paxBase, gridHeading(frontX - lx, frontY - ly), PEOPLE_MODE.Queued, mark);
-          n++;
-          continue;
-        }
-        // The step from this cell toward the cell ahead, snapped to its dominant grid axis.
-        const dx = frontX - lx;
-        const dy = frontY - ly;
-        const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-        const sy = sx === 0 ? Math.sign(dy) : 0;
-        // Figure forward is local minus y, which maps to (sin, -cos) at heading zero, so the grid frame angle
-        // of the step is atan2(sy, sx) turned by the grid heading. Half a cell past the corner is the centre.
-        this.toWorld(grid, lx + 0.5, ly + 0.5);
-        this.put(views, n, c, sx, sy, PEOPLE_MODE.Queued, mark);
-        n++;
-      }
-    }
-    return n;
-  }
-
-  /**
-   * Logical cell for a group past the end of node k's full line, left in this.spare: the nearest free walkable cell of
-   * the spiral around the line's last cell that lies no nearer the desk than that cell (PX5), so the crowd gathers
-   * behind the line and never beside the desk row. False when none is free.
-   */
-  private spareCell(grid: TerminalGrid, wg: WalkGraph, t: ServiceNodes, k: number): boolean {
-    const last = k * t.slots + t.qLineLen[k]! - 1;
-    const ex = Math.floor(t.qLineX[last]!);
-    const ey = Math.floor(t.qLineY[last]!);
-    // The way the line leaves the desk: from the line's first spot (or the desk itself for a one spot line) to its end.
-    const bx = ex - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineX[k * t.slots]!) : t.lx[k]!);
-    const by = ey - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineY[k * t.slots]!) : t.ly[k]!);
-    for (let i = 0; i < CROWD_SPIRAL.length; i += 2) {
-      const x = ex + CROWD_SPIRAL[i]!;
-      const y = ey + CROWD_SPIRAL[i + 1]!;
-      if (CROWD_SPIRAL[i]! * bx + CROWD_SPIRAL[i + 1]! * by < 0) continue;
-      const cell = cellAt(wg, x, y);
-      if (cell < 0 || this.occupied[cell] !== 0 || t.lineMask[cell] === 1 || wg.cellMain[cell]! < 0 || grid.fixture[cell] !== 0) continue;
-      this.spare[0] = x;
-      this.spare[1] = y;
-      return true;
-    }
-    return false;
   }
 
   /** Logical cell ahead of line cell j of node k, left in out: the cell before it, or the desk or fixture entry for the first. */
@@ -1153,131 +931,9 @@ export class Cohorts {
     }
   }
 
-  /** Draws the dwelling cohorts on the nearest clear cell of the spiral around the node each walked to. */
-  private sampleDwellers(views: SnapshotViews, n: number, cap: number, g: number, grid: TerminalGrid, wg: WalkGraph, tick: number): number {
-    const cache = this.sampleCaches[g]!;
-    for (let c = 0; c < this.hi && n < cap; c++) {
-      const st = this.stage[c]!;
-      if (this.building[c] !== g || this.walkStart[c]! < 0 || this.away[c] === this.size[c]) continue;
-      const rule = this.zoneRule(st);
-      const dwelling = st === Stage.Airside || st === Stage.Claim || st === Stage.CustomsRed;
-      if (!dwelling) {
-        if (!this.walking(st) || this.joinsLine(g, c)) continue;
-        const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
-        const to = nearestNode(wg, cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
-        if (from < 0 || to < 0) continue;
-        const base = distanceRowIn(wg, cache, to);
-        if (base < 0) continue;
-        const total = cache.rows[base + from]!;
-        const s = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
-        if (!Number.isFinite(total) || s < total) continue;
-      }
-      const ax = this.walkToX[c]!;
-      const ay = this.walkToY[c]!;
-      const anchor = nearestNode(wg, cellAt(wg, ax, ay));
-      if (anchor < 0) continue;
-      const room = wg.nodeRoom[anchor]!;
-      // Groups waiting airside sit down on free seats near where they wait.
-      const sits = st === Stage.Airside;
-      if (sits && this.sit(views, n, c, g, grid, ax, ay, rule)) {
-        n++;
-        continue;
-      }
-      for (let i = 0; i < DWELL_TRIES; i++) {
-        const dx = SPIRAL[2 * i]!;
-        const dy = SPIRAL[2 * i + 1]!;
-        this.toWorld(grid, ax + dx + 0.5, ay + dy + 0.5);
-        const cellIdx = cellAt(wg, ax + dx, ay + dy);
-        if (!this.clear(views, grid, wg, cellIdx, rule, room)) continue;
-        const fx = i === 0 ? 0 : dwelling ? dx : -dx;
-        const fy = i === 0 ? -1 : dwelling ? dy : -dy;
-        this.put(views, n, c, fx, fy, PEOPLE_MODE.Dwelling, cellIdx);
-        n++;
-        break;
-      }
-    }
-    return n;
-  }
-
-  /** Draws the walking cohorts on their routes, on their own lane when it is clear and on the centre line otherwise. */
-  private sampleWalkers(views: SnapshotViews, n: number, cap: number, g: number, grid: TerminalGrid, wg: WalkGraph, tick: number): number {
-    const cache = this.sampleCaches[g]!;
-    const t = this.table(g)!;
-    for (let c = 0; c < this.hi && n < cap; c++) {
-      const st = this.stage[c]!;
-      if (this.building[c] !== g || this.walkStart[c]! < 0) continue;
-      if (!this.walking(st)) continue;
-      const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
-      // A walker on its way to a queue walks to the end of the line, not to the desk.
-      const k = this.joinsLine(g, c) ? t.qLead[this.node[c]!]! : -1;
-      const rank = k >= 0 ? lineSkip(t, k) + t.qCount[k]! + this.tailExtra[k]! : -1;
-      const tail = k >= 0 ? Math.min(rank, t.qLineLen[k]! - 1) : -1;
-      // Past a full line, a free cell behind its end, like the queued groups that did not fit.
-      const free = k >= 0 && rank > tail && this.spareCell(grid, wg, t, k);
-      const tailX = free ? this.spare[0]! : tail >= 0 ? t.qLineX[k * t.slots + tail]! : 0;
-      const tailY = free ? this.spare[1]! : tail >= 0 ? t.qLineY[k * t.slots + tail]! : 0;
-      const to = nearestNode(wg, k >= 0 ? cellAt(wg, Math.floor(tailX), Math.floor(tailY)) : cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
-      if (from < 0 || to < 0) continue;
-      const s = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
-      const resume = this.trailNode[c]! >= 0 && this.trailAt[c]! <= s && this.trailTo[c] === to;
-      const r = resume
-        ? routePoint(wg, cache, this.trailNode[c]!, this.trailAt[c]!, to, s, this.route, AUD.Pax, grid)
-        : routePoint(wg, cache, from, 0, to, s, this.route, AUD.Pax, grid);
-      if (r === 0 && k >= 0) {
-        // At the end of the line before the sim lets it join: it waits there, behind the queue.
-        this.tailExtra[k]!++;
-        this.lineFront(t, k, free ? t.qLineLen[k]! : tail, this.front);
-        const dx = this.front[0]! - tailX;
-        const dy = this.front[1]! - tailY;
-        const sx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-        const sy = sx === 0 ? Math.sign(dy) : 0;
-        this.toWorld(grid, tailX + 0.5, tailY + 0.5);
-        this.put(views, n, c, sx, sy, PEOPLE_MODE.Queued, cellAt(wg, Math.floor(tailX), Math.floor(tailY)));
-        n++;
-        continue;
-      }
-      if (r !== 1) continue;
-      this.trailNode[c] = this.route[4]!;
-      this.trailAt[c] = this.route[5]!;
-      this.trailTo[c] = to;
-      const ex = this.route[2]!;
-      const ey = this.route[3]!;
-      const sx = Math.abs(ex) >= Math.abs(ey) ? Math.sign(ex) : 0;
-      const sy = sx === 0 ? Math.sign(ey) : 0;
-      const px = this.route[0]!;
-      const py = this.route[1]!;
-      const centreCell = cellAt(wg, Math.floor(px), Math.floor(py));
-      const room = nearestNodeRoom(wg, centreCell);
-      const rule = this.zoneRule(st);
-      if (this.placeWalker(views, n, c, grid, wg, px, py, sx, sy, rule, room)) {
-        n++;
-        continue;
-      }
-      // Every lane is taken: the walker trails a little behind on its own route, so groups that set off together
-      // walk one after another instead of on top of each other.
-      let trailed = false;
-      for (let back = 1; back <= TRAIL_STEPS && !trailed; back++) {
-        const sb = s - back * TRAIL_STEP_M;
-        if (sb <= 0 || routePoint(wg, cache, from, 0, to, sb, this.behind, AUD.Pax, grid) !== 1) break;
-        const bx = this.behind[0]!;
-        const by = this.behind[1]!;
-        trailed = this.placeWalker(views, n, c, grid, wg, bx, by, sx, sy, rule, nearestNodeRoom(wg, cellAt(wg, Math.floor(bx), Math.floor(by))));
-      }
-      if (trailed) {
-        n++;
-        continue;
-      }
-      // Still no room: it passes over the centre line rather than vanish for a frame.
-      this.toWorld(grid, px, py);
-      this.put(views, n, c, sx, sy, PEOPLE_MODE.Walking, centreCell);
-      n++;
-    }
-    return n;
-  }
-
   /**
-   * Refreshes the positions the sim keeps for its passengers (PX6), round robin: on each tick the cohorts, visiting
-   * passengers and service nodes whose index is the tick modulo STEP, so each is placed every STEP ticks.
+   * Places the cohorts, visiting passengers and service nodes whose index is the tick modulo STEP, so each gets its goals
+   * every STEP ticks (PX6), then moves every shown passenger one tick toward its goal (PX7).
    */
   private placeRound(tick: number): void {
     this.ensureSampleCaches();
@@ -1286,27 +942,27 @@ export class Cohorts {
     const s = this.passengers;
     for (let q = r; q < s.hi; q += STEP) {
       const v = s.visit[q];
-      if (v !== VISIT.ToVisit && v !== VISIT.Visit && v !== VISIT.Back) continue;
+      if (v !== VISIT_TO && v !== VISIT_AT && v !== VISIT_BACK) continue;
       const g = this.building[s.group[q]!]!;
       const wg = this.business.walkGraphs[g];
       if (!wg) continue;
       const mode = this.visitorPoint(g, wg, q, tick);
       if (s.group[q]! >= 0) this.dwellMask[s.group[q]!] = 0xff;
-      s.x[q] = this.route[0]! * TERMINAL_CELL_M;
-      s.y[q] = this.route[1]! * TERMINAL_CELL_M;
-      s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
-      s.mode[q] = mode;
+      this.setGoal(q, g, this.route[0]!, this.route[1]!, gridHeading(this.route[2]!, this.route[3]!), mode, -1);
     }
     for (let g = 0; g < this.business.grids.length; g++) {
       const t = this.table(g);
-      if (t) for (let k = r; k < t.count; k += STEP) this.placeQueue(t, k);
+      if (t) for (let k = r; k < t.count; k += STEP) this.placeQueue(g, t, k, tick);
     }
+    this.motion.sync(this.business.walkVersion, this.business.grids);
+    this.motion.step(tick, s, this.business.grids, this.business.walkGraphs);
   }
 
   /**
-   * Places the members with cohort c. Walkers go single file on the group's route, each trailStepM metres behind the
-   * one ahead; any other group stands one member per cell on the spiral around where it stands. Queued groups follow
-   * their node's line (placeQueue) and members away their own visit. No avoidance yet (PX7).
+   * Places the members with cohort c. Walkers follow the group's route in loose pairs, a row every pairGapM metres behind
+   * the one ahead, right of the route; a group joining a queue line walks to its end. Any other group stands two to a
+   * cell around where it waits, and an airside group sits on free seats first. Queued groups follow their node's line
+   * (placeQueue) and members away their own visit. A group not in the terminal yet is hidden.
    */
   private placeGroup(c: number, tick: number): void {
     const st = this.stage[c]!;
@@ -1316,70 +972,241 @@ export class Cohorts {
     }
     const g = this.building[c]!;
     const wg = this.business.walkGraphs[g];
-    if (!wg) return;
+    const grid = this.business.grids[g];
+    if (!wg || !grid) return;
     const s = this.passengers;
     const n = this.size[c]!;
     if (this.walking(st) && this.walkStart[c]! >= 0) {
+      const t = this.table(g);
+      const line = t && this.joinsLine(g, c) ? t.qLead[this.node[c]!]! : -1;
+      const rank = t && line >= 0 ? lineSkip(t, line) + this.queuedPassengers(t, line, g) : 0;
+      if (t && line >= 0) this.queueSpot(g, t, line, rank);
+      const toX = line >= 0 ? Math.floor(this.route[0]!) : this.walkToX[c]!;
+      const toY = line >= 0 ? Math.floor(this.route[1]!) : this.walkToY[c]!;
       // The leader only walks on, so once it stood at the end of this walk the group stays there.
       if (this.dwellMask[c] !== 0xff && this.dwellWalk[c] === this.walkStart[c]) {
-        this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+        this.waitAtEnd(c, g, line, rank, toX, toY);
         return;
       }
       const from = nearestNode(wg, cellAt(wg, this.walkFromX[c]!, this.walkFromY[c]!));
-      const to = nearestNode(wg, cellAt(wg, this.walkToX[c]!, this.walkToY[c]!));
+      const to = nearestNode(wg, cellAt(wg, toX, toY));
       const walked = Math.max(0, ((tick - this.walkStart[c]!) * this.speed(c)) / TICKS_PER_SECOND);
+      let home = 0;
+      for (let i = 0; i < n; i++) if (s.visit[this.pax[c * M + i]!] === VISIT.None) home++;
       let k = 0;
       let onRoute = true;
       for (let i = 0; i < n && onRoute; i++) {
         const q = this.pax[c * M + i]!;
         if (s.visit[q] !== VISIT.None) continue;
-        onRoute = this.routeAt(g, wg, q, from, to, Math.max(0, walked - k * TRAIL_STEP_M)) === 1;
+        onRoute = this.routeAt(g, wg, q, from, to, Math.max(0, walked - (k >> 1) * MOTION.pairGapM)) === 1;
         if (!onRoute) break;
         this.dwellMask[c] = 0xff;
-        s.x[q] = this.route[0]! * TERMINAL_CELL_M;
-        s.y[q] = this.route[1]! * TERMINAL_CELL_M;
-        s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
-        s.mode[q] = PAX_MODE.Walking;
+        // Two abreast; the last of an odd group walks alone on the lane.
+        const side = (k & 1) === 0 && k === home - 1 ? 0 : (k & 1) === 0 ? -MOTION.pairSideM : MOTION.pairSideM;
+        this.walkGoal(q, g, grid, wg, MOTION.laneRightM + side + this.sideJitter(q));
         k++;
       }
       // The leader is at the end of the walk (or it has no route): the group waits there until the wheel moves it on.
       if (onRoute) return;
-      this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+      this.waitAtEnd(c, g, line, rank, toX, toY);
       this.dwellWalk[c] = this.walkStart[c]!;
       return;
     }
     if (this.walkStart[c]! >= 0 || this.flags[c]! & FLAG_AT_VISIT) {
-      this.dwellGroup(c, this.walkToX[c]!, this.walkToY[c]!);
+      this.dwellGroup(c, g, this.walkToX[c]!, this.walkToY[c]!);
       return;
     }
-    const t = this.node[c]! >= 0 ? this.table(g) : null;
-    if (t && this.node[c]! < t.count) {
-      this.dwellGroup(c, t.lx[this.node[c]!]!, t.ly[this.node[c]!]!);
-      return;
+    // Not in the terminal yet, or between steps without a walk: hidden, and shown again where its next walk starts.
+    this.dwellMask[c] = 0xff;
+    for (let i = 0; i < n; i++) {
+      const q = this.pax[c * M + i]!;
+      if (s.visit[q] === VISIT.None) this.hide(q);
     }
-    const curb = this.business.curbNode(g);
-    if (curb >= 0 && curb < wg.nodeCount) this.dwellGroup(c, wg.nodeX[curb]!, wg.nodeY[curb]!);
   }
 
-  /** Stands the members with cohort c one per cell on the spiral around logical cell (ax, ay), member order nearest first. */
-  private dwellGroup(c: number, ax: number, ay: number): void {
+  /** Hides passenger q and lets go of the seat it held, so the seat is free for others while it is gone. */
+  private hide(q: number): void {
     const s = this.passengers;
+    const own = this.seatOwner[s.pgrid[q]!];
+    if (own !== undefined && s.seat[q]! >= 0 && own[s.seat[q]!] === q) own[s.seat[q]!] = -1;
+    s.seat[q] = -1;
+    s.shown[q] = 0;
+  }
+
+  /** Where the walkers of cohort c wait at the end of their walk: one behind another past the end of queue line `line`, else around (ax, ay). */
+  private waitAtEnd(c: number, g: number, line: number, rank: number, ax: number, ay: number): void {
+    const t = this.table(g);
+    if (!t || line < 0) {
+      this.dwellGroup(c, g, ax, ay);
+      return;
+    }
+    // Waiting is standing: the group dwells around the spot its place in the file gives it, and keeps apart from the rest.
+    this.queueSpot(g, t, line, rank);
+    this.dwellGroup(c, g, Math.floor(this.route[0]!), Math.floor(this.route[1]!));
+  }
+
+  /** Passengers queued at node k: one per orphan entry, the size of the cohort for the rest. */
+  private queuedPassengers(t: ServiceNodes, k: number, g: number): number {
+    // Counted once per node and tick: every group walking to the line asks for it.
+    if (this.queuedTick !== this.tick) {
+      this.queuedTick = this.tick;
+      for (const a of this.queuedCount) a.fill(-1);
+    }
+    let cache = this.queuedCount[g];
+    if (!cache || cache.length < t.count) cache = this.queuedCount[g] = new Int32Array(t.count).fill(-1);
+    if (cache[k]! >= 0) return cache[k]!;
+    let n = 0;
+    for (let i = 0; i < t.qCount[k]!; i++) {
+      const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+      n += id >= this.paxBase ? 1 : this.size[id]!;
+    }
+    cache[k] = n;
+    return n;
+  }
+
+  /** Personal side offset of passenger q in metres, from its seed. */
+  private sideJitter(q: number): number {
+    return ((this.passengers.seed[q]! >>> 24) / 255 - 0.5) * 2 * MOTION.jitterM;
+  }
+
+  /**
+   * Gives walker q the goal of the route point in this.route moved `side` metres to the right of its way, or half that,
+   * or none, whichever first stays on open floor in sight of the route point.
+   */
+  private walkGoal(q: number, g: number, grid: TerminalGrid, wg: WalkGraph, side: number): void {
+    const ex = this.route[2]!;
+    const ey = this.route[3]!;
+    let px = this.route[0]!;
+    let py = this.route[1]!;
+    const len = Math.sqrt(ex * ex + ey * ey);
+    if (len > 0) {
+      const base = cellAt(wg, Math.floor(px), Math.floor(py));
+      for (let f = 1; f >= 0.5; f -= 0.5) {
+        const off = (side * f) / TERMINAL_CELL_M;
+        const ox = px - (ey / len) * off;
+        const oy = py + (ex / len) * off;
+        const cell = cellAt(wg, Math.floor(ox), Math.floor(oy));
+        if (cell !== base && (cell < 0 || base < 0 || !openCell(grid, wg, cell) || !sees(grid, wg, base, cell, 1))) continue;
+        px = ox;
+        py = oy;
+        break;
+      }
+    }
+    this.setGoal(q, g, px, py, gridHeading(ex, ey), PAX_MODE.Walking, -1);
+  }
+
+  /**
+   * Stands the members with cohort c around logical cell (ax, ay): an airside group first takes free seats near it, the
+   * rest stand two to a cell on the open cells in sight of it, nearest first. A group already placed for the same anchor
+   * and members is left as it is, except airside, where members without a seat look again.
+   */
+  private dwellGroup(c: number, g: number, ax: number, ay: number): void {
+    const s = this.passengers;
+    const sits = this.stage[c] === Stage.Airside;
     let mask = 0;
     for (let i = 0; i < this.size[c]!; i++) if (s.visit[this.pax[c * M + i]!] === VISIT.None) mask |= 1 << i;
-    if (mask === this.dwellMask[c] && ax === this.dwellX[c] && ay === this.dwellY[c]) return;
+    if (!sits && mask === this.dwellMask[c] && ax === this.dwellX[c] && ay === this.dwellY[c]) return;
     this.dwellMask[c] = mask;
     this.dwellX[c] = ax;
     this.dwellY[c] = ay;
-    let k = 0;
+    const grid = this.business.grids[g];
+    const wg = this.business.walkGraphs[g];
+    if (!grid || !wg) return;
+    const rule = this.zoneRule(this.stage[c]!);
+    let standing = 0;
     for (let i = 0; i < this.size[c]!; i++) {
       const q = this.pax[c * M + i]!;
       if (s.visit[q] !== VISIT.None) continue;
-      this.dwellSpot(ax, ay, k++);
-      s.x[q] = this.route[0]! * TERMINAL_CELL_M;
-      s.y[q] = this.route[1]! * TERMINAL_CELL_M;
-      s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
-      s.mode[q] = PAX_MODE.Dwelling;
+      if (sits && this.takeSeat(q, g, grid, ax, ay, rule)) continue;
+      this.standing[standing++] = q;
     }
+    // Groups start on different cells of the ring around the anchor, so groups that wait at one place spread out.
+    let spot = (c % DWELL_SPREAD) - 1;
+    for (let j = 0; j < standing; j++) {
+      if ((j & 1) === 0) spot = this.nextSpot(grid, wg, ax, ay, (spot + 1) % DWELL_TRIES);
+      const pair = (j & 1) === 1 || j + 1 < standing;
+      const off = !pair ? 0 : (j & 1) === 0 ? -MOTION.dwellPairM : MOTION.dwellPairM;
+      this.dwellSpot(ax, ay, spot);
+      this.setGoal(this.standing[j]!, g, this.route[0]! + off / TERMINAL_CELL_M, this.route[1]!, gridHeading(this.route[2]!, this.route[3]!), PAX_MODE.Dwelling, -1);
+    }
+  }
+
+  /** Index of the first spiral spot from `from` on, wrapping round, that is open floor in sight of logical cell (ax, ay), else 0. */
+  private nextSpot(grid: TerminalGrid, wg: WalkGraph, ax: number, ay: number, from: number): number {
+    const a = cellAt(wg, ax, ay);
+    for (let k = 0; k < DWELL_TRIES; k++) {
+      const i = (from + k) % DWELL_TRIES;
+      const cell = cellAt(wg, ax + SPIRAL[2 * i]!, ay + SPIRAL[2 * i + 1]!);
+      if (cell < 0 || !openCell(grid, wg, cell)) continue;
+      if (cell === a || (a >= 0 && sees(grid, wg, a, cell, DWELL_RING))) return i;
+    }
+    return 0;
+  }
+
+  /**
+   * Seats passenger q on grid g: on the seat it holds, else on the nearest free seat within reach of logical cell
+   * (ax, ay) in a zone its rule allows. False when no seat is free.
+   */
+  private takeSeat(q: number, g: number, grid: TerminalGrid, ax: number, ay: number, rule: number): boolean {
+    const sp = this.seats[g];
+    const own = this.seatOwner[g];
+    if (!sp || !own || sp.count === 0) return false;
+    const s = this.passengers;
+    let i = s.seat[q]!;
+    if (i < 0 || i >= sp.count || own[i] !== q || s.pgrid[q] !== g) {
+      i = -1;
+      // Free seats are counted once per grid and tick, so a full hall turns waiting groups away without a search.
+      if (this.seatLeftTick !== this.tick) {
+        this.seatLeftTick = this.tick;
+        if (this.seatLeft.length < this.business.grids.length) this.seatLeft = new Int32Array(this.business.grids.length);
+        this.seatLeft.fill(-1);
+      }
+      if (this.seatLeft[g]! < 0) {
+        let free = 0;
+        for (let j = 0; j < sp.count; j++) if (this.seatFree(g, j)) free++;
+        this.seatLeft[g] = free;
+      }
+      if (this.seatLeft[g] === 0) return false;
+      // Many groups wait around one spot: a search that found nothing there is not run again this tick.
+      const miss = (((ax * 31 + ay) * 7 + rule + g * 13) >>> 0) & (SEAT_MISS_SLOTS - 1);
+      const mb = miss * 4;
+      if (this.seatMiss[mb] === ax && this.seatMiss[mb + 1] === ay && this.seatMiss[mb + 2] === rule * 65536 + g && this.seatMiss[mb + 3] === this.tick) return false;
+      const head = this.seatHead[g]!;
+      const next = this.seatNext[g]!;
+      for (let j = 0; j < SEAT_SPIRAL.length && i < 0; j += 2) {
+        const lx = ax + SEAT_SPIRAL[j]! - grid.x0;
+        const ly = ay + SEAT_SPIRAL[j + 1]! - grid.y0;
+        if (lx < 0 || ly < 0 || lx >= grid.w || ly >= grid.h) continue;
+        const cell = ly * grid.w + lx;
+        const zone = grid.zone[cell];
+        if (rule === 1 ? zone === ZONE_PUBLIC : rule === 2 && zone === ZONE_SECURE) continue;
+        for (let k = head[cell]!; k >= 0; k = next[k]!) {
+          if (this.seatFree(g, k)) {
+            i = k;
+            break;
+          }
+        }
+      }
+      if (i < 0) {
+        const mb = ((((ax * 31 + ay) * 7 + rule + g * 13) >>> 0) & (SEAT_MISS_SLOTS - 1)) * 4;
+        this.seatMiss[mb] = ax;
+        this.seatMiss[mb + 1] = ay;
+        this.seatMiss[mb + 2] = rule * 65536 + g;
+        this.seatMiss[mb + 3] = this.tick;
+        return false;
+      }
+      own[i] = q;
+      this.seatLeft[g]!--;
+    }
+    this.setGoal(q, g, sp.x[i]!, sp.y[i]!, gridHeading(sp.fx[i]!, sp.fy[i]!), PAX_MODE.Seated, i);
+    return true;
+  }
+
+  /** True when seat i of grid g has no passenger holding it. */
+  private seatFree(g: number, i: number): boolean {
+    const o = this.seatOwner[g]![i]!;
+    const s = this.passengers;
+    return o < 0 || s.mode[o] === PAX_MODE.Free || s.seat[o] !== i || s.pgrid[o] !== g;
   }
 
   /** Spot k of the spiral around logical cell (ax, ay), left in this.route as the cell centre and the way it faces: out from the anchor, the first one up. */
@@ -1427,13 +1254,12 @@ export class Cohorts {
   }
 
   /**
-   * Places the passengers at service node k: the group it serves on its pass point, then one queued passenger per spot
-   * of the node's line in queue order, behind the served group at a desk. Past the end of the line the file runs on
-   * straight, one cell per passenger. A node without a line (a washroom) uses its queue cells, the last one holding any
-   * overflow.
+   * Places the passengers at service node k of grid g: the group it serves on its pass point, side by side at a desk
+   * and one behind another through a fixture as its service runs, then one queued passenger per spot of the node's line
+   * in queue order, behind the served group at a desk. Past the end of the line the file runs on straight, one cell per
+   * passenger. A node without a line (a washroom) uses its queue cells, the last one holding any overflow.
    */
-  private placeQueue(t: ServiceNodes, k: number): void {
-    const s = this.passengers;
+  private placeQueue(g: number, t: ServiceNodes, k: number, tick: number): void {
     const served = t.serving[k]!;
     if (served >= 0) {
       const x0 = t.passX0[k]!;
@@ -1441,16 +1267,26 @@ export class Cohorts {
       const dx = t.passX1[k]! - x0;
       const dy = t.passY1[k]! - y0;
       const moving = dx !== 0 || dy !== 0;
-      const heading = gridHeading(moving ? dx : t.lx[k]! + 0.5 - x0, moving ? dy : t.ly[k]! + 0.5 - y0);
+      const rate = t.servers[k]! * t.staffFactor[k]!;
+      const expected = rate > 0 ? gameSecondsToTicks((t.servingSize[k]! * t.meanS[k]!) / rate) : 0;
+      const f = moving && expected > 0 ? Math.min(1, Math.max(0, 1 - (t.busyUntil[k]! - tick) / expected)) : 0;
+      // A moving group faces its way through the fixture, a still one faces the desk.
+      const fx = moving ? dx : t.lx[k]! + 0.5 - x0;
+      let fy = moving ? dy : t.ly[k]! + 0.5 - y0;
+      // A pass point on the desk itself has no way to face: the group faces up the grid, side by side across it.
+      if (fx === 0 && fy === 0) fy = -1;
+      const fl = Math.sqrt(fx * fx + fy * fy);
+      const heading = gridHeading(fx, fy);
       const n = served >= this.paxBase ? 1 : this.size[served]!;
       if (served < this.paxBase) this.dwellMask[served] = 0xff;
       for (let m = 0; m < n; m++) {
         const q = served >= this.paxBase ? served - this.paxBase : this.pax[served * M + m]!;
         if (q < 0) continue;
-        s.x[q] = x0 * TERMINAL_CELL_M;
-        s.y[q] = y0 * TERMINAL_CELL_M;
-        s.heading[q] = heading;
-        s.mode[q] = PAX_MODE.Served;
+        const back = moving ? (m * MOTION.pairGapM) / TERMINAL_CELL_M : 0;
+        const side = moving ? 0 : ((m - (n - 1) / 2) * 2 * MOTION.pairSideM) / TERMINAL_CELL_M;
+        const px = x0 + dx * f - (fx / fl) * back - (fy / fl) * side;
+        const py = y0 + dy * f - (fy / fl) * back + (fx / fl) * side;
+        this.setGoal(q, g, px, py, heading, PAX_MODE.Served, -1);
       }
     }
     const skip = t.qLineLen[k]! > 0 ? lineSkip(t, k) : 0;
@@ -1462,17 +1298,14 @@ export class Cohorts {
       for (let m = 0; m < n; m++) {
         const q = id >= this.paxBase ? id - this.paxBase : this.pax[id * M + m]!;
         if (q < 0) continue;
-        this.queueSpot(t, k, skip + j++);
-        s.x[q] = this.route[0]! * TERMINAL_CELL_M;
-        s.y[q] = this.route[1]! * TERMINAL_CELL_M;
-        s.heading[q] = gridHeading(this.route[2]!, this.route[3]!);
-        s.mode[q] = PAX_MODE.Queued;
+        this.queueSpot(g, t, k, skip + j++);
+        this.setGoal(q, g, this.route[0]!, this.route[1]!, gridHeading(this.route[2]!, this.route[3]!), PAX_MODE.Queued, -1);
       }
     }
   }
 
   /** Spot j of node k's queue, left in this.route as the cell centre and the step toward the spot ahead. */
-  private queueSpot(t: ServiceNodes, k: number, j: number): void {
+  private queueSpot(g: number, t: ServiceNodes, k: number, j: number): void {
     const lineLen = t.qLineLen[k]!;
     const lb = k * t.slots;
     let x: number;
@@ -1485,6 +1318,8 @@ export class Cohorts {
       this.lineFront(t, k, j, this.front);
       fx = this.front[0]!;
       fy = this.front[1]!;
+    } else if (lineLen > 0 && this.crowdSpot(g, t, k, j - lineLen)) {
+      return;
     } else if (lineLen > 0) {
       // On past the line's end, the way the line leaves its last spot.
       const last = lb + lineLen - 1;
@@ -1512,6 +1347,73 @@ export class Cohorts {
     this.route[1] = y + 0.5;
     this.route[2] = fx - x;
     this.route[3] = fy - y;
+  }
+
+  /**
+   * Spot o of the crowd behind the full line of node k, left in this.route as queueSpot leaves a spot: the cells of the
+   * spiral around the line's last cell that lie no nearer the desk than that cell, two passengers to a cell. False when
+   * no such cell is free to stand on.
+   */
+  private crowdSpot(g: number, t: ServiceNodes, k: number, o: number): boolean {
+    const grid = this.business.grids[g];
+    const wg = this.business.walkGraphs[g];
+    if (!grid || !wg) return false;
+    const lb = k * t.slots;
+    const last = lb + t.qLineLen[k]! - 1;
+    const ex = Math.floor(t.qLineX[last]!);
+    const ey = Math.floor(t.qLineY[last]!);
+    // The way the line leaves the desk: from the line's first spot (or the desk itself for a one spot line) to its end.
+    const bx = ex - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineX[lb]!) : t.lx[k]!);
+    const by = ey - (t.qLineLen[k]! > 1 ? Math.floor(t.qLineY[lb]!) : t.ly[k]!);
+    if (this.crowdVersion !== this.business.serviceVersion) {
+      this.crowdVersion = this.business.serviceVersion;
+      this.crowdTab.length = 0;
+    }
+    // The cells to stand on are found once per node until the next edit: a long crowd asks for them once per passenger.
+    let tab = this.crowdTab[g];
+    if (!tab || tab.length < t.count * CROWD_ROW) tab = this.crowdTab[g] = new Int16Array(t.count * CROWD_ROW).fill(-1);
+    const row = k * CROWD_ROW;
+    if (tab[row]! < 0) {
+      let len = 0;
+      for (let i = 0; i < CROWD_SPIRAL.length; i += 2) {
+        const dx = CROWD_SPIRAL[i]!;
+        const dy = CROWD_SPIRAL[i + 1]!;
+        if (dx * bx + dy * by < 0) continue;
+        const cell = cellAt(wg, ex + dx, ey + dy);
+        if (cell < 0 || !openCell(grid, wg, cell) || t.lineMask[cell] === 1) continue;
+        tab[row + 1 + len++] = i;
+      }
+      tab[row] = len;
+    }
+    const len = tab[row]!;
+    if (len === 0) return false;
+    // Two passengers to a cell, wrapping past the last one.
+    const i = tab[row + 1 + (Math.floor(o / 2) % len)]!;
+    return this.crowdAt(t, last, o, ex + CROWD_SPIRAL[i]!, ey + CROWD_SPIRAL[i + 1]!);
+  }
+
+  /**
+   * Crowd cells per grid, a row of CROWD_ROW per service node: the count (-1 not found yet), then the spiral offsets of
+   * the cells. Dropped when the service version changes.
+   */
+  private readonly crowdTab: Int16Array[] = [];
+  private crowdVersion = -1;
+  /** Free seats left per grid on tick seatLeftTick, -1 not counted yet. */
+  private seatLeft = new Int32Array(0);
+  private seatLeftTick = -1;
+  /** Seat searches that found nothing, per slot: anchor x, y, rule and grid, tick. A search on another tick misses. */
+  private readonly seatMiss = new Int32Array(SEAT_MISS_SLOTS * 4).fill(-1);
+  /** Passengers queued per service node of each grid on tick queuedTick, -1 not counted yet. */
+  private queuedCount: Int32Array[] = [];
+  private queuedTick = -1;
+
+  /** Writes the crowd spot o on cell (x, y) behind the line ending at slot `last`, as crowdSpot leaves it. */
+  private crowdAt(t: ServiceNodes, last: number, o: number, x: number, y: number): boolean {
+    this.route[0] = x + 0.5 + ((o & 1) === 1 ? 1 : -1) * (MOTION.dwellPairM / TERMINAL_CELL_M);
+    this.route[1] = y + 0.5;
+    this.route[2] = t.qLineX[last]! - x;
+    this.route[3] = t.qLineY[last]! - y;
+    return true;
   }
 
   /** Passengers of the flight that have boarded so far. */
@@ -1557,7 +1459,6 @@ export class Cohorts {
 
   /** The service tables were rebuilt: walking cohorts lose their node ids, which may have renumbered. */
   private resetWalkers(): void {
-    this.ensureOccupancy();
     for (let c = 0; c < this.hi; c++) {
       const st = this.stage[c];
       if (st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.Airside || st === Stage.ToGate) this.node[c] = -1;
@@ -2243,7 +2144,6 @@ export class Cohorts {
     this.node[c] = node;
     this.stage[c] = stage;
     this.flags[c] = this.flags[c]! & ~FLAG_AT_VISIT;
-    this.trailNode[c] = -1;
     const to = t ? t.walkNode[node] : -1;
     this.setRoute(g, c, from, to);
     const dist = this.business.walkDistance(this.gridId(g), from, to);
@@ -2256,7 +2156,6 @@ export class Cohorts {
     this.node[c] = -1;
     this.stage[c] = stage;
     this.flags[c] = this.flags[c]! | FLAG_AT_VISIT;
-    this.trailNode[c] = -1;
     this.setRoute(g, c, fromWalk, toWalk);
     const dist = this.business.walkDistance(this.gridId(g), fromWalk, toWalk);
     if (Number.isFinite(dist)) this.penalize(c, walkPoints(dist), DAY.PenWalk);
@@ -2747,9 +2646,11 @@ export class Cohorts {
    */
   loadState(s: CohortsSave | undefined, lastTick: number): void {
     this.tick = lastTick;
-    this.ensureOccupancy();
     this.sampleCacheVersion = -1;
-    this.trailNode.fill(-1);
+    this.crowdVersion = -1;
+    this.seatLeftTick = -1;
+    this.seatMiss.fill(-1);
+    this.queuedTick = -1;
     this.paxTrail.fill(-1);
     this.dwellMask.fill(0xff);
     this.pax.fill(-1);
@@ -2816,6 +2717,7 @@ export class Cohorts {
     unpackInto(s.arrays.flActive, this.flActive, Int32Array);
     this.rebuildVisitTables();
     this.seenVersion = this.business.serviceVersion;
+    for (let q = 0; q < ps.hi; q++) if (ps.mode[q] !== PAX_MODE.Free) ps.speed[q] = this.walkSpeedOf(q);
   }
 
   /** Folds the state that matters into a running hash. */

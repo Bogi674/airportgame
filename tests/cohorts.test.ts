@@ -3,10 +3,11 @@ import { AIRCRAFT } from '@data/aircraft';
 import { BUSINESS, PROFILES } from '@data/index';
 import { Sim } from '@sim/sim';
 import { Stage, type Cohorts } from '@sim/cohorts/cohorts';
+import { PAX_MODE } from '@sim/cohorts/passengers';
 import { memberSeedOf } from '@sim/cohorts/traits';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { FlState } from '@sim/ops/traffic';
-import { FIXTURE_KEYS, LEDGER_CATEGORIES, TICKS_PER_MINUTE } from '@shared/business';
+import { FIXTURE_KEYS, LEDGER_CATEGORIES, TERMINAL_CELL_M, TICKS_PER_MINUTE } from '@shared/business';
 import { gameSecondsToTicks } from '@shared/time';
 import { PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_ID_BASE, createSnapshotBuffer, createSnapshotViews, type SnapshotViews } from '@shared/snapshot';
 import { cornerWorld } from '@shared/terminalOps';
@@ -579,26 +580,6 @@ function stepToSharedQueues(sim: Sim, maxTicks: number): boolean {
   return false;
 }
 
-/**
- * True when cohort c stands on its node's single file line: queued at a rank the line holds. Groups past a full
- * line wait on spare cells and may share one in a crowd (PX1).
- */
-function onLine(sim: Sim, c: number): boolean {
-  for (const g of sim.business.grids) {
-    const t = sim.business.serviceTable(g.id);
-    if (!t) continue;
-    for (let k = 0; k < t.count; k++) {
-      const through = t.passX0[k] !== t.passX1[k] || t.passY0[k] !== t.passY1[k];
-      const skip = !through && t.serving[k]! >= 0 ? 1 : 0;
-      for (let i = 0; i < t.qCount[k]!; i++) {
-        if (t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)] !== c) continue;
-        return t.qLineLen[k]! > 0 && i + skip < t.qLineLen[k]!;
-      }
-    }
-  }
-  return false;
-}
-
 function stepToMidJourney(sim: Sim, maxTicks: number): boolean {
   for (let t = 0; t < maxTicks; t++) {
     sim.step();
@@ -615,6 +596,57 @@ function cohortEntries(views: SnapshotViews): number {
   const n = views.header[SnapHeader.PeopleCount]!;
   for (let i = 0; i < n; i++) if (views.peopleId[i]! >= STAFF_ID_BASE) return i;
   return n;
+}
+
+/** One string per node of its served and queued slots, to tell whether a queue held still. */
+function nodeSignatures(t: ServiceNodes | null | undefined): string[] {
+  const out: string[] = [];
+  if (!t) return out;
+  for (let k = 0; k < t.count; k++) {
+    const ids = [t.serving[k]!];
+    for (let i = 0; i < t.qCount[k]!; i++) ids.push(t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!);
+    out.push(ids.join(','));
+  }
+  return out;
+}
+
+/** True when passenger q stands queued on a spot of a drawn queue line, not in the crowd past its end. */
+function onLineSpot(sim: Sim, q: number): boolean {
+  const s = sim.cohorts.passengers;
+  if (s.mode[q] !== PAX_MODE.Queued || Math.hypot(s.gx[q]! - s.x[q]!, s.gy[q]! - s.y[q]!) > PROFILES.paxMotion.arriveM) return false;
+  const g = sim.business.grids[s.pgrid[q]!];
+  const t = g ? sim.business.serviceTable(g.id) : null;
+  if (!t) return false;
+  for (let k = 0; k < t.count; k++) {
+    for (let j = 0; j < t.qLineLen[k]!; j++) {
+      const at = k * t.slots + j;
+      if (Math.abs(s.gx[q]! / TERMINAL_CELL_M - (t.qLineX[at]! + 0.5)) < 1e-3 && Math.abs(s.gy[q]! / TERMINAL_CELL_M - (t.qLineY[at]! + 0.5)) < 1e-3) return true;
+    }
+  }
+  return false;
+}
+
+/** Cohort of the passenger that entry i of the people sample shows. */
+function groupOf(sim: Sim, views: SnapshotViews, i: number): number {
+  return sim.cohorts.passengers.group[views.peopleId[i]!]!;
+}
+
+/** Heading step of the passenger store as a unit vector in the grid frame. */
+function headingVector(step: number): [number, number] {
+  const a = (step * 2 * Math.PI) / 256;
+  return [Math.cos(a), Math.sin(a)];
+}
+
+/** Passengers of the queue slot id: the members of a cohort in order, or the one passenger of an orphan. */
+function membersOf(sim: Sim, id: number): number[] {
+  const co = sim.cohorts;
+  if (id >= co.paxBase) return [id - co.paxBase];
+  const out: number[] = [];
+  for (let m = 0; m < co.size[id]!; m++) {
+    const q = co.paxOf(id, m);
+    if (q >= 0) out.push(q);
+  }
+  return out;
 }
 
 describe('snapshot sample of cohort positions', () => {
@@ -652,10 +684,9 @@ describe('snapshot sample of cohort positions', () => {
     const queuedStages: number[] = [Stage.CheckIn, Stage.Security, Stage.Gate];
     const walkingStages: number[] = [Stage.ToCheckIn, Stage.ToSecurity, Stage.ToGate];
     for (let i = 0; i < n; i++) {
-      const stage = sim.cohorts.stage[views.peopleId[i]!]!;
-      // A walker that reached the end of its line waits there as a queued figure before the sim lets it join (PX1).
-      if (queuedStages.includes(stage)) expect(views.peopleMode[i]).toBe(0);
-      else expect([0, 1]).toContain(views.peopleMode[i]);
+      const stage = sim.cohorts.stage[groupOf(sim, views, i)]!;
+      // A passenger walks to its spot in the line or the dwell ring, so any mode but seated is possible (PX7).
+      expect([PEOPLE_MODE.Queued, PEOPLE_MODE.Walking, PEOPLE_MODE.Dwelling]).toContain(views.peopleMode[i]);
       expect([...queuedStages, ...walkingStages]).toContain(stage);
     }
   });
@@ -664,44 +695,51 @@ describe('snapshot sample of cohort positions', () => {
     const sim = terminalSim();
     scheduleCrowd(sim);
     expect(stepToSharedQueues(sim, RUN_TICKS * 4)).toBe(true);
+    // Goals follow the queue every 5 ticks, so only nodes whose queue held still over that beat are checked.
+    const before = sim.business.grids.map((g) => nodeSignatures(sim.business.serviceTable(g.id)));
+    for (let i = 0; i < 5; i++) sim.step();
     const views = createSnapshotViews(createSnapshotBuffer());
     sim.writeSnapshot(views);
     const n = cohortEntries(views);
     expect(n).toBeGreaterThanOrEqual(3);
-    const queued = (i: number): boolean => views.peopleMode[i] === 0 && onLine(sim, views.peopleId[i]!);
+    const queued = (i: number): boolean => views.peopleMode[i] === PEOPLE_MODE.Queued && onLineSpot(sim, views.peopleId[i]!);
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         if (!queued(i) || !queued(j)) continue;
         expect(Math.hypot(views.peopleX[i]! - views.peopleX[j]!, views.peopleY[i]! - views.peopleY[j]!)).toBeGreaterThanOrEqual(1.9);
       }
     }
-    // Every queued figure stands on its node's line at its rank, behind the served group at a desk, facing the cell ahead.
+    // Every queued passenger has the goal of its node's line spot at its rank, behind the served group at a desk, facing the spot ahead.
+    const s = sim.cohorts.passengers;
     let matched = 0;
-    for (const g of sim.business.grids) {
+    for (const [gi, g] of sim.business.grids.entries()) {
       const t = sim.business.serviceTable(g.id);
       if (!t) continue;
+      const still = nodeSignatures(t);
       for (let k = 0; k < t.count; k++) {
-        if (t.qLineLen[k] === 0) continue;
+        if (t.qLineLen[k] === 0 || still[k] !== before[gi]![k]) continue;
         const through = t.passX0[k] !== t.passX1[k] || t.passY0[k] !== t.passY1[k];
         const skip = !through && t.serving[k]! >= 0 ? 1 : 0;
-        const ranks = Math.min(t.qCount[k]!, t.qLineLen[k]! - skip);
-        for (let i = 0; i < ranks; i++) {
-          const c = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
-          const e = Array.from({ length: n }, (_, m) => m).find((m) => views.peopleId[m] === c);
-          if (e === undefined) continue;
-          const j = i + skip;
-          const at = cornerWorld(g, t.qLineX[k * t.slots + j]! + 0.5, t.qLineY[k * t.slots + j]! + 0.5);
-          expect(Math.hypot(views.peopleX[e]! - at.x, views.peopleY[e]! - at.y)).toBeLessThan(1e-3);
-          const ahead =
-            j === 0
-              ? through
-                ? cornerWorld(g, Math.floor(t.passX0[k]!) + 0.5, Math.floor(t.passY0[k]!) + 0.5)
-                : cornerWorld(g, t.lx[k]! + 0.5, t.ly[k]! + 0.5)
-              : cornerWorld(g, t.qLineX[k * t.slots + j - 1]! + 0.5, t.qLineY[k * t.slots + j - 1]! + 0.5);
-          const h = (views.peopleHeading[e]! * 2 * Math.PI) / 256;
-          const len = Math.hypot(ahead.x - at.x, ahead.y - at.y);
-          if (len > 1e-6) expect((Math.sin(h) * (ahead.x - at.x)) / len + (-Math.cos(h) * (ahead.y - at.y)) / len).toBeGreaterThan(0.7);
-          matched++;
+        let j = skip;
+        for (let i = 0; i < t.qCount[k]! && j < t.qLineLen[k]!; i++) {
+          const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+          for (const q of membersOf(sim, id)) {
+            if (j >= t.qLineLen[k]!) break;
+            const sx = t.qLineX[k * t.slots + j]! + 0.5;
+            const sy = t.qLineY[k * t.slots + j]! + 0.5;
+            expect(Math.hypot(s.gx[q]! / TERMINAL_CELL_M - sx, s.gy[q]! / TERMINAL_CELL_M - sy)).toBeLessThan(1e-3);
+            const ahead =
+              j === 0
+                ? through
+                  ? [Math.floor(t.passX0[k]!) + 0.5, Math.floor(t.passY0[k]!) + 0.5]
+                  : [t.lx[k]! + 0.5, t.ly[k]! + 0.5]
+                : [t.qLineX[k * t.slots + j - 1]! + 0.5, t.qLineY[k * t.slots + j - 1]! + 0.5];
+            const len = Math.hypot(ahead[0]! - sx, ahead[1]! - sy);
+            const [hx, hy] = headingVector(s.gHead[q]!);
+            if (len > 1e-6) expect((hx * (ahead[0]! - sx)) / len + (hy * (ahead[1]! - sy)) / len).toBeGreaterThan(0.7);
+            j++;
+            matched++;
+          }
         }
       }
     }
@@ -714,7 +752,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(stepToSharedQueues(sim, RUN_TICKS * 4)).toBe(true);
     const views = createSnapshotViews(createSnapshotBuffer());
     sim.writeSnapshot(views);
-    const n = cohortEntries(views);
+    const s = sim.cohorts.passengers;
     let checked = 0;
     for (const g of sim.business.grids) {
       const t = sim.business.serviceTable(g.id);
@@ -722,15 +760,18 @@ describe('snapshot sample of cohort positions', () => {
       for (let k = 0; k < t.count; k++) {
         const c = t.serving[k]!;
         if (c < 0) continue;
-        const e = Array.from({ length: n }, (_, m) => m).find((m) => views.peopleId[m] === c);
-        expect(e).toBeDefined();
-        // On the segment between the pass points.
-        const a = cornerWorld(g, t.passX0[k]!, t.passY0[k]!);
-        const b = cornerWorld(g, t.passX1[k]!, t.passY1[k]!);
-        const ab = Math.hypot(b.x - a.x, b.y - a.y);
-        const d = Math.hypot(views.peopleX[e!]! - a.x, views.peopleY[e!]! - a.y) + Math.hypot(views.peopleX[e!]! - b.x, views.peopleY[e!]! - b.y);
-        expect(d - ab).toBeLessThan(1e-3);
-        checked++;
+        for (const q of membersOf(sim, c)) {
+          // Within 1.5 m of the pass point, which the served group moves along as its service runs.
+          const gx = s.gx[q]! / TERMINAL_CELL_M;
+          const gy = s.gy[q]! / TERMINAL_CELL_M;
+          const dx = t.passX1[k]! - t.passX0[k]!;
+          const dy = t.passY1[k]! - t.passY0[k]!;
+          const len2 = dx * dx + dy * dy;
+          const u = len2 > 0 ? Math.min(1, Math.max(0, ((gx - t.passX0[k]!) * dx + (gy - t.passY0[k]!) * dy) / len2)) : 0;
+          const onSegment = Math.hypot(gx - (t.passX0[k]! + u * dx), gy - (t.passY0[k]! + u * dy));
+          expect(onSegment * TERMINAL_CELL_M).toBeLessThan(1.5);
+          checked++;
+        }
       }
     }
     expect(checked).toBeGreaterThan(0);
@@ -745,10 +786,12 @@ describe('snapshot sample of cohort positions', () => {
     const n = cohortEntries(views);
     expect(n).toBeLessThan(Math.min(PROFILES.sampleCap, SNAPSHOT_PEOPLE_CAPACITY));
     const ids = new Set<number>();
+    const shownGroups = new Set<number>();
     let walkers = 0;
     for (let i = 0; i < n; i++) {
       expect(ids.has(views.peopleId[i]!)).toBe(false);
       ids.add(views.peopleId[i]!);
+      shownGroups.add(groupOf(sim, views, i));
       if (views.peopleMode[i] === 1) walkers++;
     }
     expect(walkers).toBeGreaterThan(0);
@@ -761,7 +804,7 @@ describe('snapshot sample of cohort positions', () => {
       const speed = PROFILES.profiles[PROFILE_KEYS[sim.cohorts.profile[c]!]!].walkSpeed;
       const walked = ((sim.tick - sim.cohorts.walkStart[c]!) * speed) / 10;
       if (from < 0 || to < 0 || walked >= walkDistance(wg, from, to)) continue;
-      expect(ids.has(c)).toBe(true);
+      expect(shownGroups.has(c)).toBe(true);
     }
   });
 
@@ -827,9 +870,9 @@ describe('snapshot sample of cohort positions', () => {
       sim.writeSnapshot(views);
       const ids = new Set<number>();
       for (let i = 0; i < cohortEntries(views); i++) {
-        const c = views.peopleId[i]!;
-        expect(ids.has(c)).toBe(false);
-        ids.add(c);
+        const c = groupOf(sim, views, i);
+        expect(ids.has(views.peopleId[i]!)).toBe(false);
+        ids.add(views.peopleId[i]!);
         const mode = views.peopleMode[i];
         if (sim.cohorts.stage[c] !== Stage.Airside || (mode !== PEOPLE_MODE.Dwelling && mode !== PEOPLE_MODE.Seated)) continue;
         const g = sim.business.grids[sim.cohorts.building[c]!]!;
@@ -843,7 +886,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it('airside groups sit on free seats near where they wait, one group per seat (PX2)', () => {
+  it('airside passengers sit on free seats near where they wait, one passenger per seat (PX2)', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     const views = createSnapshotViews(createSnapshotBuffer());
@@ -856,31 +899,19 @@ describe('snapshot sample of cohort positions', () => {
       if (sim.tick % 10 !== 0) continue;
       sim.writeSnapshot(views);
       const used = new Set<number>();
+      const store = sim.cohorts.passengers;
       for (let i = 0; i < cohortEntries(views); i++) {
         if (views.peopleMode[i] !== PEOPLE_MODE.Seated) continue;
-        const c = views.peopleId[i]!;
-        expect(sim.cohorts.stage[c]).toBe(Stage.Airside);
-        // The entry stands at the middle of a run of size seats of one row, and no seat holds two groups.
-        const size = sim.cohorts.size[c]!;
-        let found = false;
-        for (let s0 = 0; s0 + size <= sp.count && !found; s0++) {
-          let mx = 0;
-          let my = 0;
-          let row = true;
-          for (let k = s0; k < s0 + size; k++) {
-            row &&= sp.row[k] === sp.row[s0];
-            mx += sp.x[k]!;
-            my += sp.y[k]!;
-          }
-          const at = cornerWorld(g, mx / size, my / size);
-          if (!row || Math.hypot(views.peopleX[i]! - at.x, views.peopleY[i]! - at.y) > 1e-3) continue;
-          for (let k = s0; k < s0 + size; k++) {
-            expect(used.has(k)).toBe(false);
-            used.add(k);
-          }
-          found = true;
-        }
-        expect(found).toBe(true);
+        const q = views.peopleId[i]!;
+        expect(sim.cohorts.stage[store.group[q]!]).toBe(Stage.Airside);
+        // Each seated passenger sits on its own seat and no seat holds two.
+        const seat = store.seat[q]!;
+        expect(seat).toBeGreaterThanOrEqual(0);
+        expect(seat).toBeLessThan(sp.count);
+        expect(used.has(seat)).toBe(false);
+        used.add(seat);
+        const at = cornerWorld(g, sp.x[seat]!, sp.y[seat]!);
+        expect(Math.hypot(views.peopleX[i]! - at.x, views.peopleY[i]! - at.y)).toBeLessThanOrEqual(PROFILES.paxMotion.arriveM + 1e-3);
         seated++;
       }
     }
@@ -931,7 +962,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(n).toBeGreaterThanOrEqual(2);
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        if (!onLine(sim, views.peopleId[i]!) || !onLine(sim, views.peopleId[j]!)) continue;
+        if (!onLineSpot(sim, views.peopleId[i]!) || !onLineSpot(sim, views.peopleId[j]!)) continue;
         const dx = views.peopleX[i]! - views.peopleX[j]!;
         const dy = views.peopleY[i]! - views.peopleY[j]!;
         expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(1.9);
@@ -943,26 +974,29 @@ describe('snapshot sample of cohort positions', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     expect(stepToMidJourney(sim, RUN_TICKS)).toBe(true);
-    const views = createSnapshotViews(createSnapshotBuffer());
-    sim.writeSnapshot(views);
-    const n = cohortEntries(views);
+    const s = sim.cohorts.passengers;
     let checked = 0;
-    for (const g of sim.business.grids) {
-      const t = sim.business.serviceTable(g.id);
-      if (!t) continue;
-      for (let k = 0; k < t.count; k++) {
-        if (t.qCount[k] === 0 || t.qCellLen[k] === 0) continue;
-        const off = t.qCellOffset[k]!;
-        const front = cornerWorld(g, t.qCellX[off]! + 0.5, t.qCellY[off]! + 0.5);
-        const node = cornerWorld(g, t.lx[k]! + 0.5, t.ly[k]! + 0.5);
-        for (let i = 0; i < n; i++) {
-          if (Math.abs(views.peopleX[i]! - front.x) > 1e-3 || Math.abs(views.peopleY[i]! - front.y) > 1e-3) continue;
-          const h = (views.peopleHeading[i]! * 2 * Math.PI) / 256;
-          const fx = Math.sin(h);
-          const fy = -Math.cos(h);
-          const len = Math.hypot(node.x - front.x, node.y - front.y);
-          expect((fx * (node.x - front.x)) / len + (fy * (node.y - front.y)) / len).toBeGreaterThan(0.9);
-          checked++;
+    for (let tick = 0; tick < RUN_TICKS && checked === 0; tick++) {
+      sim.step();
+      for (const [gi, g] of sim.business.grids.entries()) {
+        const t = sim.business.serviceTable(g.id);
+        if (!t) continue;
+        for (let k = 0; k < t.count; k++) {
+          if (t.qCount[k] === 0 || t.qCellLen[k] === 0) continue;
+          const off = t.qCellOffset[k]!;
+          const fx = t.qCellX[off]! + 0.5;
+          const fy = t.qCellY[off]! + 0.5;
+          const nx = t.lx[k]! + 0.5 - fx;
+          const ny = t.ly[k]! + 0.5 - fy;
+          const len = Math.hypot(nx, ny);
+          if (len < 1e-6) continue;
+          for (let q = 0; q < s.hi; q++) {
+            if (s.mode[q] !== PAX_MODE.Queued || s.pgrid[q] !== gi) continue;
+            if (Math.abs(s.gx[q]! / TERMINAL_CELL_M - fx) > 1e-3 || Math.abs(s.gy[q]! / TERMINAL_CELL_M - fy) > 1e-3) continue;
+            const [hx, hy] = headingVector(s.gHead[q]!);
+            expect((hx * nx) / len + (hy * ny) / len).toBeGreaterThan(0.9);
+            checked++;
+          }
         }
       }
     }

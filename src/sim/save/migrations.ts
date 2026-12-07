@@ -21,7 +21,7 @@ import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits
 import { migratePassengers49 } from './paxMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 51;
+export const SAVE_VERSION = 52;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -551,6 +551,9 @@ export function migrate(raw: unknown): SaveData {
     migrateRoadEnds51(save as { airfield?: unknown });
     save.version = 51;
   }
+  // Version 51 to 52: passengers move (PX7, owner 2026-12-03). The store gains a goal, a waypoint, a grid, a shown flag
+  // and a seat per passenger; PassengerStore.loadState takes the goal and the waypoint from the saved position.
+  if (save.version < 52) save.version = 52;
   return save as SaveData;
 }
 

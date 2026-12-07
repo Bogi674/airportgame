@@ -769,3 +769,10 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | Road bends | A small curve like today, smaller than a taxiway bend, and every marking follows it: centerline bend radius 6 m |
 | Markings | Junction mouths with rounded kerbs, a give way line where a road joins another, lane arrows, a zebra where a road meets a building door |
 | antislop mode | During |
+
+## 2026-12-03 PX7 and PX8 passenger movement
+
+| Question | Answer (owner, 2026-12-03) |
+| --- | --- |
+| Fix in the sim (PX7 and PX8, save version 52) or smooth only in the renderer | In the sim, PX7 and PX8 together |
+| How a group walks | Loose pairs side by side behind the leader, keeping right |
