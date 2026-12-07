@@ -358,6 +358,20 @@ export const paintSchema = z.strictObject({
     tankFill: positive,
     doorCount: z.number().int().positive(),
   }),
+  /** Terminal roof look at low zoom (R6-12b): drawn instead of the cutaway at or below `maxScale`. */
+  terminalRoof: z.strictObject({
+    maxScale: positive,
+    fill: hexColor,
+    edge: hexColor,
+    edgeM: positive,
+    band: hexColor,
+    bandM: positive,
+    skylight: hexColor,
+    skylightRowEveryCells: z.number().int().positive(),
+    skylightWidthM: positive,
+    skylightDashM: positive,
+    skylightGapM: positive,
+  }),
   /** Ground handling depot look (T60). */
   depot: z.strictObject({
     colors: z.strictObject({ apron: hexColor, wall: hexColor, roof: hexColor, ridge: hexColor, door: hexColor, outline: hexColor, shadow: z.string() }),

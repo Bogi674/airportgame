@@ -1,0 +1,97 @@
+{
+  "buy": [
+    [
+      3980,
+      4980,
+      4080,
+      5100
+    ]
+  ],
+  "commands": [
+    {
+      "type": "terminalBuild",
+      "building": -1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "foundation",
+        "x0": 0,
+        "y0": 0,
+        "x1": 24,
+        "y1": 10,
+        "variant": 0
+      }
+    },
+    {
+      "type": "terminalBuild",
+      "building": 1,
+      "ox": 4000,
+      "oy": 5000,
+      "headingDeg": 90,
+      "edit": {
+        "op": "floor",
+        "x0": 0,
+        "y0": 0,
+        "x1": 24,
+        "y1": 10,
+        "variant": 2
+      }
+    },
+    {
+      "type": "buildApron",
+      "polygon": [
+        {
+          "x": 3990,
+          "y": 5020
+        },
+        {
+          "x": 4070,
+          "y": 5020
+        },
+        {
+          "x": 4070,
+          "y": 5090
+        },
+        {
+          "x": 3990,
+          "y": 5090
+        }
+      ],
+      "surface": "concrete",
+      "tier": 1
+    }
+  ],
+  "actions": [
+    {
+      "camera": {
+        "x": 4024,
+        "y": 5030,
+        "zoom": 1.2
+      }
+    },
+    {
+      "wait": 800
+    },
+    {
+      "shot": "roof-out",
+      "clip": {
+        "w": 400,
+        "h": 300
+      }
+    },
+    {
+      "camera": {
+        "x": 4024,
+        "y": 5030,
+        "zoom": 4
+      }
+    },
+    {
+      "wait": 800
+    },
+    {
+      "shot": "roof-in"
+    }
+  ]
+}
