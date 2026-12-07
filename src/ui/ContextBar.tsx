@@ -15,6 +15,7 @@ interface Props {
 /** Name of one grid in the picker: the runway or taxiway it belongs to, and its segment when there are several. */
 function gridText(g: ConstructionGrid, af: AirfieldPayload): string {
   const l = gridLabel(g, af);
+  if (g.kind === 'apron') return l.name.startsWith('#') ? tFormat('grid.apron', { name: l.name }) : l.name;
   return l.segment === null ? tFormat(g.kind === 'runway' ? 'grid.runway' : 'grid.taxiway', { name: l.name }) : tFormat('grid.taxiSegment', { name: l.name, n: l.segment });
 }
 

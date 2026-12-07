@@ -1,5 +1,5 @@
 import { AIRFIELD } from '@data/index';
-import { compassVector, type AirfieldPayload, type Runway, type Taxiway } from './airfield';
+import { compassVector, type AirfieldPayload, type Apron, type Runway, type Taxiway } from './airfield';
 import { atan2Det, TWO_PI } from './trig';
 import type { Pt } from './geom';
 
@@ -16,9 +16,9 @@ const GRID = AIRFIELD.constructionGrid;
 
 /** A snappable grid: an origin, a heading, and the spacing along and across it. */
 export interface ConstructionGrid {
-  /** Stable identity: `runway:<id>`, or `taxi:<id>:<segment>` counting the segments from 0. */
+  /** Stable identity: `runway:<id>`, `taxi:<id>:<segment>` counting the segments from 0, or `apron:<id>`. */
   id: string;
-  kind: 'runway' | 'taxiway';
+  kind: 'runway' | 'taxiway' | 'apron';
   /** The anchor the grid is built from: threshold A, or the first point of the segment. */
   origin: Pt;
   /** Compass heading of the along axis in whole degrees. */
@@ -103,12 +103,47 @@ function segmentGrid(t: Taxiway, index: number): ConstructionGrid | null {
   };
 }
 
+/** The grid of an apron: its longest outline edge is the along axis, or null when every edge is degenerate. */
+export function apronGrid(a: Apron): ConstructionGrid | null {
+  const ring = a.polygon;
+  let bestLen = 1e-9;
+  let best = -1;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i];
+    const q = ring[(i + 1) % ring.length];
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    // Strictly longer, so a tie keeps the first edge in ring order.
+    if (len > bestLen) {
+      bestLen = len;
+      best = i;
+    }
+  }
+  if (best < 0) return null;
+  const p = ring[best];
+  const q = ring[(best + 1) % ring.length];
+  const ax = (q.x - p.x) / bestLen;
+  const ay = (q.y - p.y) / bestLen;
+  return {
+    id: `apron:${a.id}`,
+    kind: 'apron',
+    origin: { x: p.x, y: p.y },
+    headingDeg: headingOf(ax, ay),
+    ax,
+    ay,
+    cx: ay,
+    cy: -ax,
+    spacingMinorM: GRID.spacingMinorM,
+    spacingMajorM: GRID.spacingMajorM,
+    lengthM: bestLen,
+  };
+}
+
 /** Per airfield payload and version, so a bumped version rebuilds the grids. */
 const cache = new WeakMap<AirfieldPayload, { version: number; grids: ConstructionGrid[] }>();
 
 /**
  * The snappable grids of an airfield: one per runway, then one per taxiway segment in the order
- * the taxiways and their points are stored. The result is cached per airfield payload and version,
+ * the taxiways and their points are stored, then one per apron in stored order. The result is cached per airfield payload and version,
  * so the renderer and the tools share one array until `refresh()` bumps the version.
  */
 export function gridsFor(af: AirfieldPayload): ConstructionGrid[] {
@@ -121,6 +156,10 @@ export function gridsFor(af: AirfieldPayload): ConstructionGrid[] {
       const g = segmentGrid(t, i);
       if (g) grids.push(g);
     }
+  }
+  for (const a of af.aprons ?? []) {
+    const g = apronGrid(a);
+    if (g) grids.push(g);
   }
   cache.set(af, { version: af.version, grids });
   return grids;
@@ -174,6 +213,10 @@ export interface GridLabel {
  */
 export function gridLabel(g: ConstructionGrid, af: AirfieldPayload): GridLabel {
   const [, idText, segText] = g.id.split(':');
+  if (g.kind === 'apron') {
+    const a = af.aprons.find((x) => String(x.id) === idText);
+    return { name: a?.name ?? `#${idText}`, segment: null };
+  }
   if (g.kind === 'runway') {
     const r = af.runways.find((x) => String(x.id) === idText);
     if (r && (r.nameA !== '' || r.nameB !== '')) return { name: `${r.nameA}/${r.nameB}`, segment: null };
@@ -199,6 +242,7 @@ export function alignedOrigin(af: Pick<AirfieldPayload, 'runways' | 'taxiways' |
   let best: ConstructionGrid | null = null;
   let bestD = Infinity;
   for (const g of gridsFor(af as AirfieldPayload)) {
+    if (g.kind === 'apron') continue;
     if (Math.abs(ux * g.ax + uy * g.ay) < square && Math.abs(ux * g.cx + uy * g.cy) < square) continue;
     const ex = g.origin.x + g.ax * g.lengthM;
     const ey = g.origin.y + g.ay * g.lengthM;

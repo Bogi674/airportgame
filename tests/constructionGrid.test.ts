@@ -3,8 +3,8 @@ import { AIRFIELD } from '@data/index';
 import { airfieldCodesSchema } from '../src/data/schemas';
 import airfieldCodesJson from '../src/data/airfield_codes.json';
 import type { Pt } from '@shared/geom';
-import { EMPTY_AIRFIELD, type AirfieldPayload, type Runway, type Taxiway } from '@shared/airfield';
-import { gridById, gridLabel, gridPoint, gridsFor, snapToGrid } from '@shared/constructionGrid';
+import { EMPTY_AIRFIELD, type AirfieldPayload, type Apron, type Runway, type Taxiway } from '@shared/airfield';
+import { alignedOrigin, apronGrid, gridById, gridLabel, gridPoint, gridsFor, snapToGrid } from '@shared/constructionGrid';
 import { buildTestAirport, ownedSim, run } from './helpers';
 
 /** Asserts a point to a thousandth of a meter. */
@@ -151,7 +151,7 @@ describe('gridsFor', () => {
     const af = sim2.airfield.data;
     const segments = af.taxiways.reduce((n, t) => n + t.points.length - 1, 0);
     const all = gridsFor(af);
-    expect(all.length).toBe(af.runways.length + segments);
+    expect(all.length).toBe(af.runways.length + segments + af.aprons.length);
     expect(new Set(all.map((g) => g.id)).size).toBe(all.length);
   });
 });
@@ -285,5 +285,67 @@ describe('gridLabel', () => {
     nameless.name = '';
     const af2 = { ...EMPTY_AIRFIELD, version: 1, taxiways: [nameless] };
     expect(gridLabel(gridsFor(af2)[0], af2)).toEqual({ name: '#6', segment: 1 });
+  });
+});
+
+function apron(id: number, polygon: Pt[], name?: string): Apron {
+  return { id, cost: 0, polygon, name, surface: 'asphalt', pcr: 80, condition: 1 } as Apron;
+}
+
+/** A w by h rectangle rotated by deg degrees about (x, y), first edge of length w. */
+function rotatedRect(x: number, y: number, w: number, h: number, deg: number): Pt[] {
+  const c = Math.cos((deg * Math.PI) / 180);
+  const s = Math.sin((deg * Math.PI) / 180);
+  return [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) => ({ x: x + u * c - v * s, y: y + u * s + v * c }));
+}
+
+describe('apron grid', () => {
+  it('picks the 100 m edge of a rotated rectangle', () => {
+    const g = apronGrid(apron(3, rotatedRect(500, 700, 100, 40, 30)));
+    expect(g).not.toBeNull();
+    if (!g) return;
+    expect(g.id).toBe('apron:3');
+    expect(g.kind).toBe('apron');
+    expect(g.lengthM).toBeCloseTo(100, 6);
+    expectPt(g.origin, 500, 700);
+    expect(g.headingDeg).toBe(120);
+    expect(g.cx).toBeCloseTo(g.ay, 12);
+    expect(g.cy).toBeCloseTo(-g.ax, 12);
+  });
+
+  it('picks the longest edge of an L shape, closing edge included', () => {
+    const l: Pt[] = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }, { x: 10, y: 10 }, { x: 10, y: 50 }, { x: 0, y: 50 }];
+    const g = apronGrid(apron(1, l));
+    expect(g?.lengthM).toBeCloseTo(50, 6);
+    expectPt(g?.origin ?? { x: 0, y: 0 }, 0, 50);
+    expect(g?.headingDeg).toBe(0);
+  });
+
+  it('keeps the first edge on a tie and returns null for a degenerate ring', () => {
+    const sq: Pt[] = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }];
+    expectPt(apronGrid(apron(1, sq))?.origin ?? { x: -1, y: -1 }, 0, 0);
+    expect(apronGrid(apron(2, [{ x: 5, y: 5 }, { x: 5, y: 5 }]))).toBeNull();
+  });
+
+  it('lists runways, taxiway segments, then aprons', () => {
+    const af = { ...airfield(), aprons: [apron(2, rotatedRect(0, 0, 60, 30, 0)), apron(1, rotatedRect(0, 100, 60, 30, 0))] };
+    expect(gridsFor(af).map((g) => g.id)).toEqual(['runway:1', 'taxi:4:0', 'taxi:4:1', 'apron:2', 'apron:1']);
+  });
+
+  it('does not change alignedOrigin', () => {
+    const base = airfield();
+    const center = { x: 1050, y: 2000 };
+    const without = alignedOrigin(base, 1041, 2003, 1, 0, center);
+    const withApron = alignedOrigin({ ...base, aprons: [apron(9, rotatedRect(1040, 2002, 100, 40, 0))] } as AirfieldPayload, 1041, 2003, 1, 0, center);
+    expect(without).not.toBeNull();
+    expect(withApron).toEqual(without);
+  });
+
+  it('labels an apron by its name, or by id when it has none', () => {
+    const af = { ...EMPTY_AIRFIELD, version: 1, aprons: [apron(7, rotatedRect(0, 0, 60, 30, 0), 'North'), apron(8, rotatedRect(0, 100, 60, 30, 0))] };
+    const [named, bare] = gridsFor(af);
+    expect(gridLabel(named, af)).toEqual({ name: 'North', segment: null });
+    expect(gridLabel(bare, af)).toEqual({ name: '#8', segment: null });
+    expect(gridLabel(named, EMPTY_AIRFIELD)).toEqual({ name: '#7', segment: null });
   });
 });
