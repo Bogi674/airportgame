@@ -671,3 +671,4 @@ Limits and open observations carried from finished tasks. Remove a line when its
 * 2026-12-03 PX8: the snapshot carries one entry per passenger (capacity 20 000) and the cohort render sample is gone. Reason: the renderer draws what the sim holds.
 * 2026-12-07 R6-12b: the terminal roof is baked into the airfield chunks at a raster scale of 1 px per m or less, with its colors in `paint.json`, and the interior is not drawn there. Reason: the bake worker has no theme tokens, and at that zoom the interior is too small to read.
 * 2026-12-07 R6-12b: trees and road cars are dropped and the curb canopy waits for the curbside tool. Reason: owner decision; none of them has a sim object to draw.
+* 2026-12-07 R6-13: the revision 6 screenshot scenarios live in `handoff/scenarios/rev6/`, one per render, and `npm run shot:rev6` writes a compare page to `shots/rev6/index.html`. Reason: the owner compares renders and the build side by side, and the page keeps the pairs together.

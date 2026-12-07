@@ -223,7 +223,7 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | R6-11 | Pause menu |  | R6-02 | done a02a353 3d8c41f acd0bce |
 | R6-12 | Map placeholder palette: selection, ghost and area bulldoze feedback in theme colors, runway and taxiway edge lights, stand ids on every stand (the rest moved to R6-12b) |  |  | done eda78ea 5fe5928 3d181da 9a84f4d 202b3ea ccb3594 10b11b1 |
 | R6-12b | Map placeholder details left from section 6: terminal roof band with skylights below a zoom threshold (people stay true scale, owner 2026-12-02; trees and cars dropped, the curb canopy waits for curbside in MVP 2, owner 2026-12-07) |  | R6-12 | done dadc614 |
-| R6-13 | Screenshot scenarios per render |  | all R6 | doing |
+| R6-13 | Screenshot scenarios per render |  | all R6 | done 20d7f9d |
 | PL1 | Stand lead in on a taxiway bend: the fork arcs and centerline follow the real taxiway instead of a straight tangent at the hit point (owner 2026-11-26) |  |  | done dc7951e ae6911d e66902a 0f13a77 |
 | PL2 | Stand snap on an apron: apron edge, construction grid and the next stand (owner 2026-11-26) |  | T42 | todo |
 | PL3 | Edge grids: taxiways, runways, aprons and terminals show a snap grid strip on each side once the cursor is within 60 m; the apron rectangle snaps to them (owner 2026-11-26) |  | T42 | todo |

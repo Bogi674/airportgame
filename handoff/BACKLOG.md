@@ -33,3 +33,4 @@ Bugs passed with notice or skipped as minor (see the bug triage rule in `CLAUDE.
 
 * PL1 (minor): the painted taxiway centerline uses `smoothCorners` while the sim and the stand fork use `roundCorners`. Implication: drift under 0.1 m on normal bends, visible only on very short legs.
 * R6-12 (minor): rebuilding the whole airfield render plan (`planFor`) on a 31 taxiway airfield takes about 94 to 107 ms before R6-12 and 109 to 115 ms after it, because the edge lights are now computed in the cached plan. Implication: a large airfield edit already went past the 100 ms rebake budget before this task; the plan build needs profiling in its own row.
+* R6-13 (minor): the map has no night tint, so the Gameplay-Bulldoze shot shows night only on the clock and the day phase icon, and the scenario reaches night through a 21 s timed wait after skip-day that a slow machine may cut short. Implication: the comparison with the render differs in map color at night.
