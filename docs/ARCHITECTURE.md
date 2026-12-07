@@ -669,3 +669,5 @@ Limits and open observations carried from finished tasks. Remove a line when its
 * 2026-12-03 PX7: waypoints are the goal in sight, else the farthest cell in sight down a flow field per goal cell, cached least recently used per grid and dropped when the walk graphs change. Reason: hard rule 7 forbids a per agent search in the tick.
 * 2026-12-03 PX7: a passenger whose goal cannot be reached stands still, never jumps; only one off its grid jumps. Reason: jumps were the owner's main complaint.
 * 2026-12-03 PX8: the snapshot carries one entry per passenger (capacity 20 000) and the cohort render sample is gone. Reason: the renderer draws what the sim holds.
+* 2026-12-07 R6-12b: the terminal roof is baked into the airfield chunks at a raster scale of 1 px per m or less, with its colors in `paint.json`, and the interior is not drawn there. Reason: the bake worker has no theme tokens, and at that zoom the interior is too small to read.
+* 2026-12-07 R6-12b: trees and road cars are dropped and the curb canopy waits for the curbside tool. Reason: owner decision; none of them has a sim object to draw.
