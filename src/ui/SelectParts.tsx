@@ -7,7 +7,7 @@ import './panel.css';
 
 /** Leaves the Select mode: the object is deselected together with any item picked inside a terminal. */
 export function closeSelection(): void {
-  useToolStore.getState().set({ selection: null, editSel: null, fixturePick: null, propPick: null, openingPick: null, pickAt: null });
+  useToolStore.getState().set({ selection: null, editSel: null, fixturePick: null, propPick: null, openingPick: null, queueLinePick: null, pickAt: null });
 }
 
 /** Window of the right panel in Select mode (UI revision 6 section 5.6): a group colored title bar, a scrolling body. */

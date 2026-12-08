@@ -19,12 +19,16 @@ const MENU_H_PX = 110;
 export function ItemButtons({ target, prefix }: { target: ItemTarget; prefix: string }) {
   return (
     <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-      <Button kind="secondary" size="sm" testid={`${prefix}-move`} onClick={() => target.relocate()}>
-        {t('inspector.itemMove')}
-      </Button>
-      <Button kind="secondary" size="sm" testid={`${prefix}-rotate`} onClick={() => target.rotate()}>
-        {t('inspector.itemRotate')}
-      </Button>
+      {target.movable && (
+        <Button kind="secondary" size="sm" testid={`${prefix}-move`} onClick={() => target.relocate()}>
+          {t('inspector.itemMove')}
+        </Button>
+      )}
+      {target.movable && (
+        <Button kind="secondary" size="sm" testid={`${prefix}-rotate`} onClick={() => target.rotate()}>
+          {t('inspector.itemRotate')}
+        </Button>
+      )}
       <Button kind="danger" size="sm" icon="bulldoze" testid={`${prefix}-remove`} onClick={() => target.demolish()}>
         {t('inspector.itemRemove')}
       </Button>
@@ -37,12 +41,13 @@ export function ItemMenu({ send }: { send: (c: Command) => void }) {
   const at = useToolStore((s) => s.pickAt);
   const fixturePick = useToolStore((s) => s.fixturePick);
   const propPick = useToolStore((s) => s.propPick);
+  const queueLinePick = useToolStore((s) => s.queueLinePick);
   const tool = useToolStore((s) => s.tool);
   const grids = useGameStore((s) => s.terminalGrids);
   // Read so a rename shows at once (T94); itemTarget looks the name up itself.
   useGameStore((s) => s.business?.fixtureNames);
   if (!at || tool !== 'select') return null;
-  const target = itemTarget(grids, fixturePick, propPick, send);
+  const target = itemTarget(grids, fixturePick, propPick, queueLinePick, send);
   if (!target) return null;
   const left = Math.max(8, Math.min(at.x + MENU_GAP_PX, at.maxX - MENU_W_PX - 8));
   const top = Math.max(8, Math.min(at.y + MENU_GAP_PX, at.maxY - MENU_H_PX - 8));

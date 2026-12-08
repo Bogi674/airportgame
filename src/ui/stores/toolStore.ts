@@ -143,6 +143,8 @@ interface ToolState {
   openingPick: { building: number; h: 0 | 1; x: number; y: number } | null;
   /** Prop picked by the select tool inside a terminal: a point on it in grid meters, or null (T85). */
   propPick: { building: number; x: number; y: number } | null;
+  /** Queue line picked by the select tool inside a terminal: its building and the clicked point in grid meters, or null. */
+  queueLinePick: { building: number; x: number; y: number } | null;
   /** A placed fixture or prop picked up by Move, following the cursor as a ghost until it is dropped (T85). */
   moving: MovingItem | null;
   /** Line demolish (DEM2): the kind of laid object the stroke cuts. */
@@ -216,6 +218,7 @@ export const useToolStore = create<ToolState>((set) => ({
   fixturePick: null,
   pickAt: null,
   propPick: null,
+  queueLinePick: null,
   openingPick: null,
   moving: null,
   lineKind: 'runway',
