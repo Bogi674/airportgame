@@ -18,7 +18,6 @@ Bugs passed with notice or skipped as minor (see the bug triage rule in `CLAUDE.
 * R6-11 (minor): the pause menu omits the Help and guide (F1) and Controls rows until their screens exist. Implication: the render shows two more rows than the game does.
 * R6-09 (minor): the main menu has no What's new pill because no release notes exist. Implication: the pill from `Main.png` is omitted until release notes exist.
 * R6-10 (minor): the wizard shows difficulty, the optional rules, the logo mark and the start season disabled with an "Arrives later" chip, because none of those systems exist. Implication: the wizard matches the renders only in layout for those blocks.
-* R6-07b (minor): the Edit mode of a runway shows no cost, because the sim prices a reclass or resurface only when the command runs and the UI has no price function for it; the taxiway Edit mode shows the cost difference of a surface change. Implication: a runway edit shows its closure days but not its price before Apply.
 * R6-07b (minor): the Build mode has no build time bar, because no build time exists in the data. Implication: the render shows a time bar the game does not have.
 
 * PL1 (minor): the painted taxiway centerline uses `smoothCorners` while the sim and the stand fork use `roundCorners`. Implication: drift under 0.1 m on normal bends, visible only on very short legs.

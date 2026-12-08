@@ -50,6 +50,39 @@ export function worksDays(surface: Surface, areaM2: number): number {
 
 export const worksTicks = (days: number): number => days * TICKS_PER_DAY;
 
+/** Share of a removed apron piece, or demolished object, that is paid back. */
+export const REFUND_SHARE = 0.25;
+
+/** Price of an approach type, paid when a runway moves up to it and refunded when it moves down. */
+export const APPROACH_FEE: Record<Approach, number> = { visual: 0, nonPrecision: 250_000, precision: 1_200_000 };
+
+/** Net cash of a runway class and approach change, positive when it pays and negative when it refunds. */
+export function runwayReclassNet(r: Pick<Runway, 'surface' | 'pcr' | 'widthM' | 'shoulderM' | 'lengthM' | 'approach'>, code: CodeLetter, approach: Approach): number {
+  const row = AIRFIELD.codes[code];
+  const newFull = row.runwayWidthM + 2 * (isPaved(r.surface) ? row.runwayShoulderM : 0);
+  const oldFull = r.widthM + 2 * r.shoulderM;
+  const areaCost = (newFull - oldFull) * r.lengthM * runwayUnitCost(r);
+  const fee = APPROACH_FEE[approach] - APPROACH_FEE[r.approach];
+  return Math.round((areaCost > 0 ? areaCost : areaCost * REFUND_SHARE) + (fee > 0 ? fee : fee * REFUND_SHARE));
+}
+
+/** Price of resurfacing `area` square meters to a surface at a strength tier. */
+export function resurfaceCost(area: number, surface: Surface, tier: number): number {
+  return Math.round(area * SURFACE_SPEC[surface].costPerM2 * tierOf(surface, tier).factor * 0.6);
+}
+
+/**
+ * Cash of a whole runway edit as ObjectPanel applies it: the class and approach change first, then
+ * the resurfacing on the new class widths. Positive pays, negative refunds.
+ */
+export function runwayEditCost(r: Pick<Runway, 'surface' | 'pcr' | 'widthM' | 'shoulderM' | 'lengthM' | 'approach' | 'code'>, code: CodeLetter, approach: Approach, surface: Surface, tier: number): number {
+  const reclass = code !== r.code || approach !== r.approach ? runwayReclassNet(r, code, approach) : 0;
+  if (surface === r.surface && tierOf(surface, tier).pcr === r.pcr) return reclass;
+  const row = AIRFIELD.codes[code];
+  const width = row.runwayWidthM + 2 * (isPaved(r.surface) ? row.runwayShoulderM : 0);
+  return reclass + resurfaceCost(width * r.lengthM, surface, tier);
+}
+
 /** A runway edit, as the inspector and the runway tool describe it. */
 export interface RunwayEdit {
   lengthDeltaM?: number;

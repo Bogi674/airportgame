@@ -16,7 +16,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 | 8 | T77 shot harness fixture placement | Haiku | todo |
 | 9 | T78 baggage stress: 40 stands (50 have no route in the test airport), arrivals 60 s apart, baseline entry replaced | orchestrator | done, rest logged |
 | 10 | R6-12 planFor: warm 13 to 25 ms, not reproduced; budget test added, no code change | Sonnet | done |
-| 11 | R6-07b runway Edit price | Haiku | todo |
+| 11 | R6-07b runway Edit price | Haiku | done |
 | 12 | PL1 and T84 bend: one corner rule for sim and paint | Sonnet | todo |
 | 13 | T67 dwellers off seat cells | Haiku | todo |
 | 14 | T54 queue spots follow the lane footprint | Haiku | todo |

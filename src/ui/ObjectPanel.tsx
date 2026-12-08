@@ -9,7 +9,7 @@ import { OPENING_IDS, openingAt } from '@shared/openings';
 import { propAt, propSpec } from '@shared/props';
 import { transitionOf } from '@shared/transitionPads';
 import { movementsPerHour, runwayCapOf } from '@shared/towerBudget';
-import { runwayWorksDays, SURFACE_ORDER, surfaceAllowsCode, surfaceChange } from '@shared/surfaceRules';
+import { runwayEditCost, runwayWorksDays, SURFACE_ORDER, surfaceAllowsCode, surfaceChange } from '@shared/surfaceRules';
 import { formatMoney, formatNumber } from './format';
 import { apronArea } from '@shared/apronGeom';
 import { ACCEPT_COMMERCIAL, APPROACHES, CODES, STAND_UPGRADE, SURFACES, type StandUpgrade, type Approach, type CodeLetter, type PadSide, type PushbackDir, type Runway, type Stand, type Surface, type Taxiway } from '@shared/airfield';
@@ -298,7 +298,7 @@ function RunwayUpgrade({ r, send }: { r: Runway; send(cmd: Command): void }) {
         <ClassHelp />
       </div>
       <div class="bp-foot">
-        <EditWell changed={changed} cashDelta={null} />
+        <EditWell changed={changed} cashDelta={changed && !r.works ? -runwayEditCost(r, code, approach, surface, t3) : null} />
         <div class="bp-btns">
           <Button kind="primary" style="flex:1" testid="rw-apply" disabled={!changed} onClick={apply}>
             {t('inspector.apply')}

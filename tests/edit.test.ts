@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ACCEPT_COMMERCIAL, ACCEPT_GA } from '@shared/airfield';
 import { AIRCRAFT } from '@data/aircraft';
-import { BUSINESS, GROUND, GSE_INDEX, STAND_SIZES } from '@data/index';
+import { BUSINESS, GROUND, GSE_INDEX, STAND_SIZES, SURFACE_SPEC } from '@data/index';
 import { Sim } from '@sim/sim';
 import { TICKS_PER_MINUTE } from '@shared/business';
 import { sizeForCode } from '@shared/standSizes';
+import { runwayEditCost } from '@shared/surfaceRules';
 import { buildTestAirport, OPTIONS, ownedSim, run } from './helpers';
 
 function airport(o: { ground?: boolean } = {}) {
@@ -51,6 +52,27 @@ describe('runway edits', () => {
       }),
     );
     expect(near).toBe(true);
+  });
+
+  it('previews the cash of a class change exactly as the sim charges it', () => {
+    const sim = airport();
+    const r = { ...sim.airfield.data.runways[0] };
+    const tier = Math.max(0, SURFACE_SPEC[r.surface].pcrTiers.indexOf(r.pcr));
+    const preview = runwayEditCost(r, 'D', 'precision', r.surface, tier);
+    const cash = sim.cash;
+    run(sim, { type: 'reclassRunway', id: r.id, code: 'D', approach: 'precision' });
+    expect(sim.cash - cash).toBe(-preview);
+  });
+
+  it('previews a class change with a resurfacing as the two commands charge it together', () => {
+    const sim = airport();
+    const r = { ...sim.airfield.data.runways[0] };
+    const surface = r.surface === 'concrete' ? 'asphalt' : 'concrete';
+    const preview = runwayEditCost(r, 'D', 'precision', surface, 0);
+    const cash = sim.cash;
+    run(sim, { type: 'reclassRunway', id: r.id, code: 'D', approach: 'precision' });
+    run(sim, { type: 'resurface', kind: 'runway', id: r.id, surface, tier: 0 });
+    expect(sim.cash - cash).toBe(-preview);
   });
 });
 
