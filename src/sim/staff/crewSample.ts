@@ -24,7 +24,9 @@ const CREW_STEP_M = 1.5;
  */
 export function writeCrewSample(views: SnapshotViews, turns: Turnarounds, traffic: Traffic): void {
   let n = views.header[SnapHeader.PeopleCount]!;
-  for (let i = 0; i < MAX_AIRCRAFT && n < SNAPSHOT_PEOPLE_CAPACITY; i++) {
+  // Crew may fill its reserved share past the passengers, never the staff share (BUG1).
+  const cap = Math.min(SNAPSHOT_PEOPLE_CAPACITY - STAFF.sampleCap, n + STAFF.crewSampleCap);
+  for (let i = 0; i < MAX_AIRCRAFT && n < cap; i++) {
     if (turns.crew[i] === 0 || traffic.active[i] === 0) continue;
     const spec = AIRCRAFT[traffic.type[i]!];
     if (!spec) continue;
@@ -33,7 +35,7 @@ export function writeCrewSample(views: SnapshotViews, turns: Turnarounds, traffi
     const fy = sinLut(h);
     const ahead = spec.dimensions.lengthM / 2 - BEHIND_NOSE_M;
     const out = Math.max(MIN_SIDE_M, spec.dimensions.fuselageWidthM / 2 + SIDE_GAP_M);
-    for (let k = 0; k < STAFF.ramp.crewSize && n < SNAPSHOT_PEOPLE_CAPACITY; k++) {
+    for (let k = 0; k < STAFF.ramp.crewSize && n < cap; k++) {
       // Sides alternate; a third and later figure stands a step further back on its side.
       const side = k % 2 === 0 ? -out : out;
       const along = ahead - (k >> 1) * CREW_STEP_M;

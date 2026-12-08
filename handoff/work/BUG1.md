@@ -9,7 +9,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 | 1 | T67 hold ticks found by search; T57 ids already asserted by `expect`, T54 already retried (owner 2026-12-01), both entries dropped | Haiku | done |
 | 2 | PX5 queue line pick | Haiku | done |
 | 3 | T63 past tense cause | Haiku | done |
-| 4 | T81 reserved staff and crew share | Haiku | todo |
+| 4 | T81 reserved staff and crew share | Haiku | done |
 | 5 | T84 apron edge dash cut | Haiku | todo |
 | 6 | R6-10 brand color contrast warning | Haiku | todo |
 | 7 | R6-07b rotation control coverage | Haiku | todo |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import peopleJson from '../src/data/people.json';
-import { PEOPLE } from '../src/data/index';
+import { PEOPLE, PROFILES, STAFF } from '../src/data/index';
 import { peopleSchema } from '../src/data/schemas/people';
 import { RECIPE_COUNT, memberHash, pickRecipe, staffRecipe } from '../src/render/sprites/peopleRecipes';
 import { personOps, opsBounds, type ShapeOp } from '../src/render/sprites/peopleShapes';
@@ -8,7 +8,7 @@ import { peopleTierForZoom } from '../src/render/sprites/peopleAtlas';
 import { PeopleSelection } from '../src/render/peopleSelect';
 import { PACK_MARGIN_M, packFile, packGroup, recipeFootprint } from '../src/render/peoplePack';
 import { PeopleMotion } from '../src/render/peopleMotion';
-import { createSnapshotBuffer, createSnapshotViews, PEOPLE_MODE, SnapHeader, STAFF_PROFILE_BASE, type SnapshotViews } from '../src/shared/snapshot';
+import { createSnapshotBuffer, createSnapshotViews, PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_PROFILE_BASE, type SnapshotViews } from '../src/shared/snapshot';
 import { FIGURE_FRAME } from '../src/render/peoplePack';
 import { AIRCRAFT } from '@data/aircraft';
 import { Stage, arrivalStage } from '@sim/cohorts/cohorts';
@@ -441,4 +441,10 @@ describe('arrival people sample (T20)', () => {
     expect(dwellClaim).toBe(true);
     expect(queuedPassport).toBe(true);
   }, 60000);
+});
+
+describe('people sample reserves (BUG1)', () => {
+  it('leaves the staff and crew shares out of the passenger cap', () => {
+    expect(PROFILES.sampleCap + STAFF.sampleCap + STAFF.crewSampleCap).toBeLessThanOrEqual(SNAPSHOT_PEOPLE_CAPACITY);
+  });
 });

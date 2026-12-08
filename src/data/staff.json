@@ -2,7 +2,7 @@
  "version": 1,
  "note": "Airport staff as individuals (docs/DESIGN_REVISION_4.md 6.4, T68 proposals). Minutes and hours are game time.",
  "capacity": 4096,
- "stepMin": 1, "passEveryMin": 60, "sampleCap": 300,
+ "stepMin": 1, "passEveryMin": 60, "sampleCap": 300, "crewSampleCap": 1700,
  "roles": {
   "note": "Saved index order, append only. sprites: staff recipe ids of people.json.",
   "agent": { "wagePerDay": 130, "sprites": [5] },
