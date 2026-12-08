@@ -375,6 +375,7 @@
   "menu.icao": "ICAO code",
   "menu.brand": "Brand color",
   "menu.brandPick": "Pick any color",
+  "menu.brandLowContrast": "Text on this color is hard to read. Pick a darker or lighter shade.",
   "menu.newCareerTitle": "New career",
   "menu.newSandboxTitle": "New sandbox",
   "menu.sandboxHint": "Unlimited cash, the whole site owned and every airline open to sign.",
