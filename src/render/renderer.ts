@@ -773,9 +773,9 @@ export class Renderer {
   }
 
   /**
-   * Construction grid lines in the snapping cyan (task T42, R6). The lattice has
-   * no extent: the four viewport corners are mapped into the grid frame and only the lines that cross that
-   * range are drawn. Endpoints are projected to device pixels by hand so the strokes keep a fixed screen
+   * Construction grid lines in the snapping cyan (task T42, R6). The grid is drawn as a strip inside its
+   * bounds: the four viewport corners are mapped into the grid frame, the range is clamped to the strip and
+   * only the lines that cross that range are drawn. Endpoints are projected to device pixels by hand so the strokes keep a fixed screen
    * width at every zoom (PITFALLS 15). Minor lines closer than GRID_MINOR_MIN_GAP_PX on screen are dropped,
    * and the whole grid goes below GRID_MAJOR_MIN_GAP_PX, so a zoomed out view never turns into a wash. No text.
    */
@@ -802,6 +802,11 @@ export class Renderer {
       if (across < acrossMin) acrossMin = across;
       if (across > acrossMax) acrossMax = across;
     }
+    if (alongMin < g.alongMinM) alongMin = g.alongMinM;
+    if (alongMax > g.alongMaxM) alongMax = g.alongMaxM;
+    if (acrossMin < g.acrossMinM) acrossMin = g.acrossMinM;
+    if (acrossMax > g.acrossMaxM) acrossMax = g.acrossMaxM;
+    if (alongMin > alongMax || acrossMin > acrossMax) return;
     const ctx = this.ctx;
     const k = this.dpr;
     const step = Math.round(major / minor);

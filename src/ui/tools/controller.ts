@@ -746,7 +746,7 @@ export class ToolController {
     if (mods.alt) return null;
     if (!GRID_TOOLS.includes(st.tool)) return null;
     if (snapModeOf(st.snapMode, st.tool) !== 'grid') return null;
-    return gridById(this.af, st.gridId ?? '');
+    return gridById(this.af, st.gridId ?? '', useGameStore.getState().terminalGrids);
   }
 
   /** The heading a grid gives a placed object at this point: its own on the pavement it runs along, else null (position snap only). */
@@ -759,7 +759,7 @@ export class ToolController {
    * cursor is inside. It cannot reuse `pickObject`, which biases stands above runways (T42 R2).
    */
   private gridUnder(p: Pt, kept: ConstructionGrid | null = null): ConstructionGrid | null {
-    return gridAt(this.af, p, Math.max(4, 8 / this.deps.zoom()), kept);
+    return gridAt(this.af, p, Math.max(4, 8 / this.deps.zoom()), kept, useGameStore.getState().terminalGrids);
   }
 
   /**
@@ -771,7 +771,7 @@ export class ToolController {
   private offerGrid(p: Pt): void {
     const st = useToolStore.getState();
     if (!GRID_TOOLS.includes(st.tool)) return;
-    const kept = st.gridId === null ? null : gridById(this.af, st.gridId);
+    const kept = st.gridId === null ? null : gridById(this.af, st.gridId, useGameStore.getState().terminalGrids);
     const g = this.gridUnder(p, kept);
     const id = g ? g.id : null;
     if (id !== st.gridId) st.set({ gridId: id });

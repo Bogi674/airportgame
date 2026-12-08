@@ -176,7 +176,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
     // The grid offered near the cursor is drawn only while a tool places on it (T42 R2, R6).
     const syncGrid = (): void => {
       const st = useToolStore.getState();
-      const offered = st.gridId === null ? null : gridById(useGameStore.getState().airfield, st.gridId);
+      const offered = st.gridId === null ? null : gridById(useGameStore.getState().airfield, st.gridId, useGameStore.getState().terminalGrids);
       // A grid whose runway or taxiway is gone cannot be snapped to, so the offer is dropped.
       if (st.gridId !== null && offered === null) useToolStore.getState().set({ gridId: null });
       const onGridTool = GRID_TOOLS.includes(st.tool);
@@ -188,7 +188,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
       if (s.tool !== prev.tool || s.gridId !== prev.gridId) syncGrid();
     });
     const unsubGridAirfield = useGameStore.subscribe((s, prev) => {
-      if (s.airfield !== prev.airfield) syncGrid();
+      if (s.airfield !== prev.airfield || s.terminalGrids !== prev.terminalGrids) syncGrid();
     });
     syncGrid();
 
