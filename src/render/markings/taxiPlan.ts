@@ -377,11 +377,16 @@ function nearestCenter(af: AirfieldPayload, plan: Plan, p: Pt, reach: number): {
 function apronEdgeRuns(af: AirfieldPayload, plan: Plan, run: readonly Pt[], outlined: boolean): void {
   const reach = Math.max(...Object.values(AIRFIELD.codes).map((c) => c.taxiwayWidthM)) / 2 + 2;
   const beside = run.map((p) => besideEdge(af, plan, p, reach));
-  // Runs of one kind; a run shares its first point with the one before, so the line has no gap.
+  const cut: (Pt | null)[] = run.map((_, i) =>
+    i > 0 && (beside[i].kind !== beside[i - 1].kind || beside[i].surface !== beside[i - 1].surface) ? kindBoundary(af, plan, run[i - 1], run[i], reach) : null,
+  );
+  // Runs of one kind; neighbouring runs meet at their shared boundary point, so the line has no gap.
   let start = 0;
   for (let i = 1; i <= run.length; i++) {
     if (i < run.length && beside[i].kind === beside[start].kind && beside[i].surface === beside[start].surface) continue;
-    const pts = run.slice(start > 0 ? start - 1 : start, i);
+    const head = start > 0 ? cut[start] : null;
+    const tail = i < run.length ? cut[i] : null;
+    const pts = [...(head ? [head] : []), ...run.slice(start, i), ...(tail ? [tail] : [])];
     const kind = beside[start].kind;
     if (pts.length >= 2 && kind === 'solid') plan.edges.push(mkLine(pts, outlined));
     if (pts.length >= 2 && kind === 'dashed') {
@@ -462,6 +467,21 @@ function apronBoundary(af: AirfieldPayload, plan: Plan, a: Pt, b: Pt, reach: num
   }
   const r = besideEdge(af, plan, at(aIn ? lo : hi), reach);
   return r.kind === 'dashed' ? r : null;
+}
+
+/** Where between two edge line points the kind or surface beside changes, found by bisection. */
+function kindBoundary(af: AirfieldPayload, plan: Plan, a: Pt, b: Pt, reach: number): Pt {
+  const at = (t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const ref = besideEdge(af, plan, a, reach);
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < BOUNDARY_STEPS; k++) {
+    const mid = (lo + hi) / 2;
+    const m = besideEdge(af, plan, at(mid), reach);
+    if (m.kind === ref.kind && m.surface === ref.surface) lo = mid;
+    else hi = mid;
+  }
+  return at((lo + hi) / 2);
 }
 
 export function buildPlan(af: AirfieldPayload): Plan {

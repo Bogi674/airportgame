@@ -31,6 +31,20 @@ describe('apron beside a taxiway (T84)', () => {
     expect(p.edges.some((l) => l.maxY < TAXI_Y)).toBe(true);
   });
 
+  it('switches from solid to dashed exactly at the apron corner', () => {
+    const p = plan(PAINT.taxiway.apronTouchM - 1);
+    const f = p.apronEdges[0].pts[0];
+    const solid = p.edges.find((l) => {
+      const e = l.pts[l.pts.length - 1];
+      return Math.abs(e.x - f.x) < 0.01 && Math.abs(e.y - f.y) < 0.01;
+    });
+    expect(solid).toBeDefined();
+    const e = solid!.pts[solid!.pts.length - 1];
+    expect(e.x).toBeCloseTo(f.x, 2);
+    expect(e.y).toBeCloseTo(f.y, 2);
+    expect(Math.min(Math.abs(f.x - 4000), Math.abs(f.x - 4200))).toBeLessThan(0.05);
+  });
+
   it('keeps solid edge lines when the apron is farther away', () => {
     const p = plan(PAINT.taxiway.apronTouchM + 2);
     expect(p.apronEdges).toHaveLength(0);
