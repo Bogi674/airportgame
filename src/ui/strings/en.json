@@ -1033,6 +1033,7 @@
   "flights.offBlock": "Off block",
   "flights.delay": "Delay",
   "delay.vehicle": "Waiting for the {vehicle}",
+  "delay.vehicleWas": "Was late: the {vehicle}",
   "delay.40": "Crew leaving the stand",
   "delay.41": "Waiting for fuel",
   "delay.42": "Passengers late to the gate",

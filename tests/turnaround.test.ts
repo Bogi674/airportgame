@@ -90,6 +90,21 @@ describe('turnaround task lists (T63)', () => {
     expect(sim.traffic.state[a]).not.toBe(AcState.Turnaround);
   });
 
+  it('reports the vehicle cause as waited on only while the task needs the vehicle (BUG1)', () => {
+    const sim = ownedSim();
+    const f = airlineFlight(sim);
+    sim.business.fleet[GSE_INDEX.beltloader] = 0;
+    const a = untilDocked(sim, f);
+    const plan = sim.traffic.timer[a];
+    for (let t = 0; t < plan + 3000; t++) sim.step();
+    const cause = VEHICLE_CAUSE + GSE_INDEX.beltloader;
+    expect(sim.turns.vehicleWaitNow(a)).toBe(cause);
+    expect(sim.turns.blocker(a)).toBe(cause);
+    run(sim, { type: 'buyGse', kind: 'beltloader', count: 1 });
+    for (let t = 0; t < 2 * plan && sim.traffic.state[a] === AcState.Turnaround && sim.turns.vehicleWaitNow(a) !== 0; t++) sim.step();
+    expect(sim.turns.vehicleWaitNow(a)).toBe(0);
+  });
+
   it('a flight with no depot and no fleet stays on its stand, while test traffic still turns on its timer', () => {
     const sim = ownedSim();
     const f = airlineFlight(sim, false);

@@ -207,6 +207,7 @@ export class Sim {
     this.turns.crewPool = () => this.staff.rampCrews();
     this.cohorts = new Cohorts(this.rng, this.business, this.traffic);
     this.business.boarded = (f) => this.cohorts.boardedFor(f);
+    this.business.vehicleWaitNow = (i) => this.turns.vehicleWaitNow(i);
     this.business.gridRemoved = (g) => this.cohorts.onGridRemoved(g);
     this.business.closePax = () => this.cohorts.closeDay();
     this.business.paxDay = () => paxDayNumbers(this.cohorts.lastDay);
