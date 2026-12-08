@@ -2821,9 +2821,11 @@ export class Traffic {
     const e = this.routeEdge[vb + ke];
     const d = this.routeDir[vb + ke];
     const node = d === 1 ? net.edgeFrom[e] : net.edgeTo[e];
-    this.beginTow(v, ke, this.holdShortM(v, node));
     let prev = v;
-    let clear = this.towClearM[v];
+    let clear = this.holdShortM(v, node);
+    if (!this.towFitsBehind(v, ke, clear)) return false;
+    // The chain is collected and checked whole before anyone moves: a follower left standing would be rolled through by the aircraft in front.
+    let chain = 0;
     let prevBehind = -Infinity;
     // Followers on the same stretch going the same way, from the nearest behind to the furthest back.
     for (;;) {
@@ -2834,6 +2836,7 @@ export class Traffic {
         const j = this.activeList[k];
         const sj = this.state[j];
         if (sj !== AcState.TaxiIn && sj !== AcState.TaxiOut) continue;
+        if (j === v || this.chainHas(j, chain)) continue;
         const jb = j * MAX_ROUTE;
         let kj = -1;
         for (let q = 0; q < this.routeLen[j] && kj < 0; q++) if (this.routeEdge[jb + q] === e && this.routeDir[jb + q] === d) kj = q;
@@ -2850,12 +2853,44 @@ export class Traffic {
       }
       if (next < 0) break;
       clear = Math.max(this.holdShortM(next, node), clear + 0.5 * (AIRCRAFT[this.type[prev]].dimensions.lengthM + AIRCRAFT[this.type[next]].dimensions.lengthM) + 15);
-      this.beginTow(next, nextAt, clear);
+      if (!this.towFitsBehind(next, nextAt, clear) || chain >= this.towChainAc.length) return false;
+      this.towChainAc[chain] = next;
+      this.towChainAt[chain] = nextAt;
+      this.towChainClear[chain] = clear;
+      chain++;
       prev = next;
       prevBehind = nextBehind;
     }
+    this.beginTow(v, ke, this.holdShortM(v, node));
+    for (let q = 0; q < chain; q++) this.beginTow(this.towChainAc[q], this.towChainAt[q], this.towChainClear[q]);
     return true;
   }
+
+  /**
+   * False when a tow of i to clearM short of its route position idx would run back onto a runway. A route that
+   * starts on a runway (an arrival from its exit) cannot be extended behind, so the tow would end on the runway
+   * centerline and block it for good (T91).
+   */
+  private towFitsBehind(i: number, idx: number, clearM: number): boolean {
+    const net = this.net;
+    const base = i * MAX_ROUTE;
+    const e0 = this.routeEdge[base];
+    const start = this.routeDir[base] === 1 ? net.edgeFrom[e0] : net.edgeTo[e0];
+    if (net.nodeOnRunway[start] !== 1) return true;
+    let fromStart = 0;
+    for (let q = 0; q < idx; q++) fromStart += net.edgeLen[this.routeEdge[base + q]];
+    return fromStart - clearM >= this.holdShortM(i, start);
+  }
+
+  /** True when aircraft j is already among the first `count` followers collected for a tow. */
+  private chainHas(j: number, count: number): boolean {
+    for (let q = 0; q < count; q++) if (this.towChainAc[q] === j) return true;
+    return false;
+  }
+
+  private readonly towChainAc = new Int32Array(32);
+  private readonly towChainAt = new Int32Array(32);
+  private readonly towChainClear = new Float64Array(32);
 
   private beginTow(i: number, idx: number, clearM: number): void {
     this.releaseAll(i);
@@ -2905,6 +2940,16 @@ export class Traffic {
         for (let n = 0; n < 10 && m2 >= 0 && m2 !== victim && !towed; n++) {
           towed = this.startTow(victim, m2);
           m2 = this.waitingFor[m2];
+        }
+        // The victim cannot back off (an arrival whose route starts on the runway): another member that can is towed instead (T91).
+        let c = this.waitingFor[victim];
+        for (let n = 0; n < 10 && c >= 0 && c !== victim && !towed; n++) {
+          let o = this.waitingFor[c];
+          for (let q = 0; q < 10 && o >= 0 && o !== c && !towed; q++) {
+            towed = this.startTow(c, o);
+            o = this.waitingFor[o];
+          }
+          c = this.waitingFor[c];
         }
         if (!towed) {
           this.releaseAll(victim);
