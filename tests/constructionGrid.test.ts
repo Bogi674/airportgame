@@ -4,7 +4,7 @@ import { airfieldCodesSchema } from '../src/data/schemas';
 import airfieldCodesJson from '../src/data/airfield_codes.json';
 import type { Pt } from '@shared/geom';
 import { EMPTY_AIRFIELD, type AirfieldPayload, type Apron, type Runway, type Taxiway } from '@shared/airfield';
-import { alignedOrigin, apronGrid, gridById, gridLabel, gridPoint, gridsFor, snapToGrid } from '@shared/constructionGrid';
+import { alignedOrigin, apronGrid, gridAt, gridById, gridLabel, gridPoint, gridsFor, snapToGrid } from '@shared/constructionGrid';
 import { buildTestAirport, ownedSim, run } from './helpers';
 
 /** Asserts a point to a thousandth of a meter. */
@@ -347,5 +347,37 @@ describe('apron grid', () => {
     expect(gridLabel(named, af)).toEqual({ name: 'North', segment: null });
     expect(gridLabel(bare, af)).toEqual({ name: '#8', segment: null });
     expect(gridLabel(named, EMPTY_AIRFIELD)).toEqual({ name: '#7', segment: null });
+  });
+});
+
+describe('gridAt', () => {
+  const ring = rotatedRect(0, 0, 100, 100, 0);
+  const hole = rotatedRect(60, 60, 20, 20, 0);
+  const withApron = (): AirfieldPayload => ({
+    ...EMPTY_AIRFIELD,
+    version: 1,
+    taxiways: [taxiway(4, [{ x: 0, y: 20 }, { x: 100, y: 20 }])],
+    aprons: [{ ...apron(5, ring), holes: [hole] }],
+  });
+
+  it('offers the apron grid inside the apron away from taxiways', () => {
+    expect(gridAt(withApron(), { x: 30, y: 70 }, 4, null)?.id).toBe('apron:5');
+  });
+
+  it('prefers the taxiway grid on a taxiway crossing the apron', () => {
+    expect(gridAt(withApron(), { x: 50, y: 22 }, 4, null)?.id).toBe('taxi:4:0');
+  });
+
+  it('offers nothing inside a hole and nothing outside everything', () => {
+    expect(gridAt(withApron(), { x: 70, y: 70 }, 4, null)).toBeNull();
+    expect(gridAt(withApron(), { x: 500, y: 500 }, 4, null)).toBeNull();
+  });
+
+  it('keeps the kept grid while it is in reach', () => {
+    const af = withApron();
+    const apronG = gridsFor(af).find((g) => g.kind === 'apron') ?? null;
+    expect(gridAt(af, { x: 50, y: 22 }, 4, apronG)?.id).toBe('apron:5');
+    const taxiG = gridsFor(af).find((g) => g.kind === 'taxiway') ?? null;
+    expect(gridAt(af, { x: 30, y: 70 }, 4, taxiG)?.id).toBe('apron:5');
   });
 });

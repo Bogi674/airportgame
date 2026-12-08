@@ -1,0 +1,14 @@
+{
+  "buy": [[3880, 4980, 4100, 5200]],
+  "viewport": { "w": 1440, "h": 900 },
+  "commands": [
+    { "type": "buildApron", "polygon": [{ "x": 3900, "y": 5040 }, { "x": 4060, "y": 5040 }, { "x": 4060, "y": 5150 }, { "x": 3900, "y": 5150 }], "surface": "concrete", "tier": 1 }
+  ],
+  "camera": { "x": 3980, "y": 5095, "zoom": 6, "rotation": 0 },
+  "actions": [
+    { "tool": "tool-stands" },
+    { "move": [3973, 5101] },
+    { "wait": 400 },
+    { "shot": "stand-on-apron" }
+  ]
+}

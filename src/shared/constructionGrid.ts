@@ -1,7 +1,7 @@
 import { AIRFIELD } from '@data/index';
 import { compassVector, type AirfieldPayload, type Apron, type Runway, type Taxiway } from './airfield';
 import { atan2Det, TWO_PI } from './trig';
-import type { Pt } from './geom';
+import { distToSegment, pointInPolygon, type Pt } from './geom';
 
 /**
  * Construction grid along a runway or a taxiway segment (task T42, R1).
@@ -163,6 +163,57 @@ export function gridsFor(af: AirfieldPayload): ConstructionGrid[] {
   }
   cache.set(af, { version: af.version, grids });
   return grids;
+}
+
+/** Half the pavement width plus shoulder of the runway or taxiway a grid runs along. */
+function gridReach(g: ConstructionGrid, af: AirfieldPayload): number {
+  const [, idText] = g.id.split(':');
+  if (g.kind === 'runway') {
+    const r = af.runways.find((x) => String(x.id) === idText);
+    return r ? r.widthM / 2 + r.shoulderM : 0;
+  }
+  const t = af.taxiways.find((x) => String(x.id) === idText);
+  return t ? t.widthM / 2 : 0;
+}
+
+/** True when the point lies on the apron's own pavement: inside the outer ring and outside every hole. */
+function insideApron(a: Apron, p: Pt): boolean {
+  if (!pointInPolygon(p.x, p.y, a.polygon)) return false;
+  return !(a.holes ?? []).some((h) => pointInPolygon(p.x, p.y, h));
+}
+
+/** Whether the point is in reach of a grid: near the centerline of a runway or taxiway, inside an apron. */
+function gridInReach(g: ConstructionGrid, af: AirfieldPayload, p: Pt, slack: number): boolean {
+  if (g.kind === 'apron') {
+    const a = (af.aprons ?? []).find((x) => `apron:${x.id}` === g.id);
+    return a !== undefined && insideApron(a, p);
+  }
+  const d = distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM);
+  return d <= gridReach(g, af) + slack;
+}
+
+/**
+ * The grid a tool offers at a point. The kept grid wins while it is still in reach, so two close grids do
+ * not flicker. Otherwise the nearest runway or taxiway centerline in reach wins, and only when none is in
+ * reach the first apron whose pavement holds the point. `slack` is the screen scaled margin in meters.
+ */
+export function gridAt(af: AirfieldPayload, p: Pt, slack: number, kept: ConstructionGrid | null): ConstructionGrid | null {
+  if (kept && gridInReach(kept, af, p, slack)) return kept;
+  let best: ConstructionGrid | null = null;
+  let bestD = Infinity;
+  let apronHit: ConstructionGrid | null = null;
+  for (const g of gridsFor(af)) {
+    if (g.kind === 'apron') {
+      if (apronHit === null && gridInReach(g, af, p, slack)) apronHit = g;
+      continue;
+    }
+    const d = distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM);
+    if (d <= gridReach(g, af) + slack && d < bestD) {
+      best = g;
+      bestD = d;
+    }
+  }
+  return best ?? apronHit;
 }
 
 /** The grid with this id in the airfield's current grids, or null when there is none. */
