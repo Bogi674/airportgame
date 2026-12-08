@@ -52,7 +52,7 @@ import { t, tDynamic, tFormat, type StringKey } from '../strings';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
-import { GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
+import { BLOCK_TURN_DEG, GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
@@ -1359,7 +1359,7 @@ export class ToolController {
       return true;
     }
     if ((e.key === 'r' || e.key === 'R') && (st.tool === 'gaBlock' || st.tool === 'terminal')) {
-      st.set({ rowHeading: (st.rowHeading + (e.shiftKey ? 15 : 90)) % 360 });
+      st.set({ rowHeading: (st.rowHeading + (e.shiftKey ? BLOCK_TURN_DEG.fine : BLOCK_TURN_DEG.step)) % 360 });
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }
@@ -2250,6 +2250,8 @@ export class ToolController {
     const st = useToolStore.getState();
     const plan = this.standPlan(p, mods);
     this.standFacing = plan.heading;
+    // The panel shows the facing in whole degrees, so it is written only when that number changes.
+    if (Math.round(plan.heading) !== st.standFacing) st.set({ standFacing: Math.round(plan.heading) });
     // The same snapped spot gives the same ghost, so pointer jitter does not redo the pricing and the forks.
     const key = `${this.af.version}|${plan.x.toFixed(2)}|${plan.y.toFixed(2)}|${plan.heading}|${plan.size}|${plan.type}|${plan.surface}|${plan.count}|${plan.ga}|${st.gridId ?? ''}`;
     if (this.standCache && this.standCache.key === key) {

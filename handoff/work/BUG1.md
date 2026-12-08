@@ -12,7 +12,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 | 4 | T81 reserved staff and crew share | Haiku | done |
 | 5 | T84 apron edge dash cut | Haiku | done |
 | 6 | R6-10 brand color contrast warning | orchestrator | done |
-| 7 | R6-07b rotation control coverage | Haiku | todo |
+| 7 | R6-07b rotation control coverage | Haiku | done |
 | 8 | T77 shot harness fixture placement | Haiku | todo |
 | 9 | T78 baggage stress at 50 stands, baseline update approved | Haiku | todo |
 | 10 | R6-12 planFor under 100 ms | Sonnet | todo |

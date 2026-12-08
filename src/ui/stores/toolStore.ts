@@ -7,6 +7,9 @@ import type { BagKind } from '@shared/baggageNodes';
 import type { BagRot } from '../tools/baggageTool';
 import type { FixtureRot } from '../tools/fixtureRot';
 
+/** Turn steps of a GA block or a new terminal, the same for R, Shift+R and the build panel buttons. */
+export const BLOCK_TURN_DEG = { step: 90, fine: 15 } as const;
+
 export type Tool = 'select' | 'runway' | 'taxiway' | 'taxilane' | 'rapidExit' | 'parallel' | 'turnPad' | 'apron' | 'apronRemove' | 'apronExtend' | 'stands' | 'gaBlock' | 'terminal' | 'tower' | 'road' | 'depot' | 'building' | 'demolish' | 'lineDemolish' | 'queueLine';
 
 export type TerminalSub = 'foundation' | 'floor' | 'wall' | 'door' | 'opening' | 'fixture' | 'zone' | 'bagNode' | 'prop' | 'unit' | 'move';
@@ -80,6 +83,8 @@ interface ToolState {
   apronMode: 'polygon' | 'rect';
   /** Heading the player gave the next stand with R, or null while it faces the nearest centerline on its own. */
   standHeading: number | null;
+  /** Heading the armed stand ghost faces now, auto or set, for the build panel (BUG1). */
+  standFacing: number;
   exitAngle: 30 | 45 | 90;
   /** Threshold the rapid exit serves landings over: A, or B for landings the other way. R flips it. */
   exitFrom: 'a' | 'b';
@@ -180,6 +185,7 @@ export const useToolStore = create<ToolState>((set) => ({
   standSize: 'medium',
   apronMode: 'polygon',
   standHeading: null,
+  standFacing: 0,
   exitAngle: 30,
   exitFrom: 'a',
   connectors: 3,
