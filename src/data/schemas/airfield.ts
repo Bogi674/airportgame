@@ -54,7 +54,7 @@ export const airfieldCodesSchema = z
     /** Snapping of the other drawing tools and the drag threshold (task T70). */
     snapTool: z.strictObject({ note: z.string(), radiusPx: z.number().positive(), minRadiusM: z.number().positive(), dragStartPx: z.number().positive() }),
     /** Construction grid along a runway or taxiway (task T42). */
-    constructionGrid: z.strictObject({ note: z.string(), spacingMinorM: z.number().positive(), spacingMajorM: z.number().positive() }),
+    constructionGrid: z.strictObject({ note: z.string(), spacingMinorM: z.number().positive(), spacingMajorM: z.number().positive(), showWithinM: z.number().positive() }),
     /** Approach and transitional surfaces (docs/GAME_DESIGN.md section 6, clearances). */
     obstacleSurfaces: z.strictObject({
       note: z.string(),

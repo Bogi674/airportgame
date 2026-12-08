@@ -4,7 +4,9 @@ import { airfieldCodesSchema } from '../src/data/schemas';
 import airfieldCodesJson from '../src/data/airfield_codes.json';
 import type { Pt } from '@shared/geom';
 import { EMPTY_AIRFIELD, type AirfieldPayload, type Apron, type Runway, type Taxiway } from '@shared/airfield';
-import { alignedOrigin, apronGrid, gridAt, gridById, gridLabel, gridPoint, gridsFor, snapToGrid } from '@shared/constructionGrid';
+import { alignedOrigin, apronGrid, gridAt, gridById, gridLabel, gridPoint, gridsFor, snapToGrid, terminalGrids } from '@shared/constructionGrid';
+import { cornerWorld, newGrid } from '@shared/terminalOps';
+import type { TerminalGrid } from '@shared/business';
 import { buildTestAirport, ownedSim, run } from './helpers';
 
 /** Asserts a point to a thousandth of a meter. */
@@ -69,6 +71,10 @@ describe('construction grid data', () => {
   it('has a 2 m minor and a 10 m major spacing', () => {
     expect(AIRFIELD.constructionGrid.spacingMinorM).toBe(2);
     expect(AIRFIELD.constructionGrid.spacingMajorM).toBe(10);
+  });
+
+  it('offers a grid within 60 m of its object', () => {
+    expect(AIRFIELD.constructionGrid.showWithinM).toBe(60);
   });
 
   it('rejects a major spacing that is not a multiple of the minor one', () => {
@@ -368,8 +374,8 @@ describe('gridAt', () => {
     expect(gridAt(withApron(), { x: 50, y: 22 }, 4, null)?.id).toBe('taxi:4:0');
   });
 
-  it('offers nothing inside a hole and nothing outside everything', () => {
-    expect(gridAt(withApron(), { x: 70, y: 70 }, 4, null)).toBeNull();
+  it('offers the apron inside a hole and nothing far outside everything', () => {
+    expect(gridAt(withApron(), { x: 70, y: 70 }, 4, null)?.id).toBe('apron:5');
     expect(gridAt(withApron(), { x: 500, y: 500 }, 4, null)).toBeNull();
   });
 
@@ -378,6 +384,127 @@ describe('gridAt', () => {
     const apronG = gridsFor(af).find((g) => g.kind === 'apron') ?? null;
     expect(gridAt(af, { x: 50, y: 22 }, 4, apronG)?.id).toBe('apron:5');
     const taxiG = gridsFor(af).find((g) => g.kind === 'taxiway') ?? null;
-    expect(gridAt(af, { x: 30, y: 70 }, 4, taxiG)?.id).toBe('apron:5');
+    expect(gridAt(af, { x: 30, y: 70 }, 4, taxiG)?.id).toBe('taxi:4:0');
+    expect(gridAt(af, { x: 30, y: 85 }, 4, taxiG)?.id).toBe('taxi:4:0');
+    expect(gridAt(af, { x: 30, y: 120 }, 4, taxiG)?.id).toBe('apron:5');
+  });
+});
+
+/** A one floor building of w by h cells at heading deg, every cell floor. */
+function building(id: number, ox: number, oy: number, deg: number, x0: number, y0: number, w: number, h: number): TerminalGrid {
+  const g = newGrid(id, ox, oy, deg);
+  g.x0 = x0;
+  g.y0 = y0;
+  g.w = w;
+  g.h = h;
+  g.floor = new Uint8Array(w * h).fill(1);
+  return g;
+}
+
+describe('strip bounds', () => {
+  it('bounds a runway by its length and its pavement plus 60 m', () => {
+    const g = gridsFor(airfield())[0];
+    expect([g.alongMinM, g.alongMaxM]).toEqual([0, 1000]);
+    expect(g.acrossMaxM).toBeCloseTo(45 / 2 + 7.5 + 60, 9);
+    expect(g.acrossMinM).toBeCloseTo(-(45 / 2 + 7.5 + 60), 9);
+  });
+
+  it('bounds a taxiway segment by its length and half width plus 60 m', () => {
+    const g = gridsFor(airfield())[1];
+    expect([g.alongMinM, g.alongMaxM]).toEqual([0, 100]);
+    expect(g.acrossMaxM).toBeCloseTo(72.5, 9);
+    expect(g.acrossMinM).toBeCloseTo(-72.5, 9);
+  });
+
+  it('bounds an apron by its ring in the grid frame plus 60 m', () => {
+    const g = apronGrid(apron(3, rotatedRect(500, 700, 100, 40, 30)));
+    if (!g) throw new Error('no grid');
+    expect(g.alongMinM).toBeCloseTo(-60, 6);
+    expect(g.alongMaxM).toBeCloseTo(160, 6);
+    // The ring leaves the first edge on the right of travel, so across is negative.
+    expect(g.acrossMinM).toBeCloseTo(-100, 6);
+    expect(g.acrossMaxM).toBeCloseTo(60, 6);
+  });
+});
+
+describe('terminalGrids', () => {
+  it('builds a heading 90 grid at the logical corner, with bounds in the grid frame', () => {
+    const t = building(2, 300, 400, 90, 0, 0, 10, 5);
+    const [g] = terminalGrids([t]);
+    expect(g.id).toBe('terminal:2');
+    expect(g.kind).toBe('terminal');
+    expect(g.headingDeg).toBe(90);
+    expectPt(g.origin, 300, 400);
+    expect(g.ax).toBeCloseTo(1, 9);
+    expect(g.ay).toBeCloseTo(0, 9);
+    expect(g.cx).toBeCloseTo(0, 9);
+    expect(g.cy).toBeCloseTo(-1, 9);
+    expect(g.lengthM).toBe(20);
+    expect([g.alongMinM, g.alongMaxM]).toEqual([-60, 80]);
+    // Local y runs south at heading 90, opposite to the across axis.
+    expect([g.acrossMinM, g.acrossMaxM]).toEqual([-70, 60]);
+  });
+
+  it('keeps cell corners on nodes at heading 30, with an offset block of cells', () => {
+    const t = building(3, 1000.5, 2000.25, 30, 2, 1, 6, 4);
+    const [g] = terminalGrids([t]);
+    expect(g.headingDeg).toBe(30);
+    expect(g.alongMinM).toBeCloseTo(4 - 60, 9);
+    expect(g.alongMaxM).toBeCloseTo(16 + 60, 9);
+    expect(g.acrossMinM).toBeCloseTo(-10 - 60, 9);
+    expect(g.acrossMaxM).toBeCloseTo(-2 + 60, 9);
+    const corner = cornerWorld(t, 5, 3);
+    const s = snapToGrid(corner, g);
+    expectPt(s.p, corner.x, corner.y);
+    expect([s.i, s.j]).toEqual([5, -3]);
+  });
+
+  it('skips floors above ground and buildings without a floor cell', () => {
+    const up = building(4, 0, 0, 0, 0, 0, 2, 2);
+    up.level = 1;
+    const bare = newGrid(5, 0, 0, 0);
+    expect(terminalGrids([up, bare])).toEqual([]);
+  });
+
+  it('adds terminal grids after the aprons and caches by terminals identity', () => {
+    const af = airfield();
+    const terms = [building(2, 0, 0, 90, 0, 0, 4, 4)];
+    const grids = gridsFor(af, terms);
+    expect(grids.map((g) => g.id)).toEqual(['runway:1', 'taxi:4:0', 'taxi:4:1', 'terminal:2']);
+    expect(gridsFor(af, terms)).toBe(grids);
+    expect(gridsFor(af, [...terms])).not.toBe(grids);
+    expect(gridById(af, 'terminal:2', terms)?.id).toBe('terminal:2');
+    expect(gridLabel(grids[3], af)).toEqual({ name: '#2', segment: null });
+  });
+
+  it('does not change alignedOrigin', () => {
+    const af = airfield();
+    const center = { x: 1050, y: 2000 };
+    const before = alignedOrigin(af, 1041, 2003, 1, 0, center);
+    gridsFor(af, [building(2, 1040, 2002, 90, 0, 0, 20, 10)]);
+    expect(alignedOrigin(af, 1041, 2003, 1, 0, center)).toEqual(before);
+  });
+});
+
+describe('gridAt reach', () => {
+  const af = (): AirfieldPayload => ({ ...EMPTY_AIRFIELD, version: 1, taxiways: [taxiway(4, [{ x: 0, y: 0 }, { x: 100, y: 0 }])] });
+
+  it('takes a taxiway 50 m off its edge and not 70 m off', () => {
+    expect(gridAt(af(), { x: 50, y: 12.5 + 50 }, 4, null)?.id).toBe('taxi:4:0');
+    expect(gridAt(af(), { x: 50, y: 12.5 + 70 }, 4, null)).toBeNull();
+  });
+
+  it('takes the terminal grid near a building and inside it', () => {
+    const terms = [building(2, 300, 300, 90, 0, 0, 10, 10)];
+    expect(gridAt(af(), { x: 310, y: 310 }, 4, null, terms)?.id).toBe('terminal:2');
+    expect(gridAt(af(), { x: 300 - 40, y: 310 }, 4, null, terms)?.id).toBe('terminal:2');
+    expect(gridAt(af(), { x: 300 - 70, y: 310 }, 4, null, terms)).toBeNull();
+  });
+
+  it('keeps the kept grid at 55 m and drops it at 65 m', () => {
+    const a = af();
+    const kept = gridsFor(a)[0];
+    expect(gridAt(a, { x: 50, y: 12.5 + 55 }, 4, kept)).toBe(kept);
+    expect(gridAt(a, { x: 50, y: 12.5 + 65 }, 4, kept)).toBeNull();
   });
 });

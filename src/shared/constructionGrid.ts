@@ -2,6 +2,8 @@ import { AIRFIELD } from '@data/index';
 import { compassVector, type AirfieldPayload, type Apron, type Runway, type Taxiway } from './airfield';
 import { atan2Det, TWO_PI } from './trig';
 import { distToSegment, pointInPolygon, type Pt } from './geom';
+import { TERMINAL_CELL_M, type TerminalGrid } from './business';
+import { cellIndex, gridAxes } from './terminalOps';
 
 /**
  * Construction grid along a runway or a taxiway segment (task T42, R1).
@@ -13,12 +15,15 @@ import { distToSegment, pointInPolygon, type Pt } from './geom';
  */
 
 const GRID = AIRFIELD.constructionGrid;
+/** How far from its object a grid is offered and drawn. */
+const SHOW_M = GRID.showWithinM;
+const NO_TERMINALS: readonly TerminalGrid[] = [];
 
 /** A snappable grid: an origin, a heading, and the spacing along and across it. */
 export interface ConstructionGrid {
-  /** Stable identity: `runway:<id>`, `taxi:<id>:<segment>` counting the segments from 0, or `apron:<id>`. */
+  /** Stable identity: `runway:<id>`, `taxi:<id>:<segment>` counting the segments from 0, `apron:<id>` or `terminal:<building>`. */
   id: string;
-  kind: 'runway' | 'taxiway' | 'apron';
+  kind: 'runway' | 'taxiway' | 'apron' | 'terminal';
   /** The anchor the grid is built from: threshold A, or the first point of the segment. */
   origin: Pt;
   /** Compass heading of the along axis in whole degrees. */
@@ -35,6 +40,11 @@ export interface ConstructionGrid {
   spacingMajorM: number;
   /** Length of the runway or segment the grid runs along, in meters. */
   lengthM: number;
+  /** Extent of the strip the grid is offered and drawn on, in meters from the origin along (ax, ay) and across (cx, cy). */
+  alongMinM: number;
+  alongMaxM: number;
+  acrossMinM: number;
+  acrossMaxM: number;
 }
 
 /** What a point snapped to a grid becomes. */
@@ -77,6 +87,10 @@ function runwayGrid(r: Runway): ConstructionGrid {
     spacingMinorM: GRID.spacingMinorM,
     spacingMajorM: GRID.spacingMajorM,
     lengthM: r.lengthM,
+    alongMinM: 0,
+    alongMaxM: r.lengthM,
+    acrossMinM: -(r.widthM / 2 + r.shoulderM + SHOW_M),
+    acrossMaxM: r.widthM / 2 + r.shoulderM + SHOW_M,
   };
 }
 
@@ -100,6 +114,10 @@ function segmentGrid(t: Taxiway, index: number): ConstructionGrid | null {
     spacingMinorM: GRID.spacingMinorM,
     spacingMajorM: GRID.spacingMajorM,
     lengthM: len,
+    alongMinM: 0,
+    alongMaxM: len,
+    acrossMinM: -(t.widthM / 2 + SHOW_M),
+    acrossMaxM: t.widthM / 2 + SHOW_M,
   };
 }
 
@@ -123,6 +141,20 @@ export function apronGrid(a: Apron): ConstructionGrid | null {
   const q = ring[(best + 1) % ring.length];
   const ax = (q.x - p.x) / bestLen;
   const ay = (q.y - p.y) / bestLen;
+  let alongMin = Infinity;
+  let alongMax = -Infinity;
+  let acrossMin = Infinity;
+  let acrossMax = -Infinity;
+  for (const v of ring) {
+    const dx = v.x - p.x;
+    const dy = v.y - p.y;
+    const along = dx * ax + dy * ay;
+    const across = dx * ay - dy * ax;
+    alongMin = Math.min(alongMin, along);
+    alongMax = Math.max(alongMax, along);
+    acrossMin = Math.min(acrossMin, across);
+    acrossMax = Math.max(acrossMax, across);
+  }
   return {
     id: `apron:${a.id}`,
     kind: 'apron',
@@ -135,20 +167,77 @@ export function apronGrid(a: Apron): ConstructionGrid | null {
     spacingMinorM: GRID.spacingMinorM,
     spacingMajorM: GRID.spacingMajorM,
     lengthM: bestLen,
+    alongMinM: alongMin - SHOW_M,
+    alongMaxM: alongMax + SHOW_M,
+    acrossMinM: acrossMin - SHOW_M,
+    acrossMaxM: acrossMax + SHOW_M,
   };
 }
 
-/** Per airfield payload and version, so a bumped version rebuilds the grids. */
-const cache = new WeakMap<AirfieldPayload, { version: number; grids: ConstructionGrid[] }>();
+/**
+ * The grid of one building, on its level 0 floor, or null when that floor has no cell. The frame is the
+ * one the terminal painter uses: the origin is logical corner (0, 0), the along axis is the local x axis.
+ * The local y axis points opposite to the across axis (ay, -ax), so the across bounds are mirrored.
+ */
+function terminalGrid(g: TerminalGrid): ConstructionGrid | null {
+  const C = TERMINAL_CELL_M;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let y = g.y0; y < g.y0 + g.h; y++) {
+    for (let x = g.x0; x < g.x0 + g.w; x++) {
+      if (g.floor[cellIndex(g, x, y)] === 0) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxX < minX) return null;
+  const u = gridAxes(g.headingDeg);
+  return {
+    id: `terminal:${g.building}`,
+    kind: 'terminal',
+    origin: { x: g.ox, y: g.oy },
+    headingDeg: g.headingDeg,
+    ax: u.ux,
+    ay: u.uy,
+    cx: u.uy,
+    cy: -u.ux,
+    spacingMinorM: GRID.spacingMinorM,
+    spacingMajorM: GRID.spacingMajorM,
+    lengthM: (maxX - minX + 1) * C,
+    alongMinM: minX * C - SHOW_M,
+    alongMaxM: (maxX + 1) * C + SHOW_M,
+    acrossMinM: -(maxY + 1) * C - SHOW_M,
+    acrossMaxM: -minY * C + SHOW_M,
+  };
+}
+
+/** One grid per building that has a floor cell on level 0, in the order the floors are stored. */
+export function terminalGrids(terminals: readonly TerminalGrid[]): ConstructionGrid[] {
+  const out: ConstructionGrid[] = [];
+  for (const t of terminals) {
+    if (t.level !== 0) continue;
+    const g = terminalGrid(t);
+    if (g) out.push(g);
+  }
+  return out;
+}
+
+/** Per airfield payload: the grids with the version and terminals array they were built from. */
+const cache = new WeakMap<AirfieldPayload, { version: number; terminals: readonly TerminalGrid[]; grids: ConstructionGrid[] }>();
 
 /**
  * The snappable grids of an airfield: one per runway, then one per taxiway segment in the order
- * the taxiways and their points are stored, then one per apron in stored order. The result is cached per airfield payload and version,
- * so the renderer and the tools share one array until `refresh()` bumps the version.
+ * the taxiways and their points are stored, then one per apron in stored order, then one per terminal
+ * building. The result is cached per airfield payload, version and terminals array, so the renderer and
+ * the tools share one array until `refresh()` bumps the version or the terminals change.
  */
-export function gridsFor(af: AirfieldPayload): ConstructionGrid[] {
+export function gridsFor(af: AirfieldPayload, terminals: readonly TerminalGrid[] = NO_TERMINALS): ConstructionGrid[] {
   const cached = cache.get(af);
-  if (cached && cached.version === af.version) return cached.grids;
+  if (cached && cached.version === af.version && cached.terminals === terminals) return cached.grids;
   const grids: ConstructionGrid[] = [];
   for (const r of af.runways) grids.push(runwayGrid(r));
   for (const t of af.taxiways) {
@@ -161,7 +250,8 @@ export function gridsFor(af: AirfieldPayload): ConstructionGrid[] {
     const g = apronGrid(a);
     if (g) grids.push(g);
   }
-  cache.set(af, { version: af.version, grids });
+  for (const g of terminalGrids(terminals)) grids.push(g);
+  cache.set(af, { version: af.version, terminals, grids });
   return grids;
 }
 
@@ -182,43 +272,80 @@ function insideApron(a: Apron, p: Pt): boolean {
   return !(a.holes ?? []).some((h) => pointInPolygon(p.x, p.y, h));
 }
 
-/** Whether the point is in reach of a grid: near the centerline of a runway or taxiway, inside an apron. */
-function gridInReach(g: ConstructionGrid, af: AirfieldPayload, p: Pt, slack: number): boolean {
+/**
+ * Distance from a point to the edge of the object a grid belongs to, in meters. Runway and taxiway: the
+ * centerline distance less the pavement half width (negative on the pavement). Apron: 0 inside the outer
+ * ring, else the distance to it. Terminal: 0 inside the footprint box, else the distance to it.
+ */
+function objectEdgeDist(g: ConstructionGrid, af: AirfieldPayload, p: Pt): number {
   if (g.kind === 'apron') {
     const a = (af.aprons ?? []).find((x) => `apron:${x.id}` === g.id);
-    return a !== undefined && insideApron(a, p);
+    if (!a) return Infinity;
+    if (pointInPolygon(p.x, p.y, a.polygon)) return 0;
+    let d = Infinity;
+    for (let i = 0; i < a.polygon.length; i++) {
+      const q = a.polygon[i];
+      const r = a.polygon[(i + 1) % a.polygon.length];
+      d = Math.min(d, distToSegment(p.x, p.y, q.x, q.y, r.x, r.y));
+    }
+    return d;
+  }
+  if (g.kind === 'terminal') {
+    const dx = p.x - g.origin.x;
+    const dy = p.y - g.origin.y;
+    const along = dx * g.ax + dy * g.ay;
+    const across = dx * g.cx + dy * g.cy;
+    // The strip bounds are the footprint box grown by SHOW_M, so the box is the bounds shrunk by it.
+    const outAlong = Math.max(g.alongMinM + SHOW_M - along, 0, along - (g.alongMaxM - SHOW_M));
+    const outAcross = Math.max(g.acrossMinM + SHOW_M - across, 0, across - (g.acrossMaxM - SHOW_M));
+    return Math.hypot(outAlong, outAcross);
   }
   const d = distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM);
-  return d <= gridReach(g, af) + slack;
+  return d - gridReach(g, af);
+}
+
+/** True when the point is on the pavement of the runway or taxiway the grid runs along, within `slack`. Apron and terminal grids never are. */
+export function gridOnPavement(af: AirfieldPayload, g: ConstructionGrid, p: Pt, slack: number): boolean {
+  if (g.kind !== 'runway' && g.kind !== 'taxiway') return false;
+  return objectEdgeDist(g, af, p) <= slack;
 }
 
 /**
- * The grid a tool offers at a point. The kept grid wins while it is still in reach, so two close grids do
- * not flicker. Otherwise the nearest runway or taxiway centerline in reach wins, and only when none is in
- * reach the first apron whose pavement holds the point. `slack` is the screen scaled margin in meters.
+ * The grid a tool offers at a point. The kept grid wins while its object edge is within showWithinM, so
+ * two close grids do not flicker. Otherwise the nearest runway or taxiway whose pavement holds the point
+ * (within `slack`) wins, then the first apron that holds it, then the grid whose object edge is nearest
+ * within showWithinM, ties in stored order. `slack` is the screen scaled margin in meters.
  */
-export function gridAt(af: AirfieldPayload, p: Pt, slack: number, kept: ConstructionGrid | null): ConstructionGrid | null {
-  if (kept && gridInReach(kept, af, p, slack)) return kept;
-  let best: ConstructionGrid | null = null;
-  let bestD = Infinity;
-  let apronHit: ConstructionGrid | null = null;
-  for (const g of gridsFor(af)) {
-    if (g.kind === 'apron') {
-      if (apronHit === null && gridInReach(g, af, p, slack)) apronHit = g;
-      continue;
+export function gridAt(af: AirfieldPayload, p: Pt, slack: number, kept: ConstructionGrid | null, terminals: readonly TerminalGrid[] = NO_TERMINALS): ConstructionGrid | null {
+  if (kept && objectEdgeDist(kept, af, p) <= SHOW_M) return kept;
+  const grids = gridsFor(af, terminals);
+  let onPavement: ConstructionGrid | null = null;
+  let pavementD = Infinity;
+  let inApron: ConstructionGrid | null = null;
+  let near: ConstructionGrid | null = null;
+  let nearD = Infinity;
+  for (const g of grids) {
+    const d = objectEdgeDist(g, af, p);
+    if (g.kind === 'runway' || g.kind === 'taxiway') {
+      if (d <= slack && d < pavementD) {
+        onPavement = g;
+        pavementD = d;
+      }
+    } else if (g.kind === 'apron' && inApron === null) {
+      const a = (af.aprons ?? []).find((x) => `apron:${x.id}` === g.id);
+      if (a && insideApron(a, p)) inApron = g;
     }
-    const d = distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM);
-    if (d <= gridReach(g, af) + slack && d < bestD) {
-      best = g;
-      bestD = d;
+    if (d <= SHOW_M && d < nearD) {
+      near = g;
+      nearD = d;
     }
   }
-  return best ?? apronHit;
+  return onPavement ?? inApron ?? near;
 }
 
 /** The grid with this id in the airfield's current grids, or null when there is none. */
-export function gridById(af: AirfieldPayload, id: string): ConstructionGrid | null {
-  return gridsFor(af).find((g) => g.id === id) ?? null;
+export function gridById(af: AirfieldPayload, id: string, terminals: readonly TerminalGrid[] = NO_TERMINALS): ConstructionGrid | null {
+  return gridsFor(af, terminals).find((g) => g.id === id) ?? null;
 }
 
 /** World position of a grid node. The origin is the node (0, 0). */
@@ -264,6 +391,7 @@ export interface GridLabel {
  */
 export function gridLabel(g: ConstructionGrid, af: AirfieldPayload): GridLabel {
   const [, idText, segText] = g.id.split(':');
+  if (g.kind === 'terminal') return { name: `#${idText}`, segment: null };
   if (g.kind === 'apron') {
     const a = af.aprons.find((x) => String(x.id) === idText);
     return { name: a?.name ?? `#${idText}`, segment: null };
@@ -293,7 +421,7 @@ export function alignedOrigin(af: Pick<AirfieldPayload, 'runways' | 'taxiways' |
   let best: ConstructionGrid | null = null;
   let bestD = Infinity;
   for (const g of gridsFor(af as AirfieldPayload)) {
-    if (g.kind === 'apron') continue;
+    if (g.kind === 'apron' || g.kind === 'terminal') continue;
     if (Math.abs(ux * g.ax + uy * g.ay) < square && Math.abs(ux * g.cx + uy * g.cy) < square) continue;
     const ex = g.origin.x + g.ax * g.lengthM;
     const ey = g.origin.y + g.ay * g.lengthM;
