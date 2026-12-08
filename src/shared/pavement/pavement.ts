@@ -72,6 +72,8 @@ export interface ArmGeom {
 
 export interface FilletGeom {
   f: Fillet;
+  /** The painted centerline curve: `f` itself, except in a two arm bend, where it takes the smaller code's radius as the sim does. */
+  line: Fillet;
   armA: number;
   armB: number;
   /** Half width and shoulder of the turn, from the smaller code of its two arms. */
@@ -231,7 +233,10 @@ function buildNode(n: PaveNode, armsIn: readonly ArmGeom[], k: number): NodeGeom
     const r = AIRFIELD.codes[code].turnRadiusM * k;
     // A turn tighter than its own half width cannot be laid; the arms then meet without one.
     if (r < hw + MIN_RADIUS_MARGIN_M) return;
-    g.fillets.push({ f: fillet(n.x, n.y, A.angle, B.angle, 0, r), armA: i, armB: j, hw, code });
+    const f = fillet(n.x, n.y, A.angle, B.angle, 0, r);
+    // Aircraft drive a bend on the smaller code's radius (`cornerPose`), so the paint follows that curve.
+    const line = arms.length === 2 && code !== smallerCode(A.code, B.code) ? fillet(n.x, n.y, A.angle, B.angle, 0, AIRFIELD.codes[smallerCode(A.code, B.code)].turnRadiusM * k) : f;
+    g.fillets.push({ f, line, armA: i, armB: j, hw, code });
   };
   if (arms.length === 2) {
     const th = wrapAngle(arms[1].angle - arms[0].angle);
@@ -255,7 +260,7 @@ function buildNode(n: PaveNode, armsIn: readonly ArmGeom[], k: number): NodeGeom
     g.kind = 'bend';
     const td = g.fillets[0].f.td;
     for (const a of arms) {
-      a.start = td;
+      a.start = g.fillets[0].line.td;
       a.reach = td;
     }
     return g;
@@ -788,7 +793,7 @@ export function buildPavement(graph: PaveGraph, trims: ReadonlyMap<string, EndTr
       const ea = edgeById.get(g.arms[f.armA].edge);
       const eb = edgeById.get(g.arms[f.armB].edge);
       if (!ea || !eb || !isPavedSurface(ea.surface) || !isPavedSurface(eb.surface)) continue;
-      out.centerlines.push({ pts: filletLine(f.f), closed: ea.closed && eb.closed, outlined: ea.surface === 'concrete' || eb.surface === 'concrete' });
+      out.centerlines.push({ pts: filletLine(f.line), closed: ea.closed && eb.closed, outlined: ea.surface === 'concrete' || eb.surface === 'concrete' });
     }
     if (g.kind === 'junction') out.signs.push(...junctionSigns(g, edgeById));
   }

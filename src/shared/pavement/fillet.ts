@@ -72,6 +72,9 @@ export function arcPoints(cx: number, cy: number, r: number, a0: number, sweep: 
   return out;
 }
 
+/** Arc point spacing of a taxiway bend, shared by the taxi network and the paint so both follow one curve. */
+export const TAXI_BEND_STEP_M = 1;
+
 /** Bends this close to straight keep their vertex, as in `nodeGeometry`. */
 const STRAIGHT_TOL = (1 * PI) / 180;
 

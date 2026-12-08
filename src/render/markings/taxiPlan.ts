@@ -2,6 +2,8 @@ import { apronContains } from '@shared/apronGeom';
 import { AIRFIELD, PAINT, SURFACE_SPEC } from '@data/index';
 import { compassVector, type AirfieldPayload, type Apron, type Runway, type Surface, type Taxiway } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
+import { roundCorners, TAXI_BEND_STEP_M } from '@shared/pavement/fillet';
+import { taxiBendRadius } from '@shared/standFork';
 import { taxiGraph } from '@shared/pavement/fromAirfield';
 import { padCurve } from '@shared/turnPad';
 import { buildPavement, isPavedSurface, type EndTrim, type Sign } from '@shared/pavement/pavement';
@@ -123,46 +125,6 @@ function arc(cx: number, cy: number, r: number, a0: number, a1: number): Pt[] {
     const a = a0 + (d * i) / n;
     out.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
   }
-  return out;
-}
-
-/** Rounds the corners of a polyline with arcs. A corner turning less than 8 degrees is left alone. */
-export function smoothCorners(pts: readonly Pt[], radius: number): Pt[] {
-  if (pts.length < 3) return pts.map((p) => ({ x: p.x, y: p.y }));
-  const out: Pt[] = [{ x: pts[0].x, y: pts[0].y }];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const c = pts[i + 1];
-    const l0 = len(b.x - a.x, b.y - a.y);
-    const l1 = len(c.x - b.x, c.y - b.y);
-    if (l0 === 0 || l1 === 0) continue;
-    const d0 = { x: (b.x - a.x) / l0, y: (b.y - a.y) / l0 };
-    const d1 = { x: (c.x - b.x) / l1, y: (c.y - b.y) / l1 };
-    const cross = d0.x * d1.y - d0.y * d1.x;
-    const dot = d0.x * d1.x + d0.y * d1.y;
-    const turn = Math.atan2(Math.abs(cross), dot);
-    if (turn < (8 * Math.PI) / 180) {
-      out.push({ x: b.x, y: b.y });
-      continue;
-    }
-    let t = radius * Math.tan(turn / 2);
-    const lim = 0.45 * Math.min(l0, l1);
-    let r = radius;
-    if (t > lim) {
-      t = lim;
-      r = t / Math.tan(turn / 2);
-    }
-    const p0 = { x: b.x - d0.x * t, y: b.y - d0.y * t };
-    const p1 = { x: b.x + d1.x * t, y: b.y + d1.y * t };
-    const sign = cross > 0 ? 1 : -1;
-    // Centre lies on the inside of the turn.
-    const cx = p0.x + -d0.y * sign * r;
-    const cy = p0.y + d0.x * sign * r;
-    out.push(...arc(cx, cy, r, Math.atan2(p0.y - cy, p0.x - cx), Math.atan2(p1.y - cy, p1.x - cx)));
-  }
-  const last = pts[pts.length - 1];
-  out.push({ x: last.x, y: last.y });
   return out;
 }
 
@@ -488,8 +450,8 @@ export function buildPlan(af: AirfieldPayload): Plan {
   const plan = emptyPlan();
   const cum = new Map<number, number[]>();
   for (const t of af.taxiways) {
-    const R = AIRFIELD.codes[t.code].turnRadiusM;
-    const sm = smoothCorners(t.points, R);
+    // The same rounded line the taxi network drives, so the paint and the aircraft share one curve.
+    const sm = roundCorners(t.points, taxiBendRadius(t.code, t.widthM), TAXI_BEND_STEP_M);
     plan.smooth.set(t.id, sm);
     cum.set(t.id, cumulative(sm));
   }

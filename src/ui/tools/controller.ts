@@ -33,11 +33,12 @@ import { ROT_STEP, cellAtWorld, cellIndex, fixtureAnchor, fixtureCells, floorBou
 import { bagNodeAt } from '../standInspector';
 import { checkPolygon, checkStrip, estimateStripCost, polygonArea, unownedParcelsUnder, type BuildContext, type Problem } from '@shared/validate';
 import type { Command } from '@sim/commands';
-import { planFor, smoothCorners } from '@render/markings/taxiPlan';
+import { planFor } from '@render/markings/taxiPlan';
 import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type TaxiNode } from '@shared/pavement/snap';
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
-import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
+import { standLeadTaxiways, taxiBendRadius, taxiLanes } from '@shared/standFork';
+import { roundCorners, TAXI_BEND_STEP_M } from '@shared/pavement/fillet';
 import { snapStand, snapStandRow, type StandSnap } from '@shared/standSnap';
 import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
@@ -1617,7 +1618,7 @@ export class ToolController {
     let problem: Problem | null = null;
     if (pts.length >= 2) {
       // Corners are rounded as they will be built, so the preview matches the pavement.
-      shapes.unshift({ k: 'strip', pts: smoothCorners(pts, AIRFIELD.codes[st.code].turnRadiusM), w: width });
+      shapes.unshift({ k: 'strip', pts: roundCorners(pts, taxiBendRadius(st.code, width), TAXI_BEND_STEP_M), w: width });
       problem = this.landProblem({ pts, widthM: width });
       if (!problem && prev && Math.hypot(q.x - prev.x, q.y - prev.y) < TAXI_TOOL.minNodeGapM) problem = { code: 'segmentTooShort', args: { min: TAXI_TOOL.minNodeGapM } };
     }
