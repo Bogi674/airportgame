@@ -226,7 +226,7 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | R6-13 | Screenshot scenarios per render |  | all R6 | done 20d7f9d |
 | PL1 | Stand lead in on a taxiway bend: the fork arcs and centerline follow the real taxiway instead of a straight tangent at the hit point (owner 2026-11-26) |  |  | done dc7951e ae6911d e66902a 0f13a77 |
 | PL2 | Stand snap on an apron: apron edge, construction grid and the next stand (owner 2026-11-26) |  | T42 | done ddf514b 7920ce0 |
-| PL3 | Edge grids: taxiways, runways, aprons and terminals show a snap grid strip on each side once the cursor is within 60 m; the apron rectangle snaps to them (owner 2026-11-26) |  | T42 | todo |
+| PL3 | Edge grids: taxiways, runways, aprons and terminals show a snap grid strip on each side once the cursor is within 60 m; the apron rectangle snaps to them (owner 2026-11-26) |  | T42 | doing |
 
 ## 5. Out of MVP 1
 
