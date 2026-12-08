@@ -122,9 +122,10 @@
   "taxiwayTool": { "snapRadiusM": 20, "minNodeGapM": 15, "angleStepDeg": 15, "angleTolDeg": 3, "squareTolDeg": 6 },
   "snapTool": { "note": "Snapping of the runway, apron and stand tools (T70). The radius is in screen pixels with a floor in meters. A press that moves further than dragStartPx before the release is a drag.", "radiusPx": 16, "minRadiusM": 8, "dragStartPx": 8 },
   "constructionGrid": {
-    "note": "Snappable construction grid along a runway or taxiway segment (T42). spacingMinorM is the distance between neighbouring nodes, spacingMajorM the distance between the highlighted lines, which must be a whole multiple of it.",
+    "note": "Snappable construction grid along a runway or taxiway segment (T42). spacingMinorM is the distance between neighbouring nodes, spacingMajorM the distance between the highlighted lines, which must be a whole multiple of it. Grids are offered and drawn as a strip within showWithinM of their object.",
     "spacingMinorM": 2,
-    "spacingMajorM": 10
+    "spacingMajorM": 10,
+    "showWithinM": 60
   },
   "obstacleSurfaces": {
     "note": "Simplified ICAO Annex 14 surfaces. The approach surface starts startM before the threshold with innerEdgeM width, widens by divergence each side and rises at slope over lengthM. The transitional surface rises at transitionalSlope from the strip edge up to transitionalTopM. Cover heights stand on terrain the player does not own; owned land is cleared.",

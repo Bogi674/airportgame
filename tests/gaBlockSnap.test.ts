@@ -187,4 +187,16 @@ describe('GA block snap', () => {
     expect(cmd.x + d.x * GA_BLOCK_BACK_M).toBeCloseTo(first.x, 0);
     expect(cmd.y + d.y * GA_BLOCK_BACK_M).toBeCloseTo(first.y, 0);
   });
+
+  it('snaps a free GA block to a node of the apron grid when no flush or row snap applies', () => {
+    const big = { ...apron200, polygon: [{ x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 2000, y: 2000 }, { x: 0, y: 2000 }] } as Apron;
+    const { c, sent } = harness({ ...EMPTY_AIRFIELD, version: 1, aprons: [big] });
+    useToolStore.getState().set({ snapMode: { gaBlock: 'grid' } });
+    c.move({ x: 1001.3, y: 1003.7 }, none);
+    c.up({ x: 1001.3, y: 1003.7 }, none);
+    const cmd = sent.at(-1);
+    if (cmd?.type !== 'buildGaBlock') throw new Error('no block sent');
+    expect(cmd.x % 2).toBeCloseTo(0, 6);
+    expect(cmd.y % 2).toBeCloseTo(0, 6);
+  });
 });

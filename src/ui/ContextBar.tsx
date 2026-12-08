@@ -15,6 +15,8 @@ interface Props {
 /** Name of one grid in the picker: the runway or taxiway it belongs to, and its segment when there are several. */
 function gridText(g: ConstructionGrid, af: AirfieldPayload): string {
   const l = gridLabel(g, af);
+  if (g.kind === 'terminal') return tFormat('grid.terminal', { name: l.name });
+  if (g.kind === 'apron') return l.name.startsWith('#') ? tFormat('grid.apron', { name: l.name }) : l.name;
   return l.segment === null ? tFormat(g.kind === 'runway' ? 'grid.runway' : 'grid.taxiway', { name: l.name }) : tFormat('grid.taxiSegment', { name: l.name, n: l.segment });
 }
 
@@ -22,7 +24,8 @@ function gridText(g: ConstructionGrid, af: AirfieldPayload): string {
 function GridStatus({ tool }: { tool: Tool }) {
   const s = useToolStore();
   const af = useGameStore((g) => g.airfield);
-  const offered = s.gridId === null ? null : gridsFor(af).find((g) => g.id === s.gridId) ?? null;
+  const terminals = useGameStore((g) => g.terminalGrids);
+  const offered = s.gridId === null ? null : gridsFor(af, terminals).find((g) => g.id === s.gridId) ?? null;
   const live: SnapMode = s.altHeld ? 'free' : snapModeOf(s.snapMode, tool);
   return (
     <span data-testid="snap-mode-label" style="color:var(--ink-2);font-size:11px">

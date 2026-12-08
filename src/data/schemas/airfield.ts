@@ -54,7 +54,7 @@ export const airfieldCodesSchema = z
     /** Snapping of the other drawing tools and the drag threshold (task T70). */
     snapTool: z.strictObject({ note: z.string(), radiusPx: z.number().positive(), minRadiusM: z.number().positive(), dragStartPx: z.number().positive() }),
     /** Construction grid along a runway or taxiway (task T42). */
-    constructionGrid: z.strictObject({ note: z.string(), spacingMinorM: z.number().positive(), spacingMajorM: z.number().positive() }),
+    constructionGrid: z.strictObject({ note: z.string(), spacingMinorM: z.number().positive(), spacingMajorM: z.number().positive(), showWithinM: z.number().positive() }),
     /** Approach and transitional surfaces (docs/GAME_DESIGN.md section 6, clearances). */
     obstacleSurfaces: z.strictObject({
       note: z.string(),
@@ -357,6 +357,20 @@ export const paintSchema = z.strictObject({
     tankEdge: hexColor,
     tankFill: positive,
     doorCount: z.number().int().positive(),
+  }),
+  /** Terminal roof look at low zoom (R6-12b): drawn instead of the cutaway at or below `maxScale`. */
+  terminalRoof: z.strictObject({
+    maxScale: positive,
+    fill: hexColor,
+    edge: hexColor,
+    edgeM: positive,
+    band: hexColor,
+    bandM: positive,
+    skylight: hexColor,
+    skylightRowEveryCells: z.number().int().positive(),
+    skylightWidthM: positive,
+    skylightDashM: positive,
+    skylightGapM: positive,
   }),
   /** Ground handling depot look (T60). */
   depot: z.strictObject({

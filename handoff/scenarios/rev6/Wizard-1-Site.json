@@ -1,0 +1,22 @@
+{
+  "menu": true,
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "actions": [
+    {
+      "tool": "menu-new"
+    },
+    {
+      "wait": 2500
+    },
+    {
+      "wait": 600
+    },
+    {
+      "shot": "wizard-1"
+    }
+  ],
+  "dpr": 2
+}

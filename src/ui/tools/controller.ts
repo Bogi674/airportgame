@@ -44,7 +44,7 @@ import { runwayWorksDays } from '@shared/surfaceRules';
 import { padArea, padCurve, padPolygon, padValue } from '@shared/turnPad';
 import { previewPenetrations, surfaceOutlines, type Penetration } from '@shared/obstacles';
 import { typeOutlines } from '@render/markings/standLayout';
-import { gridById, gridsFor, snapToGrid, type ConstructionGrid } from '@shared/constructionGrid';
+import { gridAt, gridById, gridOnPavement, snapToGrid, type ConstructionGrid } from '@shared/constructionGrid';
 import { towerBuildCost } from '@shared/towerBudget';
 import { towerBlocked, towersOverlap } from '@shared/towerGeom';
 import { formatMoney, formatNumber } from '../format';
@@ -746,37 +746,20 @@ export class ToolController {
     if (mods.alt) return null;
     if (!GRID_TOOLS.includes(st.tool)) return null;
     if (snapModeOf(st.snapMode, st.tool) !== 'grid') return null;
-    return gridById(this.af, st.gridId ?? '');
+    return gridById(this.af, st.gridId ?? '', useGameStore.getState().terminalGrids);
+  }
+
+  /** The heading a grid gives a placed object at this point: its own on the pavement it runs along, else null (position snap only). */
+  private gridHeadingAt(g: ConstructionGrid | null, p: Pt): number | null {
+    return g && gridOnPavement(this.af, g, p, Math.max(4, 8 / this.deps.zoom())) ? g.headingDeg : null;
   }
 
   /**
-   * The runway or taxiway segment grid under the cursor, measured to the centerline against half
-   * the pavement width plus shoulder and a screen scaled margin, so any point on the pavement counts.
-   * It cannot reuse `pickObject`, which biases stands above runways (T42 R2). The nearest centerline wins.
+   * The grid under the cursor: a runway or taxiway centerline within pavement reach, else the apron the
+   * cursor is inside. It cannot reuse `pickObject`, which biases stands above runways (T42 R2).
    */
-  private gridUnder(p: Pt): ConstructionGrid | null {
-    const slack = Math.max(4, 8 / this.deps.zoom());
-    let best: ConstructionGrid | null = null;
-    let bestD = Infinity;
-    for (const g of gridsFor(this.af)) {
-      const d = distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM);
-      if (d <= this.gridReach(g) + slack && d < bestD) {
-        best = g;
-        bestD = d;
-      }
-    }
-    return best;
-  }
-
-  /** Half the pavement width plus shoulder of the object a grid runs along. */
-  private gridReach(g: ConstructionGrid): number {
-    const [, idText] = g.id.split(':');
-    if (g.kind === 'runway') {
-      const r = this.af.runways.find((x) => String(x.id) === idText);
-      return r ? r.widthM / 2 + r.shoulderM : 0;
-    }
-    const t = this.af.taxiways.find((x) => String(x.id) === idText);
-    return t ? t.widthM / 2 : 0;
+  private gridUnder(p: Pt, kept: ConstructionGrid | null = null): ConstructionGrid | null {
+    return gridAt(this.af, p, Math.max(4, 8 / this.deps.zoom()), kept, useGameStore.getState().terminalGrids);
   }
 
   /**
@@ -788,16 +771,10 @@ export class ToolController {
   private offerGrid(p: Pt): void {
     const st = useToolStore.getState();
     if (!GRID_TOOLS.includes(st.tool)) return;
-    const kept = st.gridId === null ? null : gridById(this.af, st.gridId);
-    const g = kept && this.gridInReach(kept, p) ? kept : this.gridUnder(p);
+    const kept = st.gridId === null ? null : gridById(this.af, st.gridId, useGameStore.getState().terminalGrids);
+    const g = this.gridUnder(p, kept);
     const id = g ? g.id : null;
     if (id !== st.gridId) st.set({ gridId: id });
-  }
-
-  /** True when the cursor is within the pavement edge plus margin of the grid's centerline. */
-  private gridInReach(g: ConstructionGrid, p: Pt): boolean {
-    const slack = Math.max(4, 8 / this.deps.zoom());
-    return distToSegment(p.x, p.y, g.origin.x, g.origin.y, g.origin.x + g.ax * g.lengthM, g.origin.y + g.ay * g.lengthM) <= this.gridReach(g) + slack;
   }
 
   /**
@@ -884,6 +861,8 @@ export class ToolController {
     const right = { x: -axis.y, y: axis.x };
     const span = STAND_SIZES.small.widthM * count;
     const midAlong = GA_BLOCK_DEPTH_M / 2 - GA_BLOCK_BACK_M;
+    // A block already flush after a grid snap still shows the edge it sits on.
+    let onEdge = false;
     const pick = (offsets: number[], along: boolean): number => {
       let best = 0;
       let bestD = tol;
@@ -897,6 +876,7 @@ export class ToolController {
         if (Math.abs(d) < Math.abs(bestD)) {
           best = d;
           bestD = d;
+          onEdge = true;
         }
       }
       return best;
@@ -904,7 +884,7 @@ export class ToolController {
     const side = pick([-GA_BLOCK_SIDE_M, span + GA_BLOCK_SIDE_M], false);
     const depth = pick([-GA_BLOCK_BACK_M, GA_BLOCK_DEPTH_M - GA_BLOCK_BACK_M], true);
     const slid = { x: x + right.x * side + axis.x * depth, y: y + right.y * side + axis.y * depth };
-    if (side !== 0 || depth !== 0) this.mark = { kind: 'apronEdge', p: slid };
+    if (side !== 0 || depth !== 0 || (onEdge && this.mark?.kind === 'grid')) this.mark = { kind: 'apronEdge', p: slid };
     return slid;
   }
 
@@ -962,8 +942,8 @@ export class ToolController {
    * placed object runs along the grid, else the alignment frame as today (T42 R4).
    */
   private rowHeadingAt(p: Pt, mods: Mods): number {
-    const g = this.snapGrid(mods);
-    if (g) return g.headingDeg;
+    const gh = this.gridHeadingAt(this.snapGrid(mods), p);
+    if (gh !== null) return gh;
     return (((this.frameAt(p) + useToolStore.getState().rowHeading) % 360) + 360) % 360;
   }
 
@@ -2193,7 +2173,7 @@ export class ToolController {
     let half = 0;
     for (const c of footprint0) half = Math.max(half, Math.hypot(c.x - p.x, c.y - p.y));
     const g = this.snapGrid(mods);
-    const frame = g ? g.headingDeg : this.frameAt(p);
+    const frame = this.gridHeadingAt(g, p) ?? this.frameAt(p);
     const lines = this.flushLinesFor({ aprons: true, stands: true, terminals: true, taxiways: true });
     const base = nearestLineHeading(p, lines, this.flushTol() + half, frame) ?? frame;
     return (((Math.round(base + turn)) % 360) + 360) % 360;
@@ -2211,14 +2191,16 @@ export class ToolController {
     const grid = this.snapGrid(mods);
     const q = grid ? this.gridMark(p, grid) : p;
     if (!grid) this.mark = null;
+    // An apron grid snaps the position only: its heading is the longest edge, not a direction the stand must face.
+    const gridHeading = this.gridHeadingAt(grid, p);
     const base = { count: ga ? st.gaCount : 1, spacing: STAND_SIZES[size].widthM, size, ga, surface: pickedStandSurface(st.surface, size), type: ga ? 'remote' : st.standType };
     if (ga) {
-      const at = this.gaPlan(p, q, grid ? grid.headingDeg : null, mods);
+      const at = this.gaPlan(p, q, gridHeading, mods);
       return { ...base, x: at.x, y: at.y, heading: at.heading, leadIn: true };
     }
     // A single stand faces the nearest centerline and slides onto its lead in (docs/DESIGN_REVISION_4.md section 2.2).
     // On the grid it keeps the grid heading unless the player turned it. Beside a built stand it abuts it with the roads lined up.
-    const heading = st.standHeading ?? (grid ? grid.headingDeg : null);
+    const heading = st.standHeading ?? gridHeading;
     const snap = snapStandRow(q, size, this.af.taxiways, this.af.stands, heading);
     if (snap) {
       this.mark = { kind: 'leadIn', p: snap.join, label: this.af.taxiways.find((t) => t.id === snap.taxiwayId)?.name || undefined };
@@ -2396,7 +2378,7 @@ export class ToolController {
     let d = dir;
     if (!d) {
       const grid = this.snapGrid(mods);
-      const v = headingVec(grid ? grid.headingDeg : this.frameAt(from));
+      const v = headingVec(this.gridHeadingAt(grid, from) ?? this.frameAt(from));
       d = { x: v.x, y: v.y };
     }
     return [from, { x: from.x + d.x * GROUND.road.stubM, y: from.y + d.y * GROUND.road.stubM }];

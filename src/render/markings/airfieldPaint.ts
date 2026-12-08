@@ -4,7 +4,7 @@ import { padPolygon } from '@shared/turnPad';
 import { artShiftCells } from '@shared/fixtureGrow';
 import type { Sign } from '@shared/pavement/pavement';
 import type { Pt } from '@shared/geom';
-import type { AirfieldPayload, Runway, Surface } from '@shared/airfield';
+import type { AirfieldPayload, Apron, Runway, Surface } from '@shared/airfield';
 
 import { FIXTURE_FOOTPRINT, FLOOR, fixtureKey, footprintOf, isBaggageFixture, TERMINAL_CELL_M, WALL, type FixtureKey, type TerminalGrid } from '@shared/business';
 import { carouselSize, drawCenter, drawFootprint, dropRampCenter, stagingLaneCenters, type BagDrawNode } from '@shared/baggageNodes';
@@ -18,6 +18,7 @@ import { bakeFixture, drawFixture, type FixtureSprite } from '../sprites/fixture
 import { tierForZoom, type Rot, type Tier } from '../sprites/fixturePlan';
 import type { KitCategory } from '../sprites/fixtureKit';
 import { paintStands } from './standPaint';
+import { paintRoof } from './terminalRoof';
 import { paintTowers } from './towerPaint';
 import { paintBuildings, paintDepots, paintRoadCrossings, paintRoadJunctions, paintRoadLines, paintRoadSurface } from './roadPaint';
 import { pavementColor, planFor, type Area, type HoldMark, type Line, type Plan } from './taxiPlan';
@@ -205,7 +206,7 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   for (const h of plan.holds) paintHold(ctx, h, win);
   for (const r of af.runways) paintRunwayMarks(ctx, r, win);
   paintEdgeLights(ctx, plan, win);
-  for (const g of terminals) paintTerminal(ctx, g, win);
+  for (const g of terminals) paintTerminal(ctx, g, win, af.aprons);
   paintStands(ctx, af, af.stands, win);
   // Junctions again over the stand strips, kept off the taxiway shoulders like the road surface.
   ctx.save();
@@ -1079,7 +1080,7 @@ function paintBagNodes(ctx: Ctx, nodes: readonly BagDrawNode[], tier: 0 | Tier, 
 }
 
 /** Draws one terminal building as a cutaway: floors, walls, doors and fixtures. */
-function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window): void {
+function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window, aprons: readonly Apron[]): void {
   const C = TERMINAL_CELL_M;
   const tier = tierForZoom(win.scale);
   // Cell range under the window.
@@ -1132,6 +1133,11 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window): void {
         if (!filled(cx, cy + 1)) ctx.fillRect(px, py + C, C, w * 1.6);
       }
     }
+  }
+  if (win.scale <= PAINT.terminalRoof.maxScale) {
+    paintRoof(ctx, g, aprons, x0, y0, x1, y1);
+    ctx.restore();
+    return;
   }
   // Floors, merged along rows.
   let any = false;

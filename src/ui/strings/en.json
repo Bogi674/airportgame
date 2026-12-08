@@ -133,6 +133,8 @@
   "grid.runway": "Runway {name}",
   "grid.taxiway": "Taxiway {name}",
   "grid.taxiSegment": "Taxiway {name}, segment {n}",
+  "grid.apron": "Apron {name}",
+  "grid.terminal": "Terminal {name}",
   "opt.code": "Code",
   "opt.surface": "Surface",
   "opt.tier": "Strength",

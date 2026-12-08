@@ -776,3 +776,15 @@ Context: the owner sent a screenshot of passengers standing in rows beside a ban
 | --- | --- |
 | Fix in the sim (PX7 and PX8, save version 52) or smooth only in the renderer | In the sim, PX7 and PX8 together |
 | How a group walks | Loose pairs side by side behind the leader, keeping right |
+
+## 2026-12-07 Remaining MVP 1 tasks run by the crew
+
+Context: the owner asked the crew to run R6-12b, R6-13, PL2 and PL3 in sequence and merge to main when all are green. T38 waits for the owner's 3 hour session and is not part of the run.
+
+| Question | Answer (owner, 2026-12-07) |
+| --- | --- |
+| Trees with a shade side (R6-12b) | Dropped. Forest stays a tinted terrain color |
+| Landside curb canopy (R6-12b) | Waits for the curbside tool in MVP 2 |
+| Cars on roads (R6-12b) | Dropped until landside traffic is a sim system |
+| Terminal roof band (R6-12b) | Below a zoom threshold kept in a data file, the terminal footprint draws as a roof: light fill, a blue band along the airside wall and a dashed skylight row. Zoomed in, the interior shows as today |
+| Apron and terminal grid alignment (PL2, PL3) | Each apron's grid follows its own edges and the terminal grid follows its 2 m cells, both with the 2 m minor and 10 m major spacing. Stands on an apron snap to its grid, and strips show within 60 m of the cursor |
