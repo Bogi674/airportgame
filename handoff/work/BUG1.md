@@ -1,0 +1,26 @@
+# BUG1. Backlog sweep
+
+Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-12-08.
+
+## Slices
+
+| # | Entries | Model | Status |
+| --- | --- | --- | --- |
+| 1 | T57 stand id check, T54 walkRebuild timeout, T67 hold tick setup | Haiku | todo |
+| 2 | PX5 queue line pick | Haiku | todo |
+| 3 | T63 past tense cause | Haiku | todo |
+| 4 | T81 reserved staff and crew share | Haiku | todo |
+| 5 | T84 apron edge dash cut | Haiku | todo |
+| 6 | R6-10 brand color contrast warning | Haiku | todo |
+| 7 | R6-07b rotation control coverage | Haiku | todo |
+| 8 | T77 shot harness fixture placement | Haiku | todo |
+| 9 | T78 baggage stress at 50 stands, baseline update approved | Haiku | todo |
+| 10 | R6-12 planFor under 100 ms | Sonnet | todo |
+| 11 | R6-07b runway Edit price | Haiku | todo |
+| 12 | PL1 and T84 bend: one corner rule for sim and paint | Sonnet | todo |
+| 13 | T67 dwellers off seat cells | Haiku | todo |
+| 14 | T54 queue spots follow the lane footprint | Haiku | todo |
+| 15 | T76 overhead props above walkers | Haiku | todo |
+| 16 | T73 full kit acceptance shot | Haiku | todo |
+| 17 | TIME1 reproduction, fix only if it fails | Sonnet | todo |
+| 18 | T91 reproduction, fix only if it fails | Sonnet | todo |
