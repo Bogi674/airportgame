@@ -309,7 +309,7 @@ export function buildBaggageTerminal(sim: Sim): string[] {
  * points, round robin, so the whole chain carries them by belt and train. `serials` holds the serial booked per stand
  * index, 0 for none. Test traffic cannot do this, as its flights get a stand only when they land. Returns the bags checked in.
  */
-export function bookBagFlights(sim: Sim, typeIdx: number, bagsPerFlight: number, serials: Int32Array): number {
+export function bookBagFlights(sim: Sim, typeIdx: number, bagsPerFlight: number, serials: Int32Array, gapTicks = 20): number {
   const g = sim.business.grids[0];
   if (!g) return 0;
   const drops = sim.baggage.nodesOf(g.id).filter((r) => r.kind === 'drop');
@@ -319,7 +319,7 @@ export function bookBagFlights(sim: Sim, typeIdx: number, bagsPerFlight: number,
   let n = 0;
   for (let s = 0; s < stands.length && s < serials.length; s++) {
     if (serials[s] > 0 && t.flightOfSerial(serials[s]) >= 0) continue;
-    const f = t.scheduleArrival(typeIdx, sim.tick + 50 + s * 20, 0, t.turnaroundTicks(typeIdx), 0);
+    const f = t.scheduleArrival(typeIdx, sim.tick + 50 + s * gapTicks, 0, t.turnaroundTicks(typeIdx), 0);
     if (f < 0) continue;
     t.fStand[f] = stands[s].id;
     serials[s] = t.serialOf(f);

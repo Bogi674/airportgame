@@ -276,6 +276,8 @@ export class Business {
   lostToday = 0;
   /** Passengers of a flight that reached a gate desk in time, set by the sim. Without it no departure passenger flies. */
   boarded: ((f: number) => number) | null = null;
+  /** Cause of a vehicle task the aircraft waits on now, 0 when none. Set by the sim (BUG1). */
+  vehicleWaitNow: (i: number) => number = () => 0;
   /** Called with the index of a terminal grid after it is demolished, set by the sim. */
   gridRemoved: ((index: number) => void) | null = null;
   /** Called with the building id at the end of every successful terminal edit or demolition, set by the sim. */
@@ -1789,6 +1791,7 @@ export class Business {
         eta,
         delayMin: f >= 0 ? Math.round(t.fDelay[f] / TICKS_PER_MINUTE) : 0,
         cause: f >= 0 ? t.fCause[f] : 0,
+        causeNow: f >= 0 ? !isVehicleCause(t.fCause[f]) || this.vehicleWaitNow(i) === t.fCause[f] : true,
         stageKm: f >= 0 ? t.fStage[f] : 0,
         flight: f,
         standId: t.standId[i],
@@ -1812,6 +1815,7 @@ export class Business {
         eta,
         delayMin: Math.round(t.fDelay[f] / TICKS_PER_MINUTE),
         cause: 0,
+        causeNow: true,
         stageKm: t.fStage[f],
         flight: f,
         standId: t.fStand[f],

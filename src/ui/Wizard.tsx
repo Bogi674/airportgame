@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AirportIdentity, GameMode } from '@shared/protocol';
 import { PRESETS, SEASONS, WIND_BINS, type Preset, type SitePayload } from '@shared/site';
-import { BRAND_COLORS, codesFor, onBrandColor } from './airportIdentity';
+import { BRAND_COLORS, brandReadable, codesFor, onBrandColor } from './airportIdentity';
 import { SitePreview } from './SitePreview';
 import { t, tDynamic, tFormat } from './strings';
 import { formatMoneyShort } from './format';
@@ -435,6 +435,11 @@ export function Wizard({ initialMode, preview, onPreview, onStart, onClose }: Pr
                       <input type="color" data-testid="brand-custom" aria-label={t('menu.brandPick')} value={color} onInput={(e) => setColor((e.target as HTMLInputElement).value)} />
                     </label>
                   </div>
+                  {!brandReadable(color) && (
+                    <div data-testid="brand-contrast" role="status" style="font-size:12px;color:var(--warn-text)">
+                      {t('menu.brandLowContrast')}
+                    </div>
+                  )}
                   <div class="wz-logos" role="group" aria-label={t('wiz.logoMark')} title={t('wiz.later')}>
                     {logos.map((l, i) => (
                       <button key={l.icon} class="wz-logo" aria-pressed={i === 0} aria-label={l.label} disabled>

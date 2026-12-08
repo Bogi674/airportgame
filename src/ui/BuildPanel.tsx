@@ -1,4 +1,4 @@
-import { AIRFIELD, BAGGAGE, STAND_SIZES } from '@data/index';
+import { AIRFIELD, BAGGAGE, STAND_PLACEMENT, STAND_SIZES } from '@data/index';
 import { FIXTURE_KEYS } from '@shared/business';
 import { travelatorCost } from '@shared/travelator';
 import { armedItem, Coin, type ArmedItem } from './BuildMenu';
@@ -6,7 +6,7 @@ import { formatMoney } from './format';
 import { Icon } from './icons';
 import { Button, Panel, Segmented, Stat, TitleBar, type Group } from './kit';
 import { PropThumb } from './PropThumb';
-import { GRID_TOOLS, useToolStore, type MovingItem, type TerminalSub, type Tool } from './stores/toolStore';
+import { BLOCK_TURN_DEG, GRID_TOOLS, useToolStore, type MovingItem, type TerminalSub, type Tool } from './stores/toolStore';
 import { noticeText, t, tDynamic } from './strings';
 import { ToolOptions, GridControls } from './ToolOptions';
 import { Thumb } from './thumbs';
@@ -46,6 +46,40 @@ export function rotationOf(s: ReturnType<typeof useToolStore.getState>): Rotatio
   if (s.tSub === 'prop') return { value: s.propRot, set: (q) => s.set({ propRot: q }), testid: 'prop-rotate' };
   if (s.tSub === 'bagNode') return { value: s.bagRot, set: (q) => s.set({ bagRot: q }), testid: 'rotate' };
   if (s.tSub === 'fixture' && hasRotation(s.fixtureId)) return { value: s.fixtureRot, set: (q) => s.set({ fixtureRot: q }), testid: 'rotate' };
+  return null;
+}
+
+/** A heading the panel turns in degrees: its value, whether it follows the nearest line on its own, and the turns. */
+export interface Heading {
+  deg: number;
+  auto: boolean;
+  /** The fine turn in degrees, shown on its button. */
+  fine: number;
+  turn(fine: boolean): void;
+  reset: (() => void) | null;
+}
+
+/** The degree heading of the armed stand, GA block or terminal block, or null for the quarter turn tools. */
+export function headingOf(s: ReturnType<typeof useToolStore.getState>): Heading | null {
+  if (s.tool === 'stands') {
+    const fine = STAND_PLACEMENT.fineStepDeg;
+    return {
+      deg: Math.round(s.standHeading ?? s.standFacing),
+      auto: s.standHeading === null,
+      fine,
+      turn: (isFine) => s.set({ standHeading: (Math.round(s.standHeading ?? s.standFacing) + (isFine ? fine : STAND_PLACEMENT.rotateStepDeg)) % 360 }),
+      reset: () => s.set({ standHeading: null }),
+    };
+  }
+  if (s.tool === 'gaBlock' || (s.tool === 'terminal' && s.tSub === 'foundation')) {
+    return {
+      deg: s.rowHeading,
+      auto: false,
+      fine: BLOCK_TURN_DEG.fine,
+      turn: (isFine) => s.set({ rowHeading: (s.rowHeading + (isFine ? BLOCK_TURN_DEG.fine : BLOCK_TURN_DEG.step)) % 360 }),
+      reset: null,
+    };
+  }
   return null;
 }
 
@@ -89,6 +123,7 @@ export function BuildPanel() {
   const variants = armed?.item.variants;
   const description = s.hint ? tDynamic(s.hint) : armed?.variant ? `${armed.variant.name}, ${armed.variant.fact}` : '';
   const rotation = rotationOf(s);
+  const heading = headingOf(s);
   const stats = keyStats(s);
   const cost = costOf(s, armed);
   const problem = problemText(s.problem);
@@ -110,6 +145,17 @@ export function BuildPanel() {
             <div class="bp-row">
               <Segmented label={t('panel.rotation')} testid="rotation" value={rotation.value} options={([0, 1, 2, 3] as const).map((q) => ({ value: q, label: `${q * 90}°` }))} onChange={rotation.set} />
               <Button kind="secondary" size="sm" icon="redo" testid={rotation.testid} title={t('opt.propRotate')} onClick={() => rotation.set(((rotation.value + 1) % 4) as Quarter)} />
+            </div>
+          </div>
+        )}
+        {!rotation && heading && (
+          <div class="bp-field">
+            <span class="cap">{t('panel.heading')}</span>
+            <div class="bp-row">
+              <span data-testid="heading-value">{`${heading.deg}°`}{heading.auto && ` ${t('panel.headingAuto')}`}</span>
+              <Button kind="secondary" size="sm" icon="redo" testid="heading-turn" title={t('panel.headingTurn')} onClick={() => heading.turn(false)} />
+              <Button kind="secondary" size="sm" testid="heading-fine" title={t('panel.headingFine')} onClick={() => heading.turn(true)}>{`${heading.fine}°`}</Button>
+              {heading.reset && <Button kind="secondary" size="sm" testid="heading-auto" onClick={heading.reset}>{t('panel.headingAuto')}</Button>}
             </div>
           </div>
         )}

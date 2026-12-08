@@ -112,6 +112,7 @@ Also save mid run, restore into a fresh sim, run both on, and compare hashes whe
 1. `npm run dev` in a second terminal.
 2. Copy `handoff/scenarios/example-airport.json` to `handoff/scenarios/<task-id>.json`. Change `commands`, `camera` and `actions`. World coordinates are meters; north is smaller y; headings are compass degrees.
 3. `npm run shot -- handoff/scenarios/<task-id>.json shots/<task-id>`.
+   The terminal tools (fixture included) place in two clicks: the first down and up sets the start point and the second builds, so a scenario sends two down and up pairs on the cell.
 4. Open the PNGs. Compare with the reference sheet. Write the comparison in the work file.
 
 ## R11. Add a terminal fixture

@@ -195,14 +195,19 @@ export class Turnarounds {
     return this.flightOf[i] >= 0 && this.phase[i * N + UNLOAD] === Done;
   }
 
-  /** The cause of a vehicle task waiting now, else the last one waited on, else 0. */
-  blocker(i: number): number {
+  /** The cause of a vehicle task waiting now, 0 when none. */
+  vehicleWaitNow(i: number): number {
     const upgrades = this.vehicles.upgradesOf(i);
     for (let k = 0; k < N; k++) {
       if (this.phase[i * N + k] !== NeedsVehicle) continue;
       return VEHICLE_CAUSE + (k === BOARD ? BUS : kindFor(k, upgrades));
     }
-    return this.lastBlock[i];
+    return 0;
+  }
+
+  /** The cause of a vehicle task waiting now, else the last one waited on, else 0. */
+  blocker(i: number): number {
+    return this.vehicleWaitNow(i) || this.lastBlock[i];
   }
 
   /** Task phases of one aircraft for the inspector: 0 waiting, 1 needs its vehicle, 2 running, 3 done. */

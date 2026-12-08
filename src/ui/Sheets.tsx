@@ -701,7 +701,7 @@ function FlightsSheet() {
                   {r.delayMin > 0 ? ` (+${r.delayMin})` : ''}
                 </td>
                 <td>{eta(r.offBlockMin)}</td>
-                <td data-testid="flight-delay">{delayText(r.cause)}</td>
+                <td data-testid="flight-delay">{delayText(r.cause, r.causeNow)}</td>
               </tr>
             ))}
           </tbody>
@@ -712,10 +712,13 @@ function FlightsSheet() {
 }
 
 /** The delay cause of a flight with its owner, such as "Waiting for the belt loader (airport)", or nothing (T63). */
-export function delayText(cause: number): string {
+export function delayText(cause: number, now = true): string {
   const owner = causeOwner(cause);
   if (owner === null) return '';
-  const what = isVehicleCause(cause) ? tFormat('delay.vehicle', { vehicle: (GSE[cause - VEHICLE_CAUSE]?.name ?? '').toLowerCase() }) : tDynamic(`delay.${cause}`);
+  const vehicle = (GSE[cause - VEHICLE_CAUSE]?.name ?? '').toLowerCase();
+  const what = isVehicleCause(cause)
+    ? tFormat(now ? 'delay.vehicle' : 'delay.vehicleWas', { vehicle })
+    : tDynamic(`delay.${cause}`);
   return tFormat('delay.withOwner', { what, owner: t(owner === 'airline' ? 'delay.owner.airline' : 'delay.owner.airport') });
 }
 

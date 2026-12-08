@@ -9,7 +9,7 @@ import { OPENING_IDS, openingAt } from '@shared/openings';
 import { propAt, propSpec } from '@shared/props';
 import { transitionOf } from '@shared/transitionPads';
 import { movementsPerHour, runwayCapOf } from '@shared/towerBudget';
-import { runwayWorksDays, SURFACE_ORDER, surfaceAllowsCode, surfaceChange } from '@shared/surfaceRules';
+import { runwayEditCost, runwayWorksDays, SURFACE_ORDER, surfaceAllowsCode, surfaceChange } from '@shared/surfaceRules';
 import { formatMoney, formatNumber } from './format';
 import { apronArea } from '@shared/apronGeom';
 import { ACCEPT_COMMERCIAL, APPROACHES, CODES, STAND_UPGRADE, SURFACES, type StandUpgrade, type Approach, type CodeLetter, type PadSide, type PushbackDir, type Runway, type Stand, type Surface, type Taxiway } from '@shared/airfield';
@@ -298,7 +298,7 @@ function RunwayUpgrade({ r, send }: { r: Runway; send(cmd: Command): void }) {
         <ClassHelp />
       </div>
       <div class="bp-foot">
-        <EditWell changed={changed} cashDelta={null} />
+        <EditWell changed={changed} cashDelta={changed && !r.works ? -runwayEditCost(r, code, approach, surface, t3) : null} />
         <div class="bp-btns">
           <Button kind="primary" style="flex:1" testid="rw-apply" disabled={!changed} onClick={apply}>
             {t('inspector.apply')}
@@ -556,6 +556,7 @@ export function ObjectPanel({ send }: Props) {
   const grids = useGameStore((st) => st.terminalGrids);
   const fixturePick = useToolStore((s) => s.fixturePick);
   const propPick = useToolStore((s) => s.propPick);
+  const queueLinePick = useToolStore((s) => s.queueLinePick);
   const openingPick = useToolStore((s) => s.openingPick);
   const building = useToolStore(buildPanelOpen);
   const editSel = useToolStore((s) => s.editSel);
@@ -597,7 +598,9 @@ export function ObjectPanel({ send }: Props) {
     const pGrid = pp ? grids.find((x) => x.id === id) : undefined;
     const pIndex = pp && pGrid ? propAt(pGrid.props, pp.x, pp.y) : -1;
     const picked = pGrid && pIndex >= 0 ? pGrid.props[pIndex]! : null;
-    const target = itemTarget(grids, pick, pp, send);
+    // A picked queue line (PX5) is the selection on its own, like a prop, read from the grid so it follows edits.
+    const qPick = queueLinePick?.building === id ? queueLinePick : null;
+    const target = itemTarget(grids, pick, pp, qPick, send);
     const itemBlock = target && <ItemButtons key={target.key} target={target} prefix="item" />;
     // A picked door or window (T99): size, clear width and swing side, read from the grid so it follows edits.
     const op = openingPick?.building === id ? openingPick : null;
@@ -627,7 +630,18 @@ export function ObjectPanel({ send }: Props) {
     }
     // A picked fixture or prop is the selection on its own (T88): the panel is titled with the item and names the
     // terminal under it, and Show terminal returns to the building.
-    const showTerminal = (): void => useToolStore.getState().set({ fixturePick: null, propPick: null, openingPick: null, pickAt: null });
+    const showTerminal = (): void => useToolStore.getState().set({ fixturePick: null, propPick: null, queueLinePick: null, openingPick: null, pickAt: null });
+    if (qPick && !pick && !pp && target) {
+      return (
+        <SelectShell testid="item-panel" title={target.name} icon="fixture" group="trm">
+          <div style="color:var(--ink-2);font-size:12px">{tFormat('inspector.inTerminal', { id: term.id })}</div>
+          <div data-testid="queue-line-block">{itemBlock}</div>
+          <button data-testid="show-terminal" style="margin-top:8px" onClick={showTerminal}>
+            {t('inspector.showTerminal')}
+          </button>
+        </SelectShell>
+      );
+    }
     const transition = pick && grid && cell >= 0 && fixtureName !== null ? transitionOf(fixtureName, grid.fixtureMode[cell] ?? 0) : null;
     if ((pick && grid && cell >= 0 && fixtureName !== null) || (pp && pGrid && picked)) {
       const title = picked ? (propSpec(picked.asset)?.name ?? picked.asset) : (fixtureLabelAt(grid!, cell, biz.fixtureNames) ?? tDynamic(`fixture.${fixtureId}`));

@@ -34,7 +34,7 @@ import { towerBlocked, towersOverlap } from '@shared/towerGeom';
 import { closestOnSegment, segmentIntersection, type Pt } from '@shared/geom';
 import { arcLengthAt, cutPolyline } from '@shared/polylineCut';
 import { checkPolygon, checkStrip, endpoint, polygonArea, stripGradingCost, type BuildContext, type Problem } from '@shared/validate';
-import { excludedType, isPaved, polylineLength, runwayUnitCost, runwayWorksDays, surfaceAllowsCode, surfaceChange, surfaceRank, tierOf, worksTicks, type RunwayEdit } from '@shared/surfaceRules';
+import { excludedType, isPaved, polylineLength, resurfaceCost, runwayReclassNet, runwayUnitCost, runwayWorksDays, surfaceAllowsCode, surfaceChange, surfaceRank, tierOf, worksTicks, type RunwayEdit } from '@shared/surfaceRules';
 import { snapPolyline, TAXI_TOOL, type SnapHit } from '@shared/pavement/snap';
 import { crossingTooClose, sectionPolylines } from '@shared/pavement/sections';
 import { apronArea, apronContains, type ApronShape, overlaps, touches } from '@shared/apronGeom';
@@ -125,7 +125,6 @@ const MIN_RUNWAY_SEP_M = 100;
 export { REFUND_SHARE };
 /** How far beyond the default a holding position may be moved. */
 const MAX_HOLD_EXTRA_M = 250;
-const APPROACH_FEE: Record<string, number> = { visual: 0, nonPrecision: 250_000, precision: 1_200_000 };
 
 /** Stands whose parked box breaks a taxiway clearance, ascending by id. Old saves can hold such stands, so they are flagged, not removed. */
 function findClearanceBreaches(af: AirfieldPayload): number[] {
@@ -1147,9 +1146,9 @@ export class Airfield {
     const obj = cmd.kind === 'runway' ? this.data.runways.find((x) => x.id === cmd.id) : this.data.aprons.find((x) => x.id === cmd.id);
     if (!obj) return { code: 'nothingThere' };
     if (cmd.kind === 'runway' && (obj as Runway).approach !== 'visual' && !isPaved(cmd.surface)) return { code: 'approachNeedsPaved' };
-    const { pcr, factor } = tierOf(cmd.surface, cmd.tier);
+    const { pcr } = tierOf(cmd.surface, cmd.tier);
     const area = cmd.kind === 'runway' ? (obj as Runway).lengthM * ((obj as Runway).widthM + 2 * (obj as Runway).shoulderM) : polygonArea((obj as Apron).polygon);
-    const cost = Math.round(area * SURFACE_SPEC[cmd.surface].costPerM2 * factor * 0.6);
+    const cost = resurfaceCost(area, cmd.surface, cmd.tier);
     if (cost > cash) return { code: 'insufficientFunds', args: { cost } };
     const o = obj as Runway | Apron;
     if (cmd.kind === 'runway') this.closeForWorks(o as Runway, { ...(o as Runway) }, { surface: cmd.surface }, env);
@@ -1336,10 +1335,8 @@ export class Airfield {
       const problem = checkStrip(ctx, [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }], newFull);
       if (problem) return problem;
     }
-    const unit = runwayUnitCost(r);
-    const areaCost = (newFull - oldFull) * r.lengthM * unit;
-    const fee = APPROACH_FEE[cmd.approach] - APPROACH_FEE[r.approach];
-    const net = Math.round((areaCost > 0 ? areaCost : areaCost * REFUND_SHARE) + (fee > 0 ? fee : fee * REFUND_SHARE));
+    const areaCost = (newFull - oldFull) * r.lengthM * runwayUnitCost(r);
+    const net = runwayReclassNet(r, cmd.code, cmd.approach);
     if (net > cash) return { code: 'insufficientFunds', args: { cost: net } };
     // Connectors that meet the pavement edge move with it.
     const oldEdge = r.widthM / 2 + r.shoulderM;

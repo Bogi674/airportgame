@@ -114,7 +114,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
         controller.up(toWorld(e), { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
         // A picked fixture or prop opens its edit popup at the click (T86).
         const picked = useToolStore.getState();
-        picked.set({ pickAt: picked.fixturePick || picked.propPick ? { x: e.offsetX, y: e.offsetY, maxX: canvas.clientWidth, maxY: canvas.clientHeight } : null });
+        picked.set({ pickAt: picked.fixturePick || picked.propPick || picked.queueLinePick ? { x: e.offsetX, y: e.offsetY, maxX: canvas.clientWidth, maxY: canvas.clientHeight } : null });
         // Parcels are only picked in land mode, so building never selects land by accident.
         if (useGameStore.getState().parcelOverlay && useToolStore.getState().selection === null) onPick(renderer.parcelAt(e.offsetX, e.offsetY));
         else onPick(-1);
@@ -160,7 +160,7 @@ export function MapView({ client, onRenderer, onPick }: Props) {
 
     // The selected outline follows the selection and any change to the airfield.
     const unsubSelection = useToolStore.subscribe((s, prev) => {
-      if (s.selection !== prev.selection || s.fixturePick !== prev.fixturePick || s.propPick !== prev.propPick || s.openingPick !== prev.openingPick) controller.refreshSelection();
+      if (s.selection !== prev.selection || s.fixturePick !== prev.fixturePick || s.propPick !== prev.propPick || s.queueLinePick !== prev.queueLinePick || s.openingPick !== prev.openingPick) controller.refreshSelection();
     });
     const unsubAirfield = useGameStore.subscribe((s, prev) => {
       if (s.airfield !== prev.airfield || s.terminalGrids !== prev.terminalGrids) controller.refreshSelection();

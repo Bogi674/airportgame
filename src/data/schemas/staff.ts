@@ -94,6 +94,7 @@ export const staffSchema = z.strictObject({
   stepMin: positiveInt,
   passEveryMin: positiveInt,
   sampleCap: positiveInt,
+  crewSampleCap: positiveInt,
   roles,
   stations,
   shifts,

@@ -33,11 +33,12 @@ import { ROT_STEP, cellAtWorld, cellIndex, fixtureAnchor, fixtureCells, floorBou
 import { bagNodeAt } from '../standInspector';
 import { checkPolygon, checkStrip, estimateStripCost, polygonArea, unownedParcelsUnder, type BuildContext, type Problem } from '@shared/validate';
 import type { Command } from '@sim/commands';
-import { planFor, smoothCorners } from '@render/markings/taxiPlan';
+import { planFor } from '@render/markings/taxiPlan';
 import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type TaxiNode } from '@shared/pavement/snap';
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
-import { standLeadTaxiways, taxiLanes } from '@shared/standFork';
+import { standLeadTaxiways, taxiBendRadius, taxiLanes } from '@shared/standFork';
+import { roundCorners, TAXI_BEND_STEP_M } from '@shared/pavement/fillet';
 import { snapStand, snapStandRow, type StandSnap } from '@shared/standSnap';
 import { flushLines, flushSnap, nearestLineHeading, type FlushLine, type FlushSources } from '@shared/flushSnap';
 import { runwayWorksDays } from '@shared/surfaceRules';
@@ -52,7 +53,7 @@ import { t, tDynamic, tFormat, type StringKey } from '../strings';
 import { LINE_STEP_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, planQueueLine, queueFronts } from '@shared/queueLines';
 import { useGameStore } from '../stores/gameStore';
 import { fixtureLabelAt } from '../fixtureLabel';
-import { GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
+import { BLOCK_TURN_DEG, GRID_TOOLS, snapModeOf, useToolStore, type AreaBox, type AreaKind, type MovingItem, type Selection, type Tool } from '../stores/toolStore';
 import { askDemolish } from '../stores/demolishStore';
 import { objectDemolish } from '../demolishTargets';
 import { itemTarget } from '../itemActions';
@@ -325,17 +326,29 @@ export class ToolController {
       return;
     }
     // Over a fixture or prop the hover outlines that item, as a click selects only it (T88, T90).
-    const { selection, fixturePick, propPick } = this.pickUnder(p);
+    const { selection, fixturePick, propPick, queueLinePick } = this.pickUnder(p);
     const kind = selection?.kind ?? '';
     const id = selection?.id ?? 0;
+    // A hovered queue line outlines its own strip (PX5), as a click selects only it.
+    const queueItem = this.queueLinePickShapes(queueLinePick);
     const item = selection?.kind === 'terminal' && (propPick || fixturePick) ? this.pickedItemShape(selection.id, fixturePick, propPick) : null;
     // A hovered fixture shows its name (T94), so assigning stands never needs a click per desk.
     const tag = item && fixturePick && !propPick ? this.fixtureTag(fixturePick) : null;
-    const key = item ? `item:${propPick ? `p${propPick.x}:${propPick.y}` : `f${fixturePick?.x}:${fixturePick?.y}`}` : kind ? `${kind}:${id}` : '';
+    const qGrid = queueLinePick ? useGameStore.getState().terminalGrids.find((g) => g.id === queueLinePick.building) : undefined;
+    const key = queueItem && queueLinePick && qGrid ? `item:q${qGrid.id}:${lineAt(qGrid.queueLines, queueLinePick.x, queueLinePick.y)}` : item ? `item:${propPick ? `p${propPick.x}:${propPick.y}` : `f${fixturePick?.x}:${fixturePick?.y}`}` : kind ? `${kind}:${id}` : '';
     if (key === this.hovered) return;
     this.hovered = key;
-    this.deps.setHighlight(item ? (tag ? [item, tag] : [item]) : kind ? this.shapesFor(kind, id) : null, this.selectedShapes());
+    const highlight = queueItem ?? (item ? (tag ? [item, tag] : [item]) : kind ? this.shapesFor(kind, id) : null);
+    this.deps.setHighlight(highlight, this.selectedShapes());
     this.deps.setCursor(kind ? 'pointer' : 'default');
+  }
+
+  /** Strip outline of the queue line at a picked point, or null when no queue line is there. */
+  private queueLinePickShapes(pick: { building: number; x: number; y: number } | null): GhostShape[] | null {
+    if (!pick) return null;
+    const g = useGameStore.getState().terminalGrids.find((x) => x.id === pick.building);
+    const i = g ? lineAt(g.queueLines, pick.x, pick.y) : -1;
+    return g && i >= 0 ? this.queueLineShapes(g, g.queueLines[i]!.pts) : null;
   }
 
   selectedShapes(): GhostShape[] | null {
@@ -346,6 +359,9 @@ export class ToolController {
     if (sel.kind === 'terminal') {
       const opening = this.pickedOpeningShape(sel.id, st.openingPick);
       if (opening) return [opening];
+      // A picked queue line is the selection itself (PX5): only its strip is outlined.
+      const queue = st.queueLinePick?.building === sel.id ? this.queueLinePickShapes(st.queueLinePick) : null;
+      if (queue) return queue;
       const item = this.pickedItemShape(sel.id, st.fixturePick, st.propPick);
       if (item && st.fixturePick && !st.propPick) {
         const tag = this.fixtureTag(st.fixturePick);
@@ -1344,7 +1360,7 @@ export class ToolController {
       return true;
     }
     if ((e.key === 'r' || e.key === 'R') && (st.tool === 'gaBlock' || st.tool === 'terminal')) {
-      st.set({ rowHeading: (st.rowHeading + (e.shiftKey ? 15 : 90)) % 360 });
+      st.set({ rowHeading: (st.rowHeading + (e.shiftKey ? BLOCK_TURN_DEG.fine : BLOCK_TURN_DEG.step)) % 360 });
       this.move(this.cursor, { shift: false, alt: false });
       return true;
     }
@@ -1602,7 +1618,7 @@ export class ToolController {
     let problem: Problem | null = null;
     if (pts.length >= 2) {
       // Corners are rounded as they will be built, so the preview matches the pavement.
-      shapes.unshift({ k: 'strip', pts: smoothCorners(pts, AIRFIELD.codes[st.code].turnRadiusM), w: width });
+      shapes.unshift({ k: 'strip', pts: roundCorners(pts, taxiBendRadius(st.code, width), TAXI_BEND_STEP_M), w: width });
       problem = this.landProblem({ pts, widthM: width });
       if (!problem && prev && Math.hypot(q.x - prev.x, q.y - prev.y) < TAXI_TOOL.minNodeGapM) problem = { code: 'segmentTooShort', args: { min: TAXI_TOOL.minNodeGapM } };
     }
@@ -2235,6 +2251,8 @@ export class ToolController {
     const st = useToolStore.getState();
     const plan = this.standPlan(p, mods);
     this.standFacing = plan.heading;
+    // The panel shows the facing in whole degrees, so it is written only when that number changes.
+    if (Math.round(plan.heading) !== st.standFacing) st.set({ standFacing: Math.round(plan.heading) });
     // The same snapped spot gives the same ghost, so pointer jitter does not redo the pricing and the forks.
     const key = `${this.af.version}|${plan.x.toFixed(2)}|${plan.y.toFixed(2)}|${plan.heading}|${plan.size}|${plan.type}|${plan.surface}|${plan.count}|${plan.ga}|${st.gridId ?? ''}`;
     if (this.standCache && this.standCache.key === key) {
@@ -2546,25 +2564,31 @@ export class ToolController {
    * (a curb road, a stand stop point at the facade) never wins over it. Elsewhere the nearest airfield object, where a
    * stand box already wins over its apron.
    */
-  private pickUnder(p: Pt): { selection: Selection | null; fixturePick: CellPick | null; propPick: CellPick | null; openingPick: OpeningPick | null } {
+  private pickUnder(p: Pt): { selection: Selection | null; fixturePick: CellPick | null; propPick: CellPick | null; openingPick: OpeningPick | null; queueLinePick: CellPick | null } {
     // A door or window on the wall under the cursor wins over what stands beside the wall, and an outer wall has floor on one side only (T99).
     for (const g of useGameStore.getState().terminalGrids) {
       const hit = openingPickAt(g, worldToCell(g, p.x, p.y));
-      if (hit) return { selection: { kind: 'terminal', id: g.id }, fixturePick: null, propPick: null, openingPick: { building: g.id, ...hit } };
+      if (hit) return { selection: { kind: 'terminal', id: g.id }, fixturePick: null, propPick: null, openingPick: { building: g.id, ...hit }, queueLinePick: null };
     }
     const term = this.terminalAt(p);
     if (term === null) {
       const hit = pickObject(this.af, p.x, p.y, Math.max(8, 14 / this.deps.zoom()));
-      return { selection: hit ? { kind: hit.kind, id: hit.id } : null, fixturePick: null, propPick: null, openingPick: null };
+      return { selection: hit ? { kind: hit.kind, id: hit.id } : null, fixturePick: null, propPick: null, openingPick: null, queueLinePick: null };
     }
     const bag = this.bagNodeAt(p);
-    if (bag !== null) return { selection: { kind: 'bagNode', id: bag }, fixturePick: null, propPick: null, openingPick: null };
+    if (bag !== null) return { selection: { kind: 'bagNode', id: bag }, fixturePick: null, propPick: null, openingPick: null, queueLinePick: null };
+    // A queue line under the cursor wins over the prop and fixture beneath it (PX5).
+    const line = this.queueLineUnder(p);
+    if (line) {
+      const [x, y] = this.gridM(line.g, p);
+      return { selection: { kind: 'terminal', id: line.g.id }, fixturePick: null, propPick: null, openingPick: null, queueLinePick: { building: line.g.id, x, y } };
+    }
     // A prop under the cursor wins over the fixture, since the two never share a cell (T85).
     const propHit = this.propUnder(p);
     const pc = propHit ? worldToCell(propHit.g, p.x, p.y) : null;
     const propPick = propHit && pc ? { building: propHit.g.id, x: pc.cx * TERMINAL_CELL_M, y: pc.cy * TERMINAL_CELL_M } : null;
     const fixturePick = propPick ? null : this.fixtureAt(p, term);
-    return { selection: { kind: 'terminal', id: term }, fixturePick, propPick, openingPick: null };
+    return { selection: { kind: 'terminal', id: term }, fixturePick, propPick, openingPick: null, queueLinePick: null };
   }
 
   /** The anchor cell of the fixture under the pointer in one terminal, or null when that cell holds no fixture. */
@@ -2854,11 +2878,11 @@ export class ToolController {
     const hit = this.propUnder(p);
     if (hit) {
       const c = worldToCell(hit.g, p.x, p.y);
-      itemTarget(grids, null, { building: hit.g.id, x: c.cx * TERMINAL_CELL_M, y: c.cy * TERMINAL_CELL_M }, this.deps.send)?.demolish();
+      itemTarget(grids, null, { building: hit.g.id, x: c.cx * TERMINAL_CELL_M, y: c.cy * TERMINAL_CELL_M }, null, this.deps.send)?.demolish();
       return;
     }
     const fx = this.fixtureUnder(p);
-    if (fx) itemTarget(grids, { building: fx.g.id, x: fx.x, y: fx.y }, null, this.deps.send)?.demolish();
+    if (fx) itemTarget(grids, { building: fx.g.id, x: fx.x, y: fx.y }, null, null, this.deps.send)?.demolish();
   }
 
 
@@ -3040,10 +3064,10 @@ export class ToolController {
     const st = useToolStore.getState();
     if (m.kind === 'fixture') {
       this.deps.send({ type: 'moveFixture', building: m.building, x: m.x, y: m.y, toX: t.toX, toY: t.toY, rot: m.rot });
-      st.set({ moving: null, tool: 'select', selection: { kind: 'terminal', id: m.building }, fixturePick: { building: m.building, x: t.toX, y: t.toY }, propPick: null });
+      st.set({ moving: null, tool: 'select', selection: { kind: 'terminal', id: m.building }, fixturePick: { building: m.building, x: t.toX, y: t.toY }, propPick: null, queueLinePick: null });
     } else {
       this.deps.send({ type: 'moveProp', building: m.building, x: m.x, y: m.y, toX: t.toX, toY: t.toY, rot: m.rot });
-      st.set({ moving: null, tool: 'select', selection: { kind: 'terminal', id: m.building }, fixturePick: null, propPick: { building: m.building, x: t.toX + PROP_STEP_M / 2, y: t.toY + PROP_STEP_M / 2 } });
+      st.set({ moving: null, tool: 'select', selection: { kind: 'terminal', id: m.building }, fixturePick: null, propPick: { building: m.building, x: t.toX + PROP_STEP_M / 2, y: t.toY + PROP_STEP_M / 2 }, queueLinePick: null });
     }
     this.lifted = null;
     this.deps.setGhost(null);

@@ -25,12 +25,12 @@ import { aircraftTier, sharpLevel, SpriteCache } from './sprites/aircraftSprite'
 import { People } from './people';
 import { QualityGovernor, type QualityPreset } from './quality';
 import { vehicleBakePpm, vehicleSprite } from './sprites/vehicleSprite';
-import { bandForZoom, ChunkCache, chunkKey, chunkPixelSize, chunkSizeM, chunksPerSide, BAND_RASTER_SCALE, CHUNKS_PER_SIDE, type ChunkEntry } from './chunks';
+import { bandForZoom, ChunkCache, chunkKey, chunkPixelSize, chunkSizeM, chunksPerSide, BAND_RASTER_SCALE, CHUNKS_PER_SIDE, OVERHEAD_KEY_BASE, type ChunkEntry, type ChunkRequester } from './chunks';
 import { buildRamp, overlayMax, rampIndex, withAlpha } from './overlayRamp';
 import { FEEDBACK, traceStrip } from './feedback';
 import { FeedbackPainter, type FeedbackTheme, type MapChip } from './feedbackPaint';
 import { drawZoneOverlay, type ZoneColors } from './zoneOverlay';
-import { ghostFixtureSprite, ghostOpeningSprite, ghostPropSprite, TERMINAL_KIT_PACKS } from './markings/airfieldPaint';
+import { ghostFixtureSprite, ghostOpeningSprite, ghostPropSprite, overheadBandActive, overheadBoundsOf, TERMINAL_KIT_PACKS, type OverheadBounds } from './markings/airfieldPaint';
 import { ensurePacks } from './sprites/fixtureKit';
 import { drawFixture } from './sprites/fixtureSprite';
 import { tierForZoom } from './sprites/fixturePlan';
@@ -228,8 +228,15 @@ export class Renderer {
     if (!ctx) throw new Error('Canvas 2D is not available');
     this.ctx = ctx;
     this.feedback = new FeedbackPainter(ctx);
-    this.baker = createChunkBaker((key, image) => this.chunks.deliver(key, image));
+    this.baker = createChunkBaker((key, image) => {
+      if (key >= OVERHEAD_KEY_BASE) this.overheadChunks.deliver(key - OVERHEAD_KEY_BASE, image);
+      else this.chunks.deliver(key, image);
+    });
     this.chunks = new ChunkCache(this.baker);
+    const overheadRequester: ChunkRequester = {
+      request: (key, band, cx, cy) => this.baker.request(key + OVERHEAD_KEY_BASE, band, cx, cy),
+    };
+    this.overheadChunks = new ChunkCache(overheadRequester, (band, cx, cy) => this.overheadWanted(band, cx, cy));
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
@@ -243,6 +250,22 @@ export class Renderer {
   chunksReady = false;
   /** Reused list of other band chunks drawn under a band that is still baking. */
   private readonly fallbackChunks: ChunkEntry[] = [];
+  /** Overhead layer chunks (T76), drawn above the people. Only chunks under a terminal with overhead props exist. */
+  private readonly overheadChunks: ChunkCache;
+  private overheadBounds: OverheadBounds[] = [];
+  private overheadKitLoaded = false;
+  private lastTerminals: TerminalGrid[] = [];
+  private readonly overheadFallbacks: ChunkEntry[] = [];
+
+  /** True when a chunk of a band overlaps a terminal that has overhead props. */
+  private overheadWanted(band: number, cx: number, cy: number): boolean {
+    if (this.overheadBounds.length === 0 || !overheadBandActive(band)) return false;
+    const size = chunkSizeM(band);
+    for (const b of this.overheadBounds) {
+      if (b.maxX >= cx * size && b.minX <= (cx + 1) * size && b.maxY >= cy * size && b.minY <= (cy + 1) * size) return true;
+    }
+    return false;
+  }
 
   setQualityPreset(p: QualityPreset): void {
     this.governor.setPreset(p);
@@ -272,6 +295,7 @@ export class Renderer {
     this.prevOwner = null;
     this.baker.setSite({ seed: site.seed, heights: site.heights, landClass: site.landClass, parcelId: site.parcelId });
     this.chunks.clear();
+    this.overheadChunks.clear();
     this.overlay = new ParcelOverlay(site);
     if (this.pendingOwner) this.overlay.setOwner(this.pendingOwner);
     this.overlay.setSelected(this.pendingSelected);
@@ -292,7 +316,18 @@ export class Renderer {
 
   setTerminals(terminals: TerminalGrid[]): void {
     this.baker.setTerminals(terminals);
+    this.lastTerminals = terminals;
+    this.overheadBounds = overheadBoundsOf(terminals);
+    if (!this.overheadKitLoaded) {
+      // Which sprites have overhead ops is known once their packs load, so the bounds are computed again then.
+      this.overheadKitLoaded = true;
+      void ensurePacks(TERMINAL_KIT_PACKS).then(() => {
+        this.overheadBounds = overheadBoundsOf(this.lastTerminals);
+        this.overheadChunks.markAllDirty();
+      }, () => undefined);
+    }
     this.chunks.markAllDirty();
+    this.overheadChunks.markAllDirty();
   }
 
   /** Shows rings around aircraft that wait on a reservation or were part of a deadlock. */
@@ -528,6 +563,7 @@ export class Renderer {
     if (curr) this.drawVehicles(prev, curr, alpha, z * c, z * s, -z * s, z * c, e, f);
     if (curr) this.drawAircraft(prev, curr, alpha, z * c, z * s, -z * s, z * c, e, f);
     this.drawPeople(prev, curr, alpha, z * c, z * s, -z * s, z * c, e, f);
+    this.drawOverhead(z * c, z * s, -z * s, z * c, e, f);
     if (this.standStates.length > 0) this.drawStandStates(z * c, z * s, -z * s, z * c, e, f);
   }
 
@@ -1486,6 +1522,35 @@ export class Renderer {
     }
   }
 
+  /** Draws the overhead layer above the people. Chunks with nothing overhead are not held, so nothing draws for them. */
+  private drawOverhead(a: number, b: number, cc: number, d: number, e: number, f: number): void {
+    if (this.overheadBounds.length === 0) return;
+    const cam = this.camera;
+    const band = bandForZoom(cam.zoom * this.dpr);
+    const size = chunkSizeM(band);
+    cam.visibleBounds(this.bounds);
+    const minCx = Math.floor(this.bounds[0] / size);
+    const minCy = Math.floor(this.bounds[1] / size);
+    const maxCx = Math.floor(this.bounds[2] / size);
+    const maxCy = Math.floor(this.bounds[3] / size);
+    const ready = this.overheadChunks.update(band, minCx, minCy, maxCx, maxCy);
+    if (!ready) {
+      const bo = this.bounds;
+      for (const entry of this.overheadChunks.fallbacks(band, this.overheadFallbacks)) {
+        const s = chunkSizeM(entry.band);
+        if (entry.cx * s > bo[2] || (entry.cx + 1) * s < bo[0] || entry.cy * s > bo[3] || (entry.cy + 1) * s < bo[1]) continue;
+        this.drawChunk(entry, a, b, cc, d, e, f);
+      }
+    }
+    const side = chunksPerSide(band);
+    for (let cy = Math.max(0, minCy); cy <= Math.min(side - 1, maxCy); cy++) {
+      for (let cx = Math.max(0, minCx); cx <= Math.min(side - 1, maxCx); cx++) {
+        const entry = this.overheadChunks.get(chunkKey(band, cx, cy));
+        if (entry) this.drawChunk(entry, a, b, cc, d, e, f);
+      }
+    }
+  }
+
   /** Draws one baked chunk with one transform: world meters, chunk origin and raster scale folded in. */
   private drawChunk(entry: ChunkEntry, a: number, b: number, cc: number, d: number, e: number, f: number): void {
     if (!entry.image) return;
@@ -1670,5 +1735,6 @@ export class Renderer {
     this.resizeObserver.disconnect();
     this.baker.dispose();
     this.chunks.dispose();
+    this.overheadChunks.dispose();
   }
 }

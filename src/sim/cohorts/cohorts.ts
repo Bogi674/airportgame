@@ -1,4 +1,4 @@
-import { ARRIVALS, BUSINESS, DEPARTURES, NEEDS, PROFILES, STAND_ACCESS } from '@data/index';
+import { ARRIVALS, BUSINESS, DEPARTURES, NEEDS, PROFILES, STAFF, STAND_ACCESS } from '@data/index';
 import { NEED_COUNT, NEED_KEYS } from '@data/schemas/needs';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, TICKS_PER_MINUTE, ZONE } from '@shared/business';
@@ -844,7 +844,8 @@ export class Cohorts {
   writeSample(views: SnapshotViews): void {
     const s = this.passengers;
     const grids = this.business.grids;
-    const cap = Math.min(PROFILES.sampleCap, SNAPSHOT_PEOPLE_CAPACITY);
+    // Passengers leave the reserved crew and staff shares free (BUG1).
+    const cap = Math.min(PROFILES.sampleCap, SNAPSHOT_PEOPLE_CAPACITY - STAFF.sampleCap - STAFF.crewSampleCap);
     let n = 0;
     for (let q = 0; q < s.hi && n < cap; q++) {
       if (s.mode[q] === PAX_MODE.Free || s.shown[q] === 0) continue;

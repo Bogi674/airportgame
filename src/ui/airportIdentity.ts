@@ -41,6 +41,14 @@ export function onBrandColor(brand: string): string {
   return contrastRatio(brand, '#ffffff') >= contrastRatio(brand, BRAND_INK) ? '#ffffff' : BRAND_INK;
 }
 
+/** WCAG AA minimum for normal text. */
+const MIN_TEXT_CONTRAST = 4.5;
+
+/** Whether the better of the two tag text colors still reaches the WCAG AA minimum on a brand color (BUG1). */
+export function brandReadable(brand: string): boolean {
+  return contrastRatio(brand, onBrandColor(brand)) >= MIN_TEXT_CONTRAST;
+}
+
 /** The identity of a game started before T35: named after its seed, with codes from that name and the first brand color. */
 export function airportFromSeed(seed: string): AirportIdentity {
   const name = `${seed} Airfield`;

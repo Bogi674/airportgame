@@ -5,15 +5,14 @@ import type { MultiPolygon } from './clip';
 import { standBox } from './clearance';
 import type { Pt } from './geom';
 import { standSlot } from './standGeom';
-import { tierOf, unitCost } from './surfaceRules';
+import { REFUND_SHARE, tierOf, unitCost } from './surfaceRules';
 
 /**
  * Apron and stand paving prices, shared by the sim and the build preview so the ghost shows the cash the
  * command will take. Everything here is pure geometry and money; the sim adds ids, names and items.
  */
 
-/** Share of a removed apron piece, or demolished object, that is paid back. */
-export const REFUND_SHARE = 0.25;
+export { REFUND_SHARE };
 
 /** Largest apron the sim accepts after a merge, in square meters. */
 export const MAX_APRON_M2 = 600000;

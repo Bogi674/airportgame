@@ -788,3 +788,15 @@ Context: the owner asked the crew to run R6-12b, R6-13, PL2 and PL3 in sequence 
 | Cars on roads (R6-12b) | Dropped until landside traffic is a sim system |
 | Terminal roof band (R6-12b) | Below a zoom threshold kept in a data file, the terminal footprint draws as a roof: light fill, a blue band along the airside wall and a dashed skylight row. Zoomed in, the interior shows as today |
 | Apron and terminal grid alignment (PL2, PL3) | Each apron's grid follows its own edges and the terminal grid follows its 2 m cells, both with the 2 m minor and 10 m major spacing. Stands on an apron snap to its grid, and strips show within 60 m of the cursor |
+
+## 2026-12-08 BUG1 backlog sweep
+
+| Question | Answer (owner, 2026-12-08) |
+| --- | --- |
+| Scope | Every backlog entry of small or medium size that needs no unbuilt feature, run by the crew |
+| T78 baggage stress at 50 stands, which rewrites `perf-baseline.json` for that scenario | Approved |
+| Entries found fixed (T57 docked vehicles, Phase 3 CI baselines, PX5 group overlap) | Delete from the backlog |
+| T63 cause after the late vehicle docks | Keep it, shown in the past tense ("Was late: fuel truck") |
+| T81 people draw buffer | Reserve a share for staff and crew, kept in a data file; passengers get the rest |
+| R6-13 night tint | Left out; waits for night lighting (Release 1.0) |
+| TIME1 and T91 | Reproduce with a test first; if it keeps failing to reproduce, leave the entry logged |

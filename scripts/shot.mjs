@@ -18,6 +18,7 @@
 //     { "hover": "weather" },                move the mouse over the element with this data-testid
 //     { "tool": "tool-taxiway" },            click the element with this data-testid
 //     { "click": [x, y] }, { "move": [x, y] }, { "down": [x, y] }, { "up": [x, y] },
+//       The terminal tools place in two clicks (the first press only sets the start point), so a fixture needs two down and up pairs on the cell.
 //     { "key": "Enter" }, { "wait": 500 },
 //     { "camera": { "x": 1, "y": 2, "zoom": 3 } },
 //     { "shot": "name", "clip": { "w": 700, "h": 500 } },  clip is centered on the viewport

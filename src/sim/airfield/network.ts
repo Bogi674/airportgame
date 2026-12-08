@@ -1,7 +1,7 @@
 import { CODES, codeIndex, type AirfieldPayload, type CodeLetter, type Surface } from '@shared/airfield';
 import { AIRFIELD } from '@data/index';
 import { atan2Det } from '@shared/trig';
-import { roundCorners } from '@shared/pavement/fillet';
+import { roundCorners, TAXI_BEND_STEP_M } from '@shared/pavement/fillet';
 import { closestOnSegment, segmentIntersection, type Pt } from '@shared/geom';
 import { chooseLanes, nearestOnLines, SNAP_M, standForks, standLeadOut, taxiBendRadius } from '@shared/standFork';
 
@@ -37,8 +37,6 @@ interface Line {
   turnR?: number;
 }
 
-/** Arc point spacing of the bends inside an edge, finer than the 2 m movement samples. */
-const BEND_STEP_M = 1;
 const isStandLine = (l: Line): boolean => l.edgeKind === EdgeKind.StandLeadIn || l.edgeKind === EdgeKind.StandFork || l.edgeKind === EdgeKind.StandLeadOut;
 
 /** Where aircraft hold before a runway entry. */
@@ -522,7 +520,7 @@ export class TaxiNetwork {
       }
       // Bends inside an edge follow the fillet the pavement draws (T84), so aircraft drive the curve
       // instead of the corner point. Nodes stay where they are; only the edge's path changes.
-      if (r.line.turnR !== undefined && r.line.turnR > 0 && r.pts.length > 2) r.pts = roundCorners(r.pts, r.line.turnR, BEND_STEP_M);
+      if (r.line.turnR !== undefined && r.line.turnR > 0 && r.pts.length > 2) r.pts = roundCorners(r.pts, r.line.turnR, TAXI_BEND_STEP_M);
       // Resample every 2 m.
       let total = 0;
       for (let i = 1; i < r.pts.length; i++) total += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].y - r.pts[i - 1].y);

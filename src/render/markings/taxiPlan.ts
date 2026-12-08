@@ -2,6 +2,8 @@ import { apronContains } from '@shared/apronGeom';
 import { AIRFIELD, PAINT, SURFACE_SPEC } from '@data/index';
 import { compassVector, type AirfieldPayload, type Apron, type Runway, type Surface, type Taxiway } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
+import { roundCorners, TAXI_BEND_STEP_M } from '@shared/pavement/fillet';
+import { taxiBendRadius } from '@shared/standFork';
 import { taxiGraph } from '@shared/pavement/fromAirfield';
 import { padCurve } from '@shared/turnPad';
 import { buildPavement, isPavedSurface, type EndTrim, type Sign } from '@shared/pavement/pavement';
@@ -123,46 +125,6 @@ function arc(cx: number, cy: number, r: number, a0: number, a1: number): Pt[] {
     const a = a0 + (d * i) / n;
     out.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
   }
-  return out;
-}
-
-/** Rounds the corners of a polyline with arcs. A corner turning less than 8 degrees is left alone. */
-export function smoothCorners(pts: readonly Pt[], radius: number): Pt[] {
-  if (pts.length < 3) return pts.map((p) => ({ x: p.x, y: p.y }));
-  const out: Pt[] = [{ x: pts[0].x, y: pts[0].y }];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const c = pts[i + 1];
-    const l0 = len(b.x - a.x, b.y - a.y);
-    const l1 = len(c.x - b.x, c.y - b.y);
-    if (l0 === 0 || l1 === 0) continue;
-    const d0 = { x: (b.x - a.x) / l0, y: (b.y - a.y) / l0 };
-    const d1 = { x: (c.x - b.x) / l1, y: (c.y - b.y) / l1 };
-    const cross = d0.x * d1.y - d0.y * d1.x;
-    const dot = d0.x * d1.x + d0.y * d1.y;
-    const turn = Math.atan2(Math.abs(cross), dot);
-    if (turn < (8 * Math.PI) / 180) {
-      out.push({ x: b.x, y: b.y });
-      continue;
-    }
-    let t = radius * Math.tan(turn / 2);
-    const lim = 0.45 * Math.min(l0, l1);
-    let r = radius;
-    if (t > lim) {
-      t = lim;
-      r = t / Math.tan(turn / 2);
-    }
-    const p0 = { x: b.x - d0.x * t, y: b.y - d0.y * t };
-    const p1 = { x: b.x + d1.x * t, y: b.y + d1.y * t };
-    const sign = cross > 0 ? 1 : -1;
-    // Centre lies on the inside of the turn.
-    const cx = p0.x + -d0.y * sign * r;
-    const cy = p0.y + d0.x * sign * r;
-    out.push(...arc(cx, cy, r, Math.atan2(p0.y - cy, p0.x - cx), Math.atan2(p1.y - cy, p1.x - cx)));
-  }
-  const last = pts[pts.length - 1];
-  out.push({ x: last.x, y: last.y });
   return out;
 }
 
@@ -377,11 +339,16 @@ function nearestCenter(af: AirfieldPayload, plan: Plan, p: Pt, reach: number): {
 function apronEdgeRuns(af: AirfieldPayload, plan: Plan, run: readonly Pt[], outlined: boolean): void {
   const reach = Math.max(...Object.values(AIRFIELD.codes).map((c) => c.taxiwayWidthM)) / 2 + 2;
   const beside = run.map((p) => besideEdge(af, plan, p, reach));
-  // Runs of one kind; a run shares its first point with the one before, so the line has no gap.
+  const cut: (Pt | null)[] = run.map((_, i) =>
+    i > 0 && (beside[i].kind !== beside[i - 1].kind || beside[i].surface !== beside[i - 1].surface) ? kindBoundary(af, plan, run[i - 1], run[i], reach) : null,
+  );
+  // Runs of one kind; neighbouring runs meet at their shared boundary point, so the line has no gap.
   let start = 0;
   for (let i = 1; i <= run.length; i++) {
     if (i < run.length && beside[i].kind === beside[start].kind && beside[i].surface === beside[start].surface) continue;
-    const pts = run.slice(start > 0 ? start - 1 : start, i);
+    const head = start > 0 ? cut[start] : null;
+    const tail = i < run.length ? cut[i] : null;
+    const pts = [...(head ? [head] : []), ...run.slice(start, i), ...(tail ? [tail] : [])];
     const kind = beside[start].kind;
     if (pts.length >= 2 && kind === 'solid') plan.edges.push(mkLine(pts, outlined));
     if (pts.length >= 2 && kind === 'dashed') {
@@ -464,12 +431,27 @@ function apronBoundary(af: AirfieldPayload, plan: Plan, a: Pt, b: Pt, reach: num
   return r.kind === 'dashed' ? r : null;
 }
 
+/** Where between two edge line points the kind or surface beside changes, found by bisection. */
+function kindBoundary(af: AirfieldPayload, plan: Plan, a: Pt, b: Pt, reach: number): Pt {
+  const at = (t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const ref = besideEdge(af, plan, a, reach);
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < BOUNDARY_STEPS; k++) {
+    const mid = (lo + hi) / 2;
+    const m = besideEdge(af, plan, at(mid), reach);
+    if (m.kind === ref.kind && m.surface === ref.surface) lo = mid;
+    else hi = mid;
+  }
+  return at((lo + hi) / 2);
+}
+
 export function buildPlan(af: AirfieldPayload): Plan {
   const plan = emptyPlan();
   const cum = new Map<number, number[]>();
   for (const t of af.taxiways) {
-    const R = AIRFIELD.codes[t.code].turnRadiusM;
-    const sm = smoothCorners(t.points, R);
+    // The same rounded line the taxi network drives, so the paint and the aircraft share one curve.
+    const sm = roundCorners(t.points, taxiBendRadius(t.code, t.widthM), TAXI_BEND_STEP_M);
     plan.smooth.set(t.id, sm);
     cum.set(t.id, cumulative(sm));
   }
