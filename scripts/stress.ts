@@ -48,12 +48,15 @@ interface Scenario {
   arrivals?: { type: string; count: number; gapTicks: number; turnTicks: number };
 }
 
+/** Arrivals of the baggage feed spaced like one runway can land them (60 s), so the stands fill instead of diverting. */
+const BAG_ARRIVAL_GAP_TICKS = 600;
+
 const SCENARIOS: Scenario[] = [
   { name: 'small', seed: 'STRESS-SMALL', stands: 8, perHour: 40, budgetMsPerTick: 1 },
   { name: 'medium', seed: 'STRESS-MEDIUM', stands: 20, perHour: 120, budgetMsPerTick: 4, cohortTerminal: true },
   { name: 'large', seed: 'STRESS-LARGE', stands: 30, perHour: 240, budgetMsPerTick: 8 },
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
-  { name: 'baggage20', seed: 'STRESS-BAGGAGE', stands: 20, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
+  { name: 'baggage40', seed: 'STRESS-BAGGAGE', stands: 40, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
   { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minCohorts: 9_000, minPeople: 20_000, arrivals: { type: 'b777_300er', count: 100, gapTicks: 30, turnTicks: 14_000 } },
 ];
@@ -291,7 +294,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
       if (onDuty > peakOnDuty) peakOnDuty = onDuty;
     }
     // Bags are fed and trains counted outside the timed section.
-    if (s.baggageFeed !== undefined && t % 100 === 0) bookBagFlights(sim, bagType, s.baggageFeed, booked);
+    if (s.baggageFeed !== undefined && t % 100 === 0) bookBagFlights(sim, bagType, s.baggageFeed, booked, BAG_ARRIVAL_GAP_TICKS);
     if (s.baggageFeed !== undefined && t % 100 === 0) {
       let trains = 0;
       for (let v = 0; v < sim.gse.active.length; v++) if (sim.gse.active[v] === 1 && sim.gse.kind[v] === TRACTOR) trains++;
@@ -348,10 +351,13 @@ function runScenario(s: Scenario): Record<string, Stat> {
 
 function main(): void {
   const update = process.argv.includes('--update-baseline');
+  // --only=a,b runs just those scenarios; with --update-baseline the other baseline entries are kept as they are.
+  const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length).split(',');
+  const scenarios = only ? SCENARIOS.filter((s) => only.includes(s.name)) : SCENARIOS;
   const results: Result = {};
   let failed = false;
 
-  for (const s of SCENARIOS) {
+  for (const s of scenarios) {
     results[s.name] = runScenario(s);
   }
 
@@ -359,7 +365,7 @@ function main(): void {
     ? (JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Result)
     : null;
 
-  for (const s of SCENARIOS) {
+  for (const s of scenarios) {
     const r = results[s.name];
     console.log(`\nScenario ${s.name}: ${s.stands} stands, ${s.perHour} flights per hour, ${s.ticks ?? TICKS} ticks, budget ${s.budgetMsPerTick} ms/tick`);
     console.log(`  ${peaks[s.name]}`);
@@ -402,7 +408,7 @@ function main(): void {
   }
 
   if (update || !baseline) {
-    writeFileSync(BASELINE_PATH, JSON.stringify(results, null, 2) + '\n');
+    writeFileSync(BASELINE_PATH, JSON.stringify(only && baseline ? { ...baseline, ...results } : results, null, 2) + '\n');
     console.log(`\nWrote ${BASELINE_PATH}`);
   }
   if (failed) process.exit(1);

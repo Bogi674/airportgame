@@ -14,7 +14,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 | 6 | R6-10 brand color contrast warning | orchestrator | done |
 | 7 | R6-07b rotation control coverage | Haiku | done |
 | 8 | T77 shot harness fixture placement | Haiku | todo |
-| 9 | T78 baggage stress at 50 stands, baseline update approved | Haiku | todo |
+| 9 | T78 baggage stress: 40 stands (50 have no route in the test airport), arrivals 60 s apart, baseline entry replaced | orchestrator | done, rest logged |
 | 10 | R6-12 planFor under 100 ms | Sonnet | todo |
 | 11 | R6-07b runway Edit price | Haiku | todo |
 | 12 | PL1 and T84 bend: one corner rule for sim and paint | Sonnet | todo |
