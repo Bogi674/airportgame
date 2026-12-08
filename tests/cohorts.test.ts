@@ -345,8 +345,6 @@ const BOARD_HOLD_TICKS = gameSecondsToTicks(PROFILES.boardingHoldS);
 const SMALL = AIRCRAFT.findIndex((a) => a.id === 'atr72_600');
 /** Turnaround that lets every passenger of a small aircraft board. */
 const FULL_TURN_TICKS = 50000;
-/** Turnaround that ends while some passengers are at the gate desks, so the push back holds. 2000 since the 16 m security lanes of T74 lengthen the walk airside. */
-const HOLD_TURN_TICKS = 2000;
 const ARRIVE_TICKS = 4000;
 const DEPART_TICKS = 100000;
 const PASSENGERS = LEDGER_CATEGORIES.indexOf('passengers');
@@ -385,6 +383,31 @@ function twoTerminalSim(): Sim {
   const sim = terminalSim(undefined, BUSY);
   expect(buildTestTerminal(sim, { ...BUSY, atc: false, at: { x: 3960, y: 5600 } })).toEqual([]);
   return sim;
+}
+
+const HOLD_TURN_CANDIDATES = [1500, 1750, 2000, 2250, 2500, 2750, 3000, 3500, 4000];
+let holdTurnCache: number | undefined;
+
+/**
+ * Turnaround length that ends while some passengers are at the gate desks, so the push back holds.
+ * The length is found by search, so a change to walk lengths or service times does not break these tests.
+ */
+function holdTurnTicks(): number {
+  if (holdTurnCache !== undefined) return holdTurnCache;
+  for (const candidate of HOLD_TURN_CANDIDATES) {
+    const sim = terminalSim(undefined, BUSY);
+    const f = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, candidate, -1);
+    let held = false;
+    for (let t = 0; t < DEPART_TICKS && !held && sim.traffic.fState[f] !== FlState.Departing; t++) {
+      sim.step();
+      held = holdOf(sim, f) > 0;
+    }
+    if (held) {
+      holdTurnCache = candidate;
+      return candidate;
+    }
+  }
+  throw new Error(`no turnaround of ${HOLD_TURN_CANDIDATES.join(', ')} ticks holds the push back`);
 }
 
 describe('gate lounge (PX3)', () => {
@@ -456,7 +479,7 @@ describe('boarding and departure revenue', () => {
 
   it('passengers at the gate desks hold the push back, at most the hold limit', () => {
     const sim = terminalSim(undefined, BUSY);
-    const f = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, HOLD_TURN_TICKS, -1);
+    const f = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, holdTurnTicks(), -1);
     let maxHold = 0;
     let gateAtHold = -1;
     for (let t = 0; t < DEPART_TICKS && sim.traffic.fState[f] !== FlState.Departing; t++) {
@@ -509,9 +532,9 @@ describe('boarding and departure revenue', () => {
 
   it('two runs from one seed agree at 2000 ticks with a turnaround scheduled', () => {
     const a = terminalSim(undefined, BUSY);
-    a.traffic.scheduleArrival(SMALL, a.traffic.nowTick + 100, 0, HOLD_TURN_TICKS, -1);
+    a.traffic.scheduleArrival(SMALL, a.traffic.nowTick + 100, 0, holdTurnTicks(), -1);
     const b = terminalSim(undefined, BUSY);
-    b.traffic.scheduleArrival(SMALL, b.traffic.nowTick + 100, 0, HOLD_TURN_TICKS, -1);
+    b.traffic.scheduleArrival(SMALL, b.traffic.nowTick + 100, 0, holdTurnTicks(), -1);
     for (let t = 0; t < 2000; t++) {
       a.step();
       b.step();
@@ -522,7 +545,7 @@ describe('boarding and departure revenue', () => {
 
   it('a save taken while a turnaround holds restores and runs to the same hash', () => {
     const a = terminalSim(undefined, BUSY);
-    const f = a.traffic.scheduleArrival(SMALL, a.traffic.nowTick + 100, 0, HOLD_TURN_TICKS, -1);
+    const f = a.traffic.scheduleArrival(SMALL, a.traffic.nowTick + 100, 0, holdTurnTicks(), -1);
     expect(stepUntil(a, () => holdOf(a, f) > 0, DEPART_TICKS)).toBe(true);
     const data: unknown = JSON.parse(JSON.stringify(a.serialize()));
     const b = new Sim(a.seed, OPTIONS);

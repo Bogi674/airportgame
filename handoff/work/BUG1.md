@@ -6,7 +6,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 
 | # | Entries | Model | Status |
 | --- | --- | --- | --- |
-| 1 | T57 stand id check, T54 walkRebuild timeout, T67 hold tick setup | Haiku | todo |
+| 1 | T67 hold ticks found by search; T57 ids already asserted by `expect`, T54 already retried (owner 2026-12-01), both entries dropped | Haiku | done |
 | 2 | PX5 queue line pick | Haiku | todo |
 | 3 | T63 past tense cause | Haiku | todo |
 | 4 | T81 reserved staff and crew share | Haiku | todo |
