@@ -349,17 +349,23 @@ function applyBaseFrame(ctx: OffscreenCanvasRenderingContext2D, ppm: number, pad
   ctx.setTransform(ppm, 0, 0, ppm, padM * ppm, padM * ppm);
 }
 
+/** Parts of a kit asset a bake draws: all of it, everything but the overhead ops, or only the overhead ops. */
+export type FixtureLayer = 'all' | 'base' | 'over';
+
 /**
  * Bakes a kit asset at a zoom tier, placement rotation, pixels per meter and optional livery color. Returns null
- * when the asset's pack is not loaded. Results are cached per key.
+ * when the asset's pack is not loaded. Results are cached per key. The layer splits off the overhead ops so a chunk
+ * pass can draw them above the people.
  */
-export function bakeFixture(assetId: string, tier: Tier, rot: Rot, ppm: number, livery: string | null): FixtureSprite | null {
-  const key = `${assetId}|${tier}|${rot}|${ppm}|${livery ?? ''}`;
+export function bakeFixture(assetId: string, tier: Tier, rot: Rot, ppm: number, livery: string | null, layer: FixtureLayer = 'all'): FixtureSprite | null {
+  const key = `${assetId}|${tier}|${rot}|${ppm}|${livery ?? ''}|${layer}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
 
   const asset = kitAsset(assetId);
   if (asset === undefined) return null;
+  // Overhead ops draw from tier 2 up, so an asset without them has no overhead sprite worth a canvas.
+  if (layer === 'over' && (tier < 2 || !asset.ops.some((op) => 'ov' in op && op.ov === 1))) return null;
   const [wM, hM] = asset.size;
   const padM = SPRITE_PAD_M;
   const canvas = new OffscreenCanvas(Math.ceil((wM + 2 * padM) * ppm), Math.ceil((hM + 2 * padM) * ppm));
@@ -369,10 +375,12 @@ export function bakeFixture(assetId: string, tier: Tier, rot: Rot, ppm: number, 
   const plan = planFixture(asset.ops, tier, rot, ppm, livery);
   applyBaseFrame(ctx, ppm, padM);
   const patterns = patternsFor(ppm);
-  for (const planned of plan.floor) drawPlanned(ctx, planned, ppm, patterns);
-  drawShadows(ctx, plan.shadows, ppm, padM);
-  for (const planned of plan.body) drawPlanned(ctx, planned, ppm, patterns);
-  for (const planned of plan.over) drawPlanned(ctx, planned, ppm, patterns);
+  if (layer !== 'over') {
+    for (const planned of plan.floor) drawPlanned(ctx, planned, ppm, patterns);
+    drawShadows(ctx, plan.shadows, ppm, padM);
+    for (const planned of plan.body) drawPlanned(ctx, planned, ppm, patterns);
+  }
+  if (layer !== 'base') for (const planned of plan.over) drawPlanned(ctx, planned, ppm, patterns);
 
   const sprite: FixtureSprite = { canvas, wM, hM, padM };
   if (cache.size >= CACHE_LIMIT) cache.clear();

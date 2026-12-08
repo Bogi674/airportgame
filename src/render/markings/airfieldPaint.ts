@@ -14,9 +14,9 @@ import { beltRails } from '@shared/queueLines';
 import { BAND_RASTER_SCALE, chunkSizeM } from '../chunks';
 import type { GhostPreview } from '@shared/ghost';
 import type { FixtureWorks } from '@shared/fixtureLevels';
-import { bakeFixture, drawFixture, type FixtureSprite } from '../sprites/fixtureSprite';
+import { bakeFixture, drawFixture, type FixtureLayer, type FixtureSprite } from '../sprites/fixtureSprite';
 import { tierForZoom, type Rot, type Tier } from '../sprites/fixturePlan';
-import type { KitCategory } from '../sprites/fixtureKit';
+import { kitAsset, type KitCategory } from '../sprites/fixtureKit';
 import { paintStands } from './standPaint';
 import { paintRoof } from './terminalRoof';
 import { paintTowers } from './towerPaint';
@@ -94,7 +94,7 @@ export function bagPlacement(n: BagDrawNode): { x: number; y: number; rot: Rot }
 
 const isPaved = (s: Surface): boolean => s === 'asphalt' || s === 'concrete';
 
-interface Window {
+export interface Window {
   minX: number;
   minY: number;
   maxX: number;
@@ -217,6 +217,73 @@ export function paintAirfield(ctx: Ctx, af: AirfieldPayload, terminals: readonly
   paintDepots(ctx, af.depots ?? [], win);
   paintBuildings(ctx, af.buildings ?? [], win);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/** Paints the overhead pass of every terminal into a transparent chunk, drawn above the people (T76). */
+export function paintOverhead(ctx: Ctx, terminals: readonly TerminalGrid[], aprons: readonly Apron[], band: number, cx: number, cy: number): void {
+  const scale = BAND_RASTER_SCALE[band];
+  const size = chunkSizeM(band);
+  const ox = cx * size;
+  const oy = cy * size;
+  const pad = 120;
+  const win: Window = { minX: ox - pad, minY: oy - pad, maxX: ox + size + pad, maxY: oy + size + pad, scale };
+  ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
+  for (const g of terminals) paintTerminal(ctx, g, win, aprons, 'overhead');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/** World rectangle of a terminal that has overhead props, padded so a prop sprite at its edge is inside. */
+export interface OverheadBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const hasOverOps = (asset: string): boolean => kitAsset(asset)?.ops.some((op) => 'ov' in op && op.ov === 1) === true;
+
+/** True when a floor has an overhead prop, or a prop or kit fixture whose sprite has overhead ops. Needs the kit packs loaded to see ops. */
+function hasOverheadItems(g: TerminalGrid): boolean {
+  for (const p of g.props) {
+    const spec = propSpec(p.asset);
+    if ((spec !== undefined && layerOf(spec) === 'overhead') || hasOverOps(p.asset)) return true;
+  }
+  for (let i = 0; i < g.fixture.length; i++) {
+    const f = g.fixture[i];
+    if (f === 0 || g.fixtureRot[i] >= 5) continue;
+    const asset = kitAssetOf(fixtureKey(f), g.fixtureLevel[i]);
+    if (asset !== undefined && hasOverOps(asset)) return true;
+  }
+  return false;
+}
+
+/** Bounds of the terminals that have overhead items. Chunks outside every one need no overhead bake. */
+export function overheadBoundsOf(terminals: readonly TerminalGrid[]): OverheadBounds[] {
+  const out: OverheadBounds[] = [];
+  const C = TERMINAL_CELL_M;
+  for (const g of terminals) {
+    if (!hasOverheadItems(g)) continue;
+    const turn = (g.headingDeg * Math.PI) / 180 - Math.PI / 2;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const b: OverheadBounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const [lx, ly] of [[g.x0, g.y0], [g.x0 + g.w, g.y0], [g.x0 + g.w, g.y0 + g.h], [g.x0, g.y0 + g.h]]) {
+      const x = g.ox + lx * C * cos - ly * C * sin;
+      const y = g.oy + lx * C * sin + ly * C * cos;
+      b.minX = Math.min(b.minX, x - PROP_MARGIN_M);
+      b.minY = Math.min(b.minY, y - PROP_MARGIN_M);
+      b.maxX = Math.max(b.maxX, x + PROP_MARGIN_M);
+      b.maxY = Math.max(b.maxY, y + PROP_MARGIN_M);
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** True when a band bakes terminal detail with props: not at roof scale, and not at the hidden tier 0. */
+export function overheadBandActive(band: number): boolean {
+  const scale = BAND_RASTER_SCALE[band];
+  return scale > PAINT.terminalRoof.maxScale && tierForZoom(scale) !== 0;
 }
 
 /**
@@ -767,21 +834,21 @@ function kitAssetOf(key: FixtureKey, level: number): string | undefined {
 }
 
 /** Baked kit sprite for a fixture id, level and footprint code, or null when its block drawing applies. */
-function kitSpriteAt(f: number, level: number, code: number, tier: 0 | Tier, scale: number): FixtureSprite | null {
+function kitSpriteAt(f: number, level: number, code: number, tier: 0 | Tier, scale: number, layer: FixtureLayer = 'all'): FixtureSprite | null {
   if (tier === 0 || f === 0 || code >= 5) return null;
   const asset = kitAssetOf(fixtureKey(f), level);
   if (asset === undefined) return null;
   const turn = KIT_FLOW_TURN[fixtureKey(f)] ?? 0;
-  return bakeFixture(asset, tier, (((code === 0 ? 0 : KIT_ROT[code - 1]) + turn) % 360) as Rot, scale, null);
+  return bakeFixture(asset, tier, (((code === 0 ? 0 : KIT_ROT[code - 1]) + turn) % 360) as Rot, scale, null, layer);
 }
 
 /** Draws the kit sprites of the fixtures in a cell range at their footprint centers. */
-function paintKitFixtures(ctx: Ctx, g: TerminalGrid, x0: number, y0: number, x1: number, y1: number, tier: 0 | Tier, scale: number): void {
+function paintKitFixtures(ctx: Ctx, g: TerminalGrid, x0: number, y0: number, x1: number, y1: number, tier: 0 | Tier, scale: number, layer: FixtureLayer): void {
   for (let cy = y0; cy <= y1; cy++) {
     for (let cx = x0; cx <= x1; cx++) {
       const i = cellIndex(g, cx, cy);
       const code = g.fixtureRot[i];
-      const sprite = kitSpriteAt(g.fixture[i], g.fixtureLevel[i], code, tier, scale);
+      const sprite = kitSpriteAt(g.fixture[i], g.fixtureLevel[i], code, tier, scale, layer);
       if (sprite === null) continue;
       const body = fixtureBody(g.fixture[i], code, g.fixtureLevel[i], cx, cy);
       const shift = artShiftCells(fixtureKey(g.fixture[i]), g.fixtureLevel[i]) * TERMINAL_CELL_M;
@@ -827,20 +894,21 @@ const PROP_MARGIN_M = 8;
  * Draws the props of a floor (T76) on one layer pass, in placement order: floor layer props under the fixtures, then
  * floor, wall and desktop props, then overhead props. Each sprite sits centered in its footprint, turned by its rot.
  */
-function paintProps(ctx: Ctx, g: TerminalGrid, pass: 'under' | 'body' | 'over', minM: { x: number; y: number }, maxM: { x: number; y: number }, tier: 0 | Tier, scale: number): void {
+function paintProps(ctx: Ctx, g: TerminalGrid, pass: 'under' | 'body' | 'over' | 'overParts', minM: { x: number; y: number }, maxM: { x: number; y: number }, tier: 0 | Tier, scale: number): void {
   if (tier === 0 || g.props.length === 0) return;
   for (const p of g.props) {
     const spec = propSpec(p.asset);
     if (!spec) continue;
     const layer = layerOf(spec);
     const want = layer === 'floorLayer' ? 'under' : layer === 'overhead' ? 'over' : 'body';
-    if (want !== pass) continue;
+    // Overhead parts of the other props draw in the overhead pass ('overParts'); an overhead prop draws whole there.
+    if (pass === 'overParts' ? want === 'over' : want !== pass) continue;
     const r = propRect(p)!;
     const cx = ((r.sx0 + r.sx1) / 2) * PROP_STEP_M;
     const cy = ((r.sy0 + r.sy1) / 2) * PROP_STEP_M;
     if (cx < minM.x - PROP_MARGIN_M || cy < minM.y - PROP_MARGIN_M || cx > maxM.x + PROP_MARGIN_M || cy > maxM.y + PROP_MARGIN_M) continue;
     const rot = KIT_ROT[p.rot];
-    const sprite = bakeFixture(p.asset, tier, rot, scale, null);
+    const sprite = bakeFixture(p.asset, tier, rot, scale, null, pass === 'over' ? 'all' : pass === 'overParts' ? 'over' : 'base');
     if (sprite !== null) drawFixture(ctx, sprite, cx, cy, rot);
   }
 }
@@ -1079,8 +1147,11 @@ function paintBagNodes(ctx: Ctx, nodes: readonly BagDrawNode[], tier: 0 | Tier, 
   }
 }
 
-/** Draws one terminal building as a cutaway: floors, walls, doors and fixtures. */
-function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window, aprons: readonly Apron[]): void {
+/** Which part of a terminal a chunk pass draws: everything under the people, or only what hangs above them. */
+export type TerminalPass = 'floor' | 'overhead';
+
+/** Draws one terminal building as a cutaway: floors, walls, doors and fixtures. The overhead pass draws only overhead props. */
+export function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window, aprons: readonly Apron[], pass: TerminalPass = 'floor'): void {
   const C = TERMINAL_CELL_M;
   const tier = tierForZoom(win.scale);
   // Cell range under the window.
@@ -1104,6 +1175,18 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window, aprons: readonly 
   ctx.save();
   ctx.translate(g.ox, g.oy);
   ctx.rotate((g.headingDeg * Math.PI) / 180 - Math.PI / 2);
+  if (pass === 'overhead') {
+    // The roof look replaces the cutaway at low scale, and props are not drawn there.
+    if (win.scale > PAINT.terminalRoof.maxScale) {
+      const min = { x: x0 * C, y: y0 * C };
+      const max = { x: (x1 + 1) * C, y: (y1 + 1) * C };
+      paintKitFixtures(ctx, g, Math.max(g.x0, x0 - FOOTPRINT_REACH), Math.max(g.y0, y0 - FOOTPRINT_REACH), Math.min(g.x0 + g.w - 1, x1 + FOOTPRINT_REACH), Math.min(g.y0 + g.h - 1, y1 + FOOTPRINT_REACH), tier, win.scale, 'over');
+      paintProps(ctx, g, 'overParts', min, max, tier, win.scale);
+      paintProps(ctx, g, 'over', min, max, tier, win.scale);
+    }
+    ctx.restore();
+    return;
+  }
   // Cleared pad and soft edge darkening so the building looks seated on the ground. Baked into the chunk.
   const at = (cx: number, cy: number): number => cellIndex(g, cx, cy);
   const filled = (cx: number, cy: number): boolean => at(cx, cy) >= 0 && g.floor[at(cx, cy)] > 0;
@@ -1210,9 +1293,8 @@ function paintTerminal(ctx: Ctx, g: TerminalGrid, win: Window, aprons: readonly 
   const propMax = { x: (x1 + 1) * C, y: (y1 + 1) * C };
   paintProps(ctx, g, 'under', propMin, propMax, tier, win.scale);
   paintQueueLines(ctx, g, propMin, propMax, tier, win);
-  paintKitFixtures(ctx, g, fx0, fy0, fx1, fy1, tier, win.scale);
+  paintKitFixtures(ctx, g, fx0, fy0, fx1, fy1, tier, win.scale, 'base');
   paintProps(ctx, g, 'body', propMin, propMax, tier, win.scale);
-  paintProps(ctx, g, 'over', propMin, propMax, tier, win.scale);
   if (g.works) paintFixtureWorks(ctx, g, g.works, win);
   paintStaffDoors(ctx, g, x0, y0, x1, y1, tier, win.scale);
   paintOpenings(ctx, g, x0, y0, x1, y1, tier, win.scale);

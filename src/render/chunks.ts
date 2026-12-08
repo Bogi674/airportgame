@@ -24,10 +24,17 @@ export function chunksPerSide(band: number): number {
 }
 
 const BAND_KEY_BASE: number[] = [];
-for (let b = 0, k = 0; b < BAND_COUNT; b++) {
-  BAND_KEY_BASE.push(k);
-  k += chunksPerSide(b) * chunksPerSide(b);
+let totalKeys = 0;
+for (let b = 0; b < BAND_COUNT; b++) {
+  BAND_KEY_BASE.push(totalKeys);
+  totalKeys += chunksPerSide(b) * chunksPerSide(b);
 }
+
+/**
+ * Keys at or above this ask the bake worker for the overhead layer of a chunk instead of the floor chunk, so the
+ * bake message needs no extra field. The overhead key of a chunk is its chunk key plus this base.
+ */
+export const OVERHEAD_KEY_BASE = totalKeys;
 
 /**
  * Band for a zoom in device pixels per meter (camera zoom times device pixel ratio): the coarsest band
@@ -74,7 +81,11 @@ export class ChunkCache {
   private readonly entries = new Map<number, ChunkEntry>();
   private frame = 0;
 
-  constructor(private readonly requester: ChunkRequester) {}
+  /**
+   * `wanted` limits which chunks the cache holds: a chunk it rejects is never requested and an entry it no longer
+   * accepts is dropped, so a sparse layer allocates nothing for empty chunks.
+   */
+  constructor(private readonly requester: ChunkRequester, private readonly wanted: ((band: number, cx: number, cy: number) => boolean) | null = null) {}
 
   get size(): number {
     return this.entries.size;
@@ -140,6 +151,13 @@ export class ChunkCache {
       for (let cx = x0; cx <= x1; cx++) {
         const key = chunkKey(band, cx, cy);
         let e = this.entries.get(key);
+        if (this.wanted !== null && !this.wanted(band, cx, cy)) {
+          if (e) {
+            closeImage(e.image);
+            this.entries.delete(key);
+          }
+          continue;
+        }
         if (!e) {
           e = { key, band, cx, cy, state: 'pending', dirty: false, image: null, lastUsed: this.frame };
           this.entries.set(key, e);

@@ -1,7 +1,7 @@
 import type { FromBakeMessage, ToBakeMessage } from '@shared/protocol';
-import { chunkPixelSize } from '../chunks';
+import { chunkPixelSize, OVERHEAD_KEY_BASE } from '../chunks';
 import { TerrainBaker } from '../terrain';
-import { paintAirfield, TERMINAL_KIT_PACKS } from '../markings/airfieldPaint';
+import { paintAirfield, paintOverhead, TERMINAL_KIT_PACKS } from '../markings/airfieldPaint';
 import { EMPTY_AIRFIELD, type AirfieldPayload } from '@shared/airfield';
 import type { TerminalGrid } from '@shared/business';
 import { ensurePacks } from '../sprites/fixtureKit';
@@ -41,8 +41,12 @@ scope.onmessage = async (event) => {
     const canvas = new OffscreenCanvas(px, px);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2d context unavailable');
-    ctx.putImageData(terrain.bake(msg.band, msg.cx, msg.cy), 0, 0);
-    paintAirfield(ctx, airfield, terminals, msg.band, msg.cx, msg.cy);
+    if (msg.key >= OVERHEAD_KEY_BASE) {
+      paintOverhead(ctx, terminals, airfield.aprons, msg.band, msg.cx, msg.cy);
+    } else {
+      ctx.putImageData(terrain.bake(msg.band, msg.cx, msg.cy), 0, 0);
+      paintAirfield(ctx, airfield, terminals, msg.band, msg.cx, msg.cy);
+    }
     const bitmap = canvas.transferToImageBitmap();
     scope.postMessage({ type: 'baked', key: msg.key, bitmap }, [bitmap]);
   } catch (err) {

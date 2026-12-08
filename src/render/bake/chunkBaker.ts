@@ -1,8 +1,8 @@
 import BakeWorker from './bakeWorker.ts?worker&inline';
 import type { BakeSite, FromBakeMessage, ToBakeMessage } from '@shared/protocol';
-import { chunkPixelSize, type ChunkRequester } from '../chunks';
+import { chunkPixelSize, OVERHEAD_KEY_BASE, type ChunkRequester } from '../chunks';
 import { TerrainBaker } from '../terrain';
-import { paintAirfield, TERMINAL_KIT_PACKS } from '../markings/airfieldPaint';
+import { paintAirfield, paintOverhead, TERMINAL_KIT_PACKS } from '../markings/airfieldPaint';
 import { EMPTY_AIRFIELD, type AirfieldPayload } from '@shared/airfield';
 import type { TerminalGrid } from '@shared/business';
 import { ensurePacks } from '../sprites/fixtureKit';
@@ -120,8 +120,12 @@ class MainThreadBaker implements ChunkBaker {
       canvas.height = px;
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
-      ctx.putImageData(this.terrain.bake(job.band, job.cx, job.cy), 0, 0);
-      paintAirfield(ctx, this.airfield, this.terminals, job.band, job.cx, job.cy);
+      if (job.key >= OVERHEAD_KEY_BASE) {
+        paintOverhead(ctx, this.terminals, this.airfield.aprons, job.band, job.cx, job.cy);
+      } else {
+        ctx.putImageData(this.terrain.bake(job.band, job.cx, job.cy), 0, 0);
+        paintAirfield(ctx, this.airfield, this.terminals, job.band, job.cx, job.cy);
+      }
       this.deliver(job.key, canvas);
     }
     if (this.queue.length > 0) {

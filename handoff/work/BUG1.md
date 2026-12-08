@@ -20,7 +20,7 @@ Work notes, deleted when BUG1 closes. Decisions in `handoff/QUESTIONS.md` 2026-1
 | 12 | PL1 and T84 bend: one corner rule for sim and paint | Sonnet | done |
 | 13 | T67 dwellers off seat cells | Haiku | done |
 | 14 | T54 queue spots follow the lane footprint | Haiku | done |
-| 15 | T76 overhead props above walkers | Haiku | todo |
+| 15 | T76 overhead props above walkers | Haiku | done (screenshot check pending) |
 | 16 | T73 full kit acceptance shot | Haiku | todo |
 | 17 | TIME1 reproduction, fix only if it fails | Sonnet | todo |
 | 18 | T91 reproduction, fix only if it fails | Sonnet | todo |
