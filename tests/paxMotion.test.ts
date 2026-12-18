@@ -4,11 +4,11 @@ import { PROFILES } from '@data/index';
 import { WALL, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { cellIndex, ensureCells, newGrid } from '@shared/terminalOps';
 import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { PaxMotion, cellOf, fillNavField, navSees, navStep, open } from '@sim/cohorts/paxMotion';
+import { PaxMotion, cellOf, fillNavField, navSees, navSeesPoints, navStep } from '@sim/cohorts/paxMotion';
 import { Stage } from '@sim/cohorts/cohorts';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { Sim } from '@sim/sim';
-import { NAV, buildNavGrid, navIndex, type NavGrid } from '@sim/terminal/navGrid';
+import { NAV, buildNavGrid, navIndex, navPlain, navStandAt, type NavGrid } from '@sim/terminal/navGrid';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim } from './helpers';
 
 const MOTION = PROFILES.paxMotion;
@@ -151,6 +151,23 @@ describe('passenger motion in the sim', () => {
     for (let t = 1000; t < 2000; t++) c.step();
     expect(c.stateHash()).toBe(a.stateHash());
   }, 120000);
+
+  it('resumes to the uninterrupted hash from saves on and beside a wheel beat, when groups are about to show', () => {
+    const a = busySim('MOTION-BEAT');
+    const saves = new Map<number, unknown>();
+    for (let t = 0; t < 1700; t++) {
+      a.step();
+      if (t >= 1199 && t % 100 === 99) saves.set(t, JSON.parse(JSON.stringify(a.serialize())));
+      if (t >= 1200 && t % 100 === 0) saves.set(t, JSON.parse(JSON.stringify(a.serialize())));
+    }
+    expect(saves.size).toBeGreaterThan(0);
+    for (const [t, save] of saves) {
+      const c = new Sim(a.seed, OPTIONS);
+      c.restore(save);
+      for (let u = t + 1; u < 1700; u++) c.step();
+      expect(c.stateHash(), `resumed after tick ${t}`).toBe(a.stateHash());
+    }
+  }, 240000);
 });
 
 describe('passenger store before the movement fields', () => {
@@ -188,6 +205,7 @@ interface CohortsInner {
   seatFree(g: number, i: number): boolean;
   dwellGroup(c: number, g: number, ax: number, ay: number): void;
   dwellMask: Uint8Array;
+  motion: PaxMotion;
 }
 
 function inner(sim: Sim): CohortsInner {
@@ -198,9 +216,10 @@ describe('queue crowd and waiting places', () => {
   it('puts the passengers past a full line on open cells that are no nearer the desk than the line end, two to a cell', () => {
     const sim = busySim();
     const g = sim.business.grids[0]!;
-    const wg = sim.business.walkGraphs[0]!;
     const t = sim.business.serviceTable(g.id)!;
     const co = inner(sim);
+    co.motion.sync(sim.business.walkVersion, sim.business.grids);
+    const nav = co.motion.nav(0)!;
     let checked = 0;
     for (let k = 0; k < t.count; k++) {
       const len = t.qLineLen[k]!;
@@ -216,7 +235,7 @@ describe('queue crowd and waiting places', () => {
         const x = Math.floor(co.route[0]!);
         const y = Math.floor(co.route[1]!);
         const cell = (y - g.y0) * g.w + (x - g.x0);
-        expect(open(g, wg, cell), `crowd spot ${o} of node ${k}`).toBe(true);
+        expect(navStandAt(nav, co.route[0]! * TERMINAL_CELL_M, co.route[1]! * TERMINAL_CELL_M), `crowd spot ${o} of node ${k}`).toBe(true);
         expect(t.lineMask[cell]).not.toBe(1);
         expect((x - ex) * bx + (y - ey) * by).toBeGreaterThanOrEqual(0);
         // The two of a cell stand apart, one each side of its centre.
@@ -229,6 +248,34 @@ describe('queue crowd and waiting places', () => {
     }
     expect(checked).toBeGreaterThan(0);
   });
+
+  it('picks no dwell spot or crowd spot on a sub cell a passenger may not stand on, with desks and props in the hall', () => {
+    const sim = busySim('MOTION-STAND');
+    const s = sim.cohorts.passengers;
+    const co = inner(sim);
+    let dwellers = 0;
+    for (let tick = 0; tick < 3000; tick++) {
+      sim.step();
+      if (tick % 100 !== 99) continue;
+      for (let q = 0; q < s.hi; q++) {
+        if (s.mode[q] !== PAX_MODE.Dwelling || s.shown[q] !== 1 || s.pgrid[q] < 0) continue;
+        const nav = co.motion.nav(s.pgrid[q]!)!;
+        const at = navIndex(nav, s.gx[q]!, s.gy[q]!);
+        dwellers++;
+        expect(at >= 0 && navPlain(nav, at), `dwell goal of passenger ${q} at tick ${tick}`).toBe(true);
+      }
+    }
+    expect(dwellers).toBeGreaterThan(0);
+    const t = sim.business.serviceTable(sim.business.grids[0]!.id)!;
+    const nav = co.motion.nav(0)!;
+    for (let k = 0; k < t.count; k++) {
+      if (t.qLineLen[k] === 0) continue;
+      for (let o = 0; o < 24; o++) {
+        co.queueSpot(0, t, k, t.qLineLen[k]! + o);
+        expect(navStandAt(nav, co.route[0]! * TERMINAL_CELL_M, co.route[1]! * TERMINAL_CELL_M), `crowd spot ${o} of node ${k}`).toBe(true);
+      }
+    }
+  }, 120000);
 
   it('counts passengers, not cohorts, in the rank behind a queue', () => {
     const sim = busySim();
@@ -285,7 +332,7 @@ describe('queue crowd and waiting places', () => {
     const q0 = co.paxOf(picked[0]!, 0);
     const a = cellOf(grid, s.x[q0]!, s.y[q0]!);
     expect(a).toBeGreaterThanOrEqual(0);
-    expect(open(grid, wg, a)).toBe(true);
+    expect(grid.floor[a]! > 0 && wg.blocked[a] === 0 && grid.fixture[a] === 0).toBe(true);
     const ax = (a % grid.w) + grid.x0;
     const ay = (a - (a % grid.w)) / grid.w + grid.y0;
     for (const c of picked) {
@@ -324,6 +371,19 @@ describe('walkers on one spot', () => {
         expect(Math.hypot(s.x[a]! - s.x[b]!, s.y[a]! - s.y[b]!)).toBeGreaterThanOrEqual(MOTION.separationM - 0.05);
       }
     }
+  });
+});
+
+describe('spots in sight', () => {
+  it('needs a plain sub cell at the spot and a clear line to it', () => {
+    const { grid } = wallRoom();
+    const n = buildNavGrid(grid);
+    expect(navSeesPoints(n, grid, 8.25, 5.25, 9.75, 5.25, MOTION.sightSubs)).toBe(true);
+    expect(navSeesPoints(n, grid, 9.75, 5.25, 10.25, 5.25, MOTION.sightSubs)).toBe(false);
+    n.owner[sub(n, 9.25, 5.25)] = 3;
+    expect(navStandAt(n, 9.25, 5.25)).toBe(false);
+    expect(navSeesPoints(n, grid, 8.25, 5.25, 9.25, 5.25, MOTION.sightSubs)).toBe(false);
+    expect(navStandAt(n, -50, -50)).toBe(false);
   });
 });
 

@@ -6,8 +6,7 @@ import { MOUTH_BACK_M, lineMouth, linePoint, lineProject } from '@shared/queueLi
 import { TICK_SECONDS } from '@shared/time';
 import { atan2Det, TWO_PI } from '@shared/trig';
 import { HEADING_STEPS } from '@shared/snapshot';
-import { NAV, NAV_SUB, buildNavGrid, navCellOf, navIndex, type NavGrid } from '../terminal/navGrid';
-import type { WalkGraph } from '../terminal/walkGraph';
+import { NAV, NAV_SUB, buildNavGrid, navCellOf, navIndex, navPlain, navStandAt, type NavGrid } from '../terminal/navGrid';
 import { PAX_MODE, type PassengerStore } from './passengers';
 
 const MOTION = PROFILES.paxMotion;
@@ -503,69 +502,6 @@ export function cellOf(grid: TerminalGrid, x: number, y: number): number {
   return ax < 0 || ay < 0 || ax >= grid.w || ay >= grid.h ? -1 : ay * grid.w + ax;
 }
 
-/** True on floor a passenger may stand on: no prop, travelator or fixture. */
-export function open(grid: TerminalGrid, wg: WalkGraph, c: number): boolean {
-  return grid.floor[c]! > 0 && wg.blocked[c] === 0 && grid.fixture[c] === 0;
-}
-
-/**
- * True when a passenger can walk straight from the centre of array cell a to the centre of b, at most `max` cells
- * apart: every cell edge the line crosses lets a passenger through that way, and every cell it enters before b is open
- * floor. A line through a cell corner needs both cells beside it.
- */
-export function sees(grid: TerminalGrid, wg: WalkGraph, a: number, b: number, max: number): boolean {
-  const W = grid.w;
-  const ax = a % W;
-  const ay = (a - ax) / W;
-  const bx = b % W;
-  const by = (b - bx) / W;
-  const nx = Math.abs(bx - ax);
-  const ny = Math.abs(by - ay);
-  if (nx > max || ny > max) return false;
-  const sx = bx < ax ? -1 : 1;
-  const sy = by < ay ? -1 : 1;
-  const dirX = sx < 0 ? 0 : 1;
-  const dirY = sy < 0 ? 2 : 3;
-  let x = ax;
-  let y = ay;
-  let ix = 0;
-  let iy = 0;
-  while (ix < nx || iy < ny) {
-    const p = (1 + 2 * ix) * ny;
-    const r = (1 + 2 * iy) * nx;
-    if (p === r) {
-      if (
-        !pass(grid, wg, b, x, y, dirX) ||
-        !pass(grid, wg, b, x + sx, y, dirY) ||
-        !pass(grid, wg, b, x, y, dirY) ||
-        !pass(grid, wg, b, x, y + sy, dirX)
-      ) {
-        return false;
-      }
-      x += sx;
-      y += sy;
-      ix++;
-      iy++;
-    } else if (p < r) {
-      if (!pass(grid, wg, b, x, y, dirX)) return false;
-      x += sx;
-      ix++;
-    } else {
-      if (!pass(grid, wg, b, x, y, dirY)) return false;
-      y += sy;
-      iy++;
-    }
-  }
-  return true;
-}
-
-/** True when a passenger may cross the edge of array cell (cx, cy) in direction d into a cell that is b or open floor. */
-function pass(grid: TerminalGrid, wg: WalkGraph, b: number, cx: number, cy: number, d: number): boolean {
-  if ((stepAud(wg.access, grid, cx, cy, d) & AUD.Pax) === 0) return false;
-  const c = (cy + DY[d]!) * grid.w + cx + DX[d]!;
-  return c === b || open(grid, wg, c);
-}
-
 /** Array sub cell next to s in direction d (-x, +x, -y, +y), -1 off the grid. */
 function neighbour(n: NavGrid, s: number, d: number): number {
   const sx = s % n.w;
@@ -606,21 +542,16 @@ export function navStep(n: NavGrid, grid: TerminalGrid, s: number, d: number, go
   return m >= 0 && crossOk(n, grid, s, d) && navEnter(n, m, goal);
 }
 
-/** True when sub cell s is plain: open floor outside every walk mask and queue lane. */
-function plain(n: NavGrid, s: number): boolean {
-  return n.kind[s] === NAV.Open && n.owner[s] === -1 && n.lane[s]! < 0;
-}
-
 /** True when the field of `goal` is seeded by its whole terminal cell: the goal is plain, or a walker's goal cell holds a plain sub cell. */
 function seedsByCell(n: NavGrid, goal: number, walking: boolean): boolean {
-  if (plain(n, goal)) return true;
+  if (navPlain(n, goal)) return true;
   if (!walking) return false;
   const gx = goal % n.w;
   const gy = (goal - gx) / n.w;
   const x0 = Math.floor(gx / NAV_SUB) * NAV_SUB;
   const y0 = Math.floor(gy / NAV_SUB) * NAV_SUB;
   for (let j = 0; j < NAV_SUB; j++) {
-    for (let i = 0; i < NAV_SUB; i++) if (plain(n, (y0 + j) * n.w + x0 + i)) return true;
+    for (let i = 0; i < NAV_SUB; i++) if (navPlain(n, (y0 + j) * n.w + x0 + i)) return true;
   }
   return false;
 }
@@ -647,7 +578,7 @@ export function fillNavField(n: NavGrid, grid: TerminalGrid, goal: number, dist:
     for (let j = 0; j < NAV_SUB; j++) {
       for (let i = 0; i < NAV_SUB; i++) {
         const c = (y0 + j) * n.w + x0 + i;
-        if (!plain(n, c)) continue;
+        if (!navPlain(n, c)) continue;
         dist[c] = 0;
         queue[tail++] = c;
       }
@@ -743,4 +674,16 @@ function axisMove(n: NavGrid, grid: TerminalGrid, goal: number, sx: number, sy: 
   if (far - here === sign && navStep(n, grid, cell, d, goal)) return target;
   const limit = (here + origin + (sign > 0 ? 1 : 0)) * STEP - sign * RADIUS;
   return sign > 0 ? Math.min(target, limit) : Math.max(target, limit);
+}
+
+/**
+ * True when a passenger can be given the spot (x1, y1) and walk to it from (x0, y0), both in logical grid meters: the
+ * spot is on a plain sub cell and the straight line between the two sub cells is a run of steps `navStep` allows
+ * toward the spot, at most `maxSubs` sub cells apart on either axis.
+ */
+export function navSeesPoints(n: NavGrid, grid: TerminalGrid, x0: number, y0: number, x1: number, y1: number, maxSubs: number): boolean {
+  if (!navStandAt(n, x1, y1)) return false;
+  const a = navIndex(n, x0, y0);
+  const b = navIndex(n, x1, y1);
+  return a >= 0 && (a === b || navSees(n, grid, a, b, b, maxSubs));
 }

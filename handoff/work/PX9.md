@@ -45,5 +45,5 @@ Closed flaps, drop arms and sliding doors count as open.
 - [x] S2 navigation grid
 - [x] S3 movement on the grid
 - [x] S4 queue lanes
-- [ ] S5 placement and visual check
+- [x] S5 placement (visual check pending)
 - [ ] full verify, stress numbers

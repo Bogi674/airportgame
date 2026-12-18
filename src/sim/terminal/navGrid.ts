@@ -149,6 +149,17 @@ export function navIndex(n: NavGrid, x: number, y: number): number {
   return sx < 0 || sy < 0 || sx >= n.w || sy >= n.h ? -1 : sy * n.w + sx;
 }
 
+/** True when sub cell s is plain: open floor outside every walk mask, prop body and queue lane. */
+export function navPlain(n: NavGrid, s: number): boolean {
+  return n.kind[s] === NAV.Open && n.owner[s] === -1 && n.lane[s]! < 0;
+}
+
+/** True when a passenger may be given a spot at the point (x, y) in logical grid meters: it lies on a plain sub cell. */
+export function navStandAt(n: NavGrid, x: number, y: number): boolean {
+  const s = navIndex(n, x, y);
+  return s >= 0 && navPlain(n, s);
+}
+
 /** Array cell of the terminal cell that holds sub cell s. */
 export function navCellOf(n: NavGrid, s: number): number {
   const sx = s % n.w;
