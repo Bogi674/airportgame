@@ -19,6 +19,8 @@ const STEP = PROP_STEP_M;
 const RADIUS = MOTION.bodyRadiusM;
 /** Distance of a sub cell a flow field did not reach. */
 const UNREACHED = 0xffff;
+/** Side in sub cells of the square span a flow field covers. */
+const SPAN_SIDE = 2 * MOTION.fieldRadiusSubs + 1;
 const SEP2 = MOTION.separationM ** 2;
 const SETTLE_DWELL2 = MOTION.settleDwellM ** 2;
 const ARRIVE2 = MOTION.arriveM ** 2;
@@ -59,6 +61,8 @@ interface FieldSet {
   key: Int32Array;
   stamp: Int32Array;
   dist: Uint16Array[];
+  /** Span of each slot: the part of the grid its distances cover, row stride win.w. */
+  win: NavSpan[];
   clock: number;
 }
 
@@ -99,7 +103,8 @@ export class PaxMotion {
     this.fields = this.navs.map((n) => ({
       key: new Int32Array(MOTION.fieldCache).fill(-1),
       stamp: new Int32Array(MOTION.fieldCache),
-      dist: Array.from({ length: MOTION.fieldCache }, () => new Uint16Array(n.w * n.h).fill(UNREACHED)),
+      dist: Array.from({ length: MOTION.fieldCache }, () => new Uint16Array(Math.min(n.w, SPAN_SIDE) * Math.min(n.h, SPAN_SIDE)).fill(UNREACHED)),
+      win: Array.from({ length: MOTION.fieldCache }, () => ({ x0: 0, y0: 0, w: 0, h: 0 })),
       clock: 0,
     }));
     this.base = new Int32Array(grids.length + 1);
@@ -283,8 +288,14 @@ export class PaxMotion {
       return;
     }
     // A walker's field is keyed by the goal's terminal cell, so a route point over a desk or a lane does not stall it.
-    const f = this.field(g, n, grid, goal, s.mode[q] === WALKING);
-    if (f[a] === 0) {
+    this.field(g, n, grid, goal, s.mode[q] === WALKING);
+    if (!this.inField(a) || this.fieldAt(a) === UNREACHED) {
+      // Outside the span of the goal's field, or where its only route leaves the span, the walker heads straight for the goal, the slide handling walls.
+      s.wx[q] = this.ax;
+      s.wy[q] = this.ay;
+      return;
+    }
+    if (this.fieldAt(a) === 0) {
       // A seed that cannot see the goal still heads for it, so it never stands in the goal's terminal cell for good.
       s.wx[q] = this.ax;
       s.wy[q] = this.ay;
@@ -293,13 +304,13 @@ export class PaxMotion {
     let c = a;
     let best = -1;
     for (let k = 0; k < MOTION.lookaheadSubs; k++) {
-      const here = f[c]!;
+      const here = this.fieldAt(c);
       let next = -1;
       let nextD = UNREACHED;
       for (let d = 0; d < 4; d++) {
         const m = neighbour(n, c, d);
         if (m < 0) continue;
-        const dm = f[m]!;
+        const dm = this.fieldAt(m);
         if (dm >= here || dm >= nextD || !navStep(n, grid, c, d, goal)) continue;
         next = m;
         nextD = dm;
@@ -463,28 +474,66 @@ export class PaxMotion {
     s.y[q] = ny;
   }
 
-  /** The flow field of goal sub cell `goal` on grid g, filled on first use and kept until the walk graphs change. */
-  private field(g: number, n: NavGrid, grid: TerminalGrid, goal: number, walking: boolean): Uint16Array {
+  /** The field read by fieldAt and inField: the slot of the last call to field. */
+  private fdist: Uint16Array = new Uint16Array(0);
+  private fwin: NavSpan = { x0: 0, y0: 0, w: 0, h: 0 };
+  private fnw = 0;
+
+  /** Distance of array sub cell c in the current field, UNREACHED outside its span. */
+  private fieldAt(c: number): number {
+    const w = this.fwin;
+    const sx = c % this.fnw;
+    const x = sx - w.x0;
+    const y = (c - sx) / this.fnw - w.y0;
+    return x < 0 || y < 0 || x >= w.w || y >= w.h ? UNREACHED : this.fdist[y * w.w + x]!;
+  }
+
+  /** True when array sub cell c lies in the span of the current field. */
+  private inField(c: number): boolean {
+    const w = this.fwin;
+    const sx = c % this.fnw;
+    const x = sx - w.x0;
+    const y = (c - sx) / this.fnw - w.y0;
+    return x >= 0 && y >= 0 && x < w.w && y < w.h;
+  }
+
+  /**
+   * Selects the flow field of goal sub cell `goal` on grid g as the current field, filled on first use and kept until the
+   * walk graphs change. Its span is centred on the field key, so the field is a pure function of the key.
+   */
+  private field(g: number, n: NavGrid, grid: TerminalGrid, goal: number, walking: boolean): void {
     const set = this.fields[g]!;
     set.clock++;
     const key = fieldKey(n, goal, walking);
     let slot = -1;
     let oldest = 0;
+    this.fnw = n.w;
     for (let i = 0; i < set.key.length; i++) {
       if (set.key[i] === key) {
         set.stamp[i] = set.clock;
-        return set.dist[i]!;
+        this.fdist = set.dist[i]!;
+        this.fwin = set.win[i]!;
+        return;
       }
       if (slot < 0 || set.stamp[i]! < oldest) {
         slot = i;
         oldest = set.stamp[i]!;
       }
     }
+    const centre = fieldCentre(n, goal, walking);
+    const cx = centre % n.w;
+    const cy = (centre - cx) / n.w;
+    const win = set.win[slot]!;
+    win.x0 = Math.max(0, cx - MOTION.fieldRadiusSubs);
+    win.y0 = Math.max(0, cy - MOTION.fieldRadiusSubs);
+    win.w = Math.min(n.w - 1, cx + MOTION.fieldRadiusSubs) - win.x0 + 1;
+    win.h = Math.min(n.h - 1, cy + MOTION.fieldRadiusSubs) - win.y0 + 1;
     const dist = set.dist[slot]!;
-    fillNavField(n, grid, goal, dist, this.queue, walking);
+    fillNavField(n, grid, goal, dist, this.queue, walking, win);
     set.key[slot] = key;
     set.stamp[slot] = set.clock;
-    return dist;
+    this.fdist = dist;
+    this.fwin = win;
   }
 }
 
@@ -538,6 +587,7 @@ export function navEnter(n: NavGrid, t: number, goal: number): boolean {
  * Leaving any sub cell onto an enterable one is allowed, so an edit never traps a walker.
  */
 export function navStep(n: NavGrid, grid: TerminalGrid, s: number, d: number, goal: number): boolean {
+  if ((n.pass[s]! & (1 << d)) !== 0) return true;
   const m = neighbour(n, s, d);
   return m >= 0 && crossOk(n, grid, s, d) && navEnter(n, m, goal);
 }
@@ -561,43 +611,89 @@ function fieldKey(n: NavGrid, goal: number, walking: boolean): number {
   return seedsByCell(n, goal, walking) ? navCellOf(n, goal) : (n.w / NAV_SUB) * (n.h / NAV_SUB) + goal;
 }
 
+/** Sub cell a flow field is centred on: the middle of the goal's terminal cell when the field seeds by cell, else the goal. */
+function fieldCentre(n: NavGrid, goal: number, walking: boolean): number {
+  if (!seedsByCell(n, goal, walking)) return goal;
+  const gx = goal % n.w;
+  const gy = (goal - gx) / n.w;
+  const half = NAV_SUB >> 1;
+  return (Math.floor(gy / NAV_SUB) * NAV_SUB + half) * n.w + Math.floor(gx / NAV_SUB) * NAV_SUB + half;
+}
+
+/** The part of a navigation grid a flow field covers: sub cells x0 to x0 + w - 1 and y0 to y0 + h - 1, stored row by row. */
+export interface NavSpan {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+}
+
 /**
- * Fills dist with the sub cell steps from every sub cell to the goal, UNREACHED where it cannot be reached. A plain goal,
+ * Fills dist with the sub cell steps from every sub cell of the span to the goal, UNREACHED where it cannot be reached
+ * inside the span; dist holds win.w by win.h entries, the span being the whole grid when omitted. A plain goal,
  * or any goal of a walker whose terminal cell holds a plain sub cell, seeds every plain sub cell of that terminal cell;
  * any other goal seeds itself. The step into a seed checks only the
  * zone access, so walkers come up beside a goal they may not enter.
  */
-export function fillNavField(n: NavGrid, grid: TerminalGrid, goal: number, dist: Uint16Array, queue: Int32Array, walking = false): void {
-  dist.fill(UNREACHED);
+export function fillNavField(
+  n: NavGrid,
+  grid: TerminalGrid,
+  goal: number,
+  dist: Uint16Array,
+  queue: Int32Array,
+  walking = false,
+  win: NavSpan = { x0: 0, y0: 0, w: n.w, h: n.h },
+): void {
+  dist.fill(UNREACHED, 0, win.w * win.h);
+  const W = n.w;
+  const wx0 = win.x0;
+  const wy0 = win.y0;
+  const ww = win.w;
+  const wx1 = wx0 + ww;
+  const wy1 = wy0 + win.h;
   let tail = 0;
   if (seedsByCell(n, goal, walking)) {
-    const gx = goal % n.w;
-    const gy = (goal - gx) / n.w;
+    const gx = goal % W;
+    const gy = (goal - gx) / W;
     const x0 = Math.floor(gx / NAV_SUB) * NAV_SUB;
     const y0 = Math.floor(gy / NAV_SUB) * NAV_SUB;
     for (let j = 0; j < NAV_SUB; j++) {
       for (let i = 0; i < NAV_SUB; i++) {
-        const c = (y0 + j) * n.w + x0 + i;
+        const x = x0 + i;
+        const y = y0 + j;
+        if (x < wx0 || y < wy0 || x >= wx1 || y >= wy1) continue;
+        const c = y * W + x;
         if (!navPlain(n, c)) continue;
-        dist[c] = 0;
+        dist[(y - wy0) * ww + x - wx0] = 0;
         queue[tail++] = c;
       }
     }
   } else {
-    dist[goal] = 0;
-    queue[tail++] = goal;
+    const gx = goal % W;
+    const gy = (goal - gx) / W;
+    if (gx >= wx0 && gy >= wy0 && gx < wx1 && gy < wy1) {
+      dist[(gy - wy0) * ww + gx - wx0] = 0;
+      queue[tail++] = goal;
+    }
   }
+  const pass = n.pass;
   let head = 0;
   while (head < tail) {
     const c = queue[head++]!;
-    const dc = dist[c]!;
+    const cx = c % W;
+    const cy = (c - cx) / W;
+    const dc = dist[(cy - wy0) * ww + cx - wx0]!;
     if (dc >= UNREACHED - 1) continue;
     for (let d = 0; d < 4; d++) {
-      const m = neighbour(n, c, d);
-      if (m < 0 || dist[m] !== UNREACHED) continue;
+      const mx = cx + DX[d]!;
+      const my = cy + DY[d]!;
+      if (mx < wx0 || my < wy0 || mx >= wx1 || my >= wy1) continue;
+      const di = (my - wy0) * ww + mx - wx0;
+      if (dist[di] !== UNREACHED) continue;
+      const m = my * W + mx;
       // The walker steps from m to c, the other way along this edge.
-      if (dc === 0 ? !crossOk(n, grid, m, d ^ 1) : !navStep(n, grid, m, d ^ 1, goal)) continue;
-      dist[m] = dc + 1;
+      if (((pass[m]! >> (d ^ 1)) & 1) === 0 && (dc === 0 ? !crossOk(n, grid, m, d ^ 1) : !navStep(n, grid, m, d ^ 1, goal))) continue;
+      dist[di] = dc + 1;
       queue[tail++] = m;
     }
   }

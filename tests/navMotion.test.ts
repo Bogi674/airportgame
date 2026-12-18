@@ -5,7 +5,7 @@ import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
 import { PaxMotion } from '@sim/cohorts/paxMotion';
 import { NAV, buildNavGrid, navIndex, type NavGrid } from '@sim/terminal/navGrid';
 import { cellIndex } from '@shared/terminalOps';
-import { grid, put } from './zoningGrid';
+import { grid, put, wall } from './zoningGrid';
 
 const MOTION = PROFILES.paxMotion;
 const TICKS = 2000;
@@ -25,7 +25,7 @@ interface Run {
 }
 
 /** Starts the walkers on grid g and calls `each` after every tick of PaxMotion.step. */
-function simulate(g: TerminalGrid, walkers: Walker[], each: (run: Run, tick: number) => void): Run {
+function simulate(g: TerminalGrid, walkers: Walker[], each: (run: Run, tick: number) => void, ticks = TICKS): Run {
   const s = new PassengerStore();
   const motion = new PaxMotion(s.cap);
   motion.sync(1, [g]);
@@ -45,7 +45,7 @@ function simulate(g: TerminalGrid, walkers: Walker[], each: (run: Run, tick: num
     s.seed[q] = Math.imul(i + 1, 2654435761) >>> 0;
   });
   const run = { s, n, ids };
-  for (let t = 0; t < TICKS; t++) {
+  for (let t = 0; t < ticks; t++) {
     motion.step(t, s, [g]);
     each(run, t);
   }
@@ -213,5 +213,27 @@ describe('walking on the navigation grid', () => {
       });
     });
     for (const q of run.ids) expect(gap(run.s, q)).toBeLessThan(0.2);
+  });
+
+  it('brings walkers 40 m and 10 m from a goal outside and inside its flow field window', () => {
+    const g = grid(60, 60);
+    for (let x = 10; x <= 24; x += 2) put(g, 'checkIn', x, 24, 0, 1);
+    const walkers: Walker[] = [
+      { from: [60.25, 20.25], to: [60.25, 60.25] },
+      { from: [60.25, 70.25], to: [60.25, 60.25] },
+      { from: [40.25, 62.25], to: [30.25, 40.25] },
+    ];
+    const run = simulate(g, walkers, () => undefined, 4000);
+    for (const q of run.ids) expect(gap(run.s, q), `walker ${q}`).toBeLessThan(0.2);
+  });
+
+  it('keeps a walker moving toward its goal when the only detour around a wall leaves the field window', () => {
+    const g = grid(60, 60);
+    for (let x = 0; x < 55; x++) wall(g, true, x, 20, 1);
+    const start = 30.25;
+    const run = simulate(g, [{ from: [50.25, start], to: [50.25, 50.25] }], () => undefined, 600);
+    const q = run.ids[0]!;
+    expect(run.s.y[q]!).toBeGreaterThan(start + 5);
+    expect(run.s.y[q]!).toBeLessThan(40);
   });
 });

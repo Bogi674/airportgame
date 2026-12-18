@@ -3,7 +3,7 @@ import { FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/busine
 import { fixtureWalkRects } from '@shared/fixtureKit';
 import { PROP_STEP_M, blocks, propRect } from '@shared/props';
 import { fixtureCells } from '@shared/terminalOps';
-import { zoneAccess, type ZoneAccess } from '@shared/terminalZones';
+import { AUD, stepAud, zoneAccess, type ZoneAccess } from '@shared/terminalZones';
 
 /** Sub cells per terminal cell side. */
 export const NAV_SUB = TERMINAL_CELL_M / PROP_STEP_M;
@@ -33,7 +33,17 @@ export interface NavGrid {
   lane: Int16Array;
   /** Zone access of the terminal cell edges, built without the 2 m prop blocking. */
   access: ZoneAccess;
+  /**
+   * Goal independent steps per sub cell: bit d (0 -x, 1 +x, 2 -y, 3 +y) is set when the neighbour exists, the zone access
+   * lets a passenger across the terminal cell edge, and the neighbour is open floor outside every queue lane. Such a step
+   * is allowed for any goal, so the flow fill and the walk read one byte instead of the full rule.
+   */
+  pass: Uint8Array;
 }
+
+/** Column and row step of the four edge directions, in the order stepAud takes them: -x, +x, -y, +y. */
+const NAV_DX = Int8Array.of(-1, 1, 0, 0);
+const NAV_DY = Int8Array.of(0, 0, -1, 1);
 
 /** Squared distance from (x, y) to the segment from (ax, ay) to (bx, by). */
 function segDist2(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
@@ -59,6 +69,7 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
     owner: new Int32Array(w * h).fill(-1),
     lane: new Int16Array(w * h).fill(-1),
     access: zoneAccess(g, false),
+    pass: new Uint8Array(w * h),
   };
 
   // (a) No floor is hard.
@@ -139,7 +150,31 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
       }
     }
   }
+  rebuildNavPass(n, g);
   return n;
+}
+
+/** Recomputes the pass table of n from its kind, lane and access arrays. Run after any edit of those arrays. */
+export function rebuildNavPass(n: NavGrid, g: TerminalGrid): void {
+  const { w, h } = n;
+  for (let sy = 0; sy < h; sy++) {
+    for (let sx = 0; sx < w; sx++) {
+      const cx = Math.floor(sx / NAV_SUB);
+      const cy = Math.floor(sy / NAV_SUB);
+      let bits = 0;
+      for (let d = 0; d < 4; d++) {
+        const nx = sx + NAV_DX[d]!;
+        const ny = sy + NAV_DY[d]!;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const m = ny * w + nx;
+        if (n.kind[m] !== NAV.Open || n.lane[m]! >= 0) continue;
+        const across = Math.floor(nx / NAV_SUB) !== cx || Math.floor(ny / NAV_SUB) !== cy;
+        if (across && (stepAud(n.access, g, cx, cy, d) & AUD.Pax) === 0) continue;
+        bits |= 1 << d;
+      }
+      n.pass[sy * w + sx] = bits;
+    }
+  }
 }
 
 /** Array sub cell index of the point (x, y) in logical grid meters, -1 outside the grid. */

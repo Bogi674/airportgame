@@ -8,7 +8,7 @@ import { PaxMotion, cellOf, fillNavField, navSees, navSeesPoints, navStep } from
 import { Stage } from '@sim/cohorts/cohorts';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { Sim } from '@sim/sim';
-import { NAV, buildNavGrid, navIndex, navPlain, navStandAt, type NavGrid } from '@sim/terminal/navGrid';
+import { NAV, buildNavGrid, navIndex, navPlain, navStandAt, rebuildNavPass, type NavGrid } from '@sim/terminal/navGrid';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim } from './helpers';
 
 const MOTION = PROFILES.paxMotion;
@@ -399,6 +399,7 @@ describe('fixture cells', () => {
     n.kind[bare] = NAV.Hard;
     const other = sub(n, 2.75, 3.25);
     n.owner[other] = 5;
+    rebuildNavPass(n, grid);
     expect(navStep(n, grid, lane, RIGHT, other)).toBe(false);
     expect(navStep(n, grid, lane, UP, other)).toBe(false);
     expect(navStep(n, grid, lane, LEFT, other)).toBe(true);
