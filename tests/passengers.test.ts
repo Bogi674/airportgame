@@ -370,7 +370,7 @@ describe('passenger movement in saves', () => {
     data.version = 51;
     for (const k of ['gx', 'gy', 'gHead', 'wx', 'wy', 'pgrid', 'shown', 'seat']) delete data.cohorts.passengers.arrays[k];
     const migrated = migrate(data) as unknown as typeof data;
-    expect(migrated.version).toBe(52);
+    expect(migrated.version).toBe(53);
     const store = new PassengerStore();
     store.loadState(migrated.cohorts.passengers as never);
     let live = 0;

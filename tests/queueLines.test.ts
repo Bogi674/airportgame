@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { AIRCRAFT } from '@data/aircraft';
 import { BUSINESS, PROFILES } from '@data/index';
-import { ZONE, type TerminalGrid } from '@shared/business';
+import { TERMINAL_CELL_M, ZONE, type TerminalGrid } from '@shared/business';
 import { Sim } from '@sim/sim';
-import { frontCentreM, frontNear, lineAt, lineCost, lineLength, lineSpots, planQueueLine, queueBank, queueFronts } from '@shared/queueLines';
+import { PAX_MODE } from '@sim/cohorts/passengers';
+import { drawnMouthCell } from '@sim/cohorts/cohorts';
+import { MOUTH_BACK_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, lineMouth, linePoint, lineProject, lineSpots, planQueueLine, queueBank, queueFronts } from '@shared/queueLines';
 import { grid, paint, put, wall } from './zoningGrid';
 import { buildTestAirport, buildTestTerminal, ownedSim, run } from './helpers';
 
@@ -153,5 +156,138 @@ describe('queue line commands (PX5)', () => {
     expect(lines.length).toBe(1);
     expect(lines[0]!.pts.slice(0, 2)).toEqual(frontCentreM(f));
     for (const v of lines[0]!.pts) expect(v * 2).toBe(Math.round(v * 2));
+  });
+});
+
+describe('queue line arc helpers (PX9)', () => {
+  /** Head at (2, 2), east 4 m, south 3 m. */
+  const pts = [2, 2, 6, 2, 6, 5];
+  const out = new Float64Array(4);
+
+  it('finds the point at an arc and the way to the head, clamped to the line', () => {
+    expect(lineLength(pts)).toBe(7);
+    linePoint(pts, 0, out);
+    expect([out[0], out[1], out[2], out[3]]).toEqual([2, 2, -1, 0]);
+    linePoint(pts, 4, out);
+    expect([out[0], out[1]]).toEqual([6, 2]);
+    linePoint(pts, 5.5, out);
+    expect([out[0], out[1], out[2], out[3]]).toEqual([6, 3.5, 0, -1]);
+    linePoint(pts, 99, out);
+    expect([out[0], out[1]]).toEqual([6, 5]);
+    linePoint(pts, -3, out);
+    expect([out[0], out[1]]).toEqual([2, 2]);
+  });
+
+  it('projects a point to the arc of the nearest point, the first segment winning ties', () => {
+    expect(lineProject(pts, 4, 1)).toBe(2);
+    expect(lineProject(pts, 7, 4)).toBe(6);
+    expect(lineProject(pts, 0, 0)).toBe(0);
+    // Equally near both segments of the corner: the first one wins.
+    expect(lineProject(pts, 7, 1)).toBe(4);
+    expect(lineProject(pts, 6, 9)).toBe(7);
+  });
+
+  it('puts the mouth a quarter meter back from the end along the last segment', () => {
+    const m = new Float64Array(2);
+    lineMouth(pts, 0.25, m);
+    expect([m[0], m[1]]).toEqual([6, 4.75]);
+    lineMouth([0, 0, 0.1, 0], 0.25, m);
+    expect([m[0], m[1]]).toEqual([0, 0]);
+  });
+});
+
+describe('walk to a drawn line (PX9)', () => {
+  it('builds the drawn line index and spot count on the lead node', () => {
+    const { sim, pts } = simWithLine();
+    const g = sim.business.grids[0]!;
+    run(sim, { type: 'placeQueueLine', building: g.id, pts });
+    const t = sim.business.serviceTable(g.id)!;
+    const leads: number[] = [];
+    for (let k = 0; k < t.count; k++) if (t.qLineIdx[k]! >= 0) leads.push(k);
+    expect(leads.length).toBe(1);
+    const k = leads[0]!;
+    expect(t.qLineIdx[k]).toBe(0);
+    expect(t.qLineDrawn[k]).toBe(1);
+    expect(t.qDrawn[k]).toBe(Math.floor(lineLength(pts) / BUSINESS.queueLine.slotM + 1e-9) + 1);
+    for (let j = 0; j < t.count; j++) if (j !== k) expect(t.qLineIdx[j]).toBe(-1);
+  });
+
+  it('sends a group on the drawn part to the mouth cell and keeps the spot past the drawn end', () => {
+    const { sim, pts } = simWithLine();
+    const g = sim.business.grids[0]!;
+    run(sim, { type: 'placeQueueLine', building: g.id, pts });
+    const t = sim.business.serviceTable(g.id)!;
+    const lead = t.qLineIdx.findIndex((v) => v >= 0);
+    const out = new Int32Array(2);
+    const mouth = new Float64Array(2);
+    lineMouth(pts, MOUTH_BACK_M, mouth);
+    for (const rank of [0, t.qDrawn[lead]! - 1]) {
+      expect(drawnMouthCell(t, lead, rank, g, out)).toBe(true);
+      expect([out[0], out[1]]).toEqual([Math.floor(mouth[0]! / TERMINAL_CELL_M), Math.floor(mouth[1]! / TERMINAL_CELL_M)]);
+    }
+    out.fill(-7);
+    expect(drawnMouthCell(t, lead, t.qDrawn[lead]!, g, out)).toBe(false);
+    expect([out[0], out[1]]).toEqual([-7, -7]);
+    const other = t.qLineIdx.findIndex((v) => v < 0);
+    expect(drawnMouthCell(t, other, 0, g, out)).toBe(false);
+  });
+
+  it('lets passengers attach to the line in a running terminal', () => {
+    const sim = ownedSim();
+    buildTestAirport(sim);
+    expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2 })).toEqual([]);
+    const g = sim.business.grids[0]!;
+    let pts: number[] | null = null;
+    for (const f of queueFronts(g)) {
+      const [x, y] = frontCentreM(f);
+      const cand = [x, y, x + f.dx * 4, y + f.dy * 4];
+      if (planQueueLine(g, cand).problem === null) {
+        pts = cand;
+        break;
+      }
+    }
+    expect(pts).not.toBeNull();
+    run(sim, { type: 'placeQueueLine', building: g.id, pts: pts! });
+    const wide = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
+    for (const offset of [0, 0, 400, 400]) expect(sim.traffic.scheduleArrival(wide, sim.traffic.nowTick + 100 + offset, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
+    const s = sim.cohorts.passengers;
+    let attached = 0;
+    for (let t = 0; t < 12000; t++) {
+      sim.step();
+      for (let q = 0; q < s.hi; q++) {
+        if (s.mode[q] === PAX_MODE.Free || s.qline[q]! < 0) continue;
+        attached++;
+        expect(s.shown[q]).toBe(1);
+      }
+    }
+    expect(attached).toBeGreaterThan(0);
+  }, 120000);
+
+  it('forgets the lane of a passenger that is placed again or whose grid is removed', () => {
+    const sim = ownedSim();
+    buildTestAirport(sim);
+    expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2 })).toEqual([]);
+    const s = sim.cohorts.passengers;
+    const q = s.alloc(0, 0);
+    s.pgrid[q] = 0;
+    s.shown[q] = 1;
+    s.qline[q] = 0;
+    s.qs[q] = 3;
+    const place = (sim.cohorts as unknown as { setGoal(q: number, g: number, x: number, y: number, h: number, mode: number, seat: number): void }).setGoal.bind(sim.cohorts);
+    // Placed on the grid it already stands on: the lane is kept.
+    place(q, 0, 4, 4, 0, PAX_MODE.Queued, -1);
+    expect(s.qline[q]).toBe(0);
+    // Placed on another grid: the lane belongs to the old one.
+    place(q, 1, 4, 4, 0, PAX_MODE.Queued, -1);
+    expect(s.qline[q]).toBe(-1);
+    s.qline[q] = 0;
+    s.shown[q] = 0;
+    place(q, 1, 4, 4, 0, PAX_MODE.Queued, -1);
+    expect(s.qline[q]).toBe(-1);
+    s.pgrid[q] = 1;
+    s.qline[q] = 2;
+    sim.cohorts.onGridRemoved(1);
+    expect(s.pgrid[q]).toBe(-1);
+    expect(s.qline[q]).toBe(-1);
   });
 });

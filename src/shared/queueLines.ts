@@ -99,6 +99,71 @@ export function lineLength(pts: readonly number[]): number {
   return len;
 }
 
+/**
+ * The point at arc s meters from the head of a line (clamped to the line), written to out as x, y, then the unit
+ * direction toward the head, in grid meters. At the head the direction is that of the first segment, reversed.
+ */
+export function linePoint(pts: readonly number[], s: number, out: Float64Array): void {
+  let rest = Math.max(0, s);
+  let i = 2;
+  for (; i + 1 < pts.length; i += 2) {
+    const seg = Math.hypot(pts[i]! - pts[i - 2]!, pts[i + 1]! - pts[i - 1]!);
+    if (rest <= seg || i + 3 >= pts.length) {
+      const f = seg > 0 ? Math.min(rest, seg) / seg : 0;
+      out[0] = pts[i - 2]! + (pts[i]! - pts[i - 2]!) * f;
+      out[1] = pts[i - 1]! + (pts[i + 1]! - pts[i - 1]!) * f;
+      out[2] = seg > 0 ? (pts[i - 2]! - pts[i]!) / seg : 0;
+      out[3] = seg > 0 ? (pts[i - 1]! - pts[i + 1]!) / seg : 0;
+      return;
+    }
+    rest -= seg;
+  }
+  out[0] = pts[0] ?? 0;
+  out[1] = pts[1] ?? 0;
+  out[2] = 0;
+  out[3] = 0;
+}
+
+/** How far back from the end of a line its mouth sits: the middle of the last 0.5 m sub cell. */
+export const MOUTH_BACK_M = LINE_STEP_M / 2;
+
+/** Where a queue joins its line: the last point of the line moved `back` meters (at most one segment) toward the head. Written to out as x, y. */
+export function lineMouth(pts: readonly number[], back: number, out: Float64Array): void {
+  const m = pts.length;
+  const ex = pts[m - 2]!;
+  const ey = pts[m - 1]!;
+  const vx = pts[m - 4]! - ex;
+  const vy = pts[m - 3]! - ey;
+  const seg = Math.hypot(vx, vy);
+  const f = seg > 0 ? Math.min(back, seg) / seg : 0;
+  out[0] = ex + vx * f;
+  out[1] = ey + vy * f;
+}
+
+/** Arc length in meters from the head to the point of a line nearest (x, y). The first segment wins a tie. */
+export function lineProject(pts: readonly number[], x: number, y: number): number {
+  let best = Infinity;
+  let arc = 0;
+  let before = 0;
+  for (let i = 2; i + 1 < pts.length; i += 2) {
+    const ax = pts[i - 2]!;
+    const ay = pts[i - 1]!;
+    const vx = pts[i]! - ax;
+    const vy = pts[i + 1]! - ay;
+    const seg = Math.hypot(vx, vy);
+    const t = seg > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (seg * seg))) : 0;
+    const px = ax + vx * t - x;
+    const py = ay + vy * t - y;
+    const d2 = px * px + py * py;
+    if (d2 < best - EPS) {
+      best = d2;
+      arc = before + seg * t;
+    }
+    before += seg;
+  }
+  return arc;
+}
+
 /** Price of a line from its length. */
 export function lineCost(pts: readonly number[]): number {
   return Math.round(lineLength(pts) * Q.pricePerM);

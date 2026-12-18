@@ -72,6 +72,12 @@ export class PassengerStore {
   pgrid = new Int16Array(this.cap).fill(-1);
   shown = new Uint8Array(this.cap);
   seat = new Int32Array(this.cap).fill(-1);
+  /**
+   * Queue lane following (PX9). The index in its grid's queueLines of the drawn line the passenger follows (-1 for none)
+   * and its arc position in metres from the line's head. A follower moves on the line's polyline, never on the grid.
+   */
+  qline = new Int16Array(this.cap).fill(-1);
+  qs = new Float32Array(this.cap);
   /** Walk speed in m/s, 0 until the cohorts work it out. Derived from the seed and the profile, never saved. */
   speed = new Float32Array(this.cap);
   /** Free list link and wheel link. */
@@ -87,6 +93,7 @@ export class PassengerStore {
   private readonly wxBits = new Uint32Array(this.wx.buffer);
   private readonly wyBits = new Uint32Array(this.wy.buffer);
   private readonly yBits = new Uint32Array(this.y.buffer);
+  private readonly qsBits = new Uint32Array(this.qs.buffer);
 
   /** Slots still free. */
   spare(): number {
@@ -114,6 +121,8 @@ export class PassengerStore {
     this.pgrid[p] = -1;
     this.shown[p] = 0;
     this.seat[p] = -1;
+    this.qline[p] = -1;
+    this.qs[p] = 0;
     this.speed[p] = 0;
     this.next[p] = -1;
     return p;
@@ -166,6 +175,7 @@ export class PassengerStore {
       visit: this.visit, visitNeed: this.visitNeed, node: this.node, target: this.target, timer: this.timer, waitStart: this.waitStart,
       fromX: this.fromX, fromY: this.fromY, toX: this.toX, toY: this.toY, walkStart: this.walkStart, next: this.next,
       gx: this.gx, gy: this.gy, gHead: this.gHead, wx: this.wx, wy: this.wy, pgrid: this.pgrid, shown: this.shown, seat: this.seat,
+      qline: this.qline, qs: this.qs,
     };
   }
 
@@ -187,6 +197,8 @@ export class PassengerStore {
     this.pgrid.fill(-1);
     this.shown.fill(0);
     this.seat.fill(-1);
+    this.qline.fill(-1);
+    this.qs.fill(0);
     this.speed.fill(0);
     if (!s) {
       this.hi = 0;
@@ -247,6 +259,8 @@ export class PassengerStore {
       acc = foldU32(acc, this.pgrid[p]!);
       acc = foldU32(acc, this.shown[p]!);
       acc = foldU32(acc, this.seat[p]!);
+      acc = foldU32(acc, this.qline[p]!);
+      acc = foldU32(acc, this.qsBits[p]!);
     }
     for (let b = 0; b < PAX_WHEEL; b++) acc = foldU32(acc, this.wheelHead[b]!);
     return acc;

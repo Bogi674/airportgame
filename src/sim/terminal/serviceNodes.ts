@@ -77,6 +77,10 @@ export interface ServiceNodes {
   qLineLen: Int32Array;
   /** 1 on the lead node of a bank fed by a drawn queue line, whose line holds the bank's queue (PX5). Derived, not saved. */
   qLineDrawn: Uint8Array;
+  /** Index in the grid's queueLines of the drawn line of a bank lead (PX9), -1 for none. Derived, not saved. */
+  qLineIdx: Int32Array;
+  /** Spots of a bank lead's line on the drawn part, the lineSpots count (PX9). Derived, not saved. */
+  qDrawn: Int32Array;
   /**
    * Node whose queue ring this node serves from (PX5): the lead of its bank, the lowest open node of the desks a drawn
    * line feeds, or the node itself. A join at any node of a bank joins the lead's ring. Derived, not saved.
@@ -299,6 +303,7 @@ function drawnLine(g: TerminalGrid, wg: WalkGraph, nodes: ServiceNodes, k: numbe
   const slots = nodes.slots;
   const base = k * slots;
   const n = lineSpots(pts, BUSINESS.queueLine.slotM, slots, buf);
+  nodes.qDrawn[k] = n;
   for (let i = 0; i < n; i++) {
     nodes.qLineX[base + i] = buf[2 * i]! / TERMINAL_CELL_M - 0.5;
     nodes.qLineY[base + i] = buf[2 * i + 1]! / TERMINAL_CELL_M - 0.5;
@@ -525,6 +530,8 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     qLineY: new Float32Array(count * slots),
     qLineLen: new Int32Array(count),
     qLineDrawn: new Uint8Array(count),
+    qLineIdx: new Int32Array(count).fill(-1),
+    qDrawn: new Int32Array(count),
     qLead: lead,
     qBankNext: new Int32Array(count).fill(-1),
     lineMask: new Uint8Array(n),
@@ -584,6 +591,7 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     if (lineOf[k]! >= 0) {
       drawnLine(g, wg, nodes, k, g.queueLines[lineOf[k]!]!.pts, allow, spotBuf);
       nodes.qLineDrawn[k] = 1;
+      nodes.qLineIdx[k] = lineOf[k]!;
     } else if (lead[k] === k && !w) queueLine(g, wg, c, slots, seen, dist, queue, parent, allow, owner, nodes, k);
     passPoints(g, nodes, k, slots, fronts[k]!);
     // A washroom node stands on plain floor, which is a walk node only when it holds its lattice node.

@@ -2,6 +2,7 @@ import { PROFILES } from '@data/index';
 import { TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { PROP_STEP_M } from '@shared/props';
 import { AUD, stepAud } from '@shared/terminalZones';
+import { MOUTH_BACK_M, lineMouth, linePoint, lineProject } from '@shared/queueLines';
 import { TICK_SECONDS } from '@shared/time';
 import { atan2Det, TWO_PI } from '@shared/trig';
 import { HEADING_STEPS } from '@shared/snapshot';
@@ -33,6 +34,26 @@ const SETTLE_DWELL_IN = MOTION.settleDwellM - MOTION.arriveM;
 const FREE = PAX_MODE.Free;
 const WALKING = PAX_MODE.Walking;
 const DWELLING = PAX_MODE.Dwelling;
+const QUEUED = PAX_MODE.Queued;
+const SERVED = PAX_MODE.Served;
+/** A follower within this arc of the head, in metres, counts as at the head. */
+const HEAD_EPS_M = 1e-4;
+/** Offset in metres of the four probes that find the lane sub cells touching a point on a sub cell border. */
+const LANE_PROBE_M = 0.05;
+const PROBE_DX = Float64Array.of(0, -LANE_PROBE_M, LANE_PROBE_M, -LANE_PROBE_M, LANE_PROBE_M);
+const PROBE_DY = Float64Array.of(0, -LANE_PROBE_M, -LANE_PROBE_M, LANE_PROBE_M, LANE_PROBE_M);
+
+/**
+ * Array sub cell holding a queue lane at the point (x, y), -1 for none: the sub cell under it first, then the ones that
+ * touch it, since a drawn line runs on sub cell borders. `want` asks for one line, -1 for any.
+ */
+function laneCell(n: NavGrid, x: number, y: number, want: number): number {
+  for (let i = 0; i < PROBE_DX.length; i++) {
+    const c = navIndex(n, x + PROBE_DX[i]!, y + PROBE_DY[i]!);
+    if (c >= 0 && n.lane[c]! >= 0 && (want < 0 || n.lane[c] === want)) return c;
+  }
+  return -1;
+}
 
 /** Flow fields of one grid: sub cell steps to a goal, UNREACHED where it cannot be reached. Reused least recently used. */
 interface FieldSet {
@@ -111,6 +132,9 @@ export class PaxMotion {
     const gxs = s.gx;
     const gys = s.gy;
     const hi = s.hi;
+    for (let q = 0; q < hi; q++) {
+      if (modes[q] !== FREE && shown[q] !== 0) this.lanes(s, q, grids);
+    }
     head.fill(-1);
     for (let q = 0; q < hi; q++) {
       if (modes[q] === FREE || shown[q] === 0) continue;
@@ -128,7 +152,7 @@ export class PaxMotion {
     const sepTurn = tick % MOTION.sepEvery;
     for (let q = 0; q < hi; q++) {
       const mode = modes[q]!;
-      if (mode === FREE || shown[q] === 0) continue;
+      if (mode === FREE || shown[q] === 0 || s.qline[q]! >= 0) continue;
       if ((q + turn) % MOTION.settledEvery !== 0) {
         // A passenger on its spot, or a waiting one within restM of its spot, shuffles only every settledEvery ticks.
         const dx = gxs[q]! - xs[q]!;
@@ -142,6 +166,88 @@ export class PaxMotion {
       if (q % MOTION.replanTicks === r) this.plan(s, q, g, grid, n);
       this.move(s, q, g, grid, n, (q + sepTurn) % MOTION.sepEvery === 0);
     }
+  }
+
+  private readonly pt = new Float64Array(4);
+  /** Where passenger q aims, in metres, and the sub cell of it: its goal, or the mouth of the lane its goal lies in. */
+  private ax = 0;
+  private ay = 0;
+  private agoal = -1;
+
+  /**
+   * Queue lane following (PX9) for passenger q. A follower moves along the polyline of its line by arc distance, toward
+   * the arc of its goal (the head when the goal is off the line), never faster than its speed and never back toward the
+   * mouth to catch up, and is released at the head when its goal is not on the line. A queuer standing in the lane of
+   * its goal attaches to that line.
+   */
+  private lanes(s: PassengerStore, q: number, grids: readonly TerminalGrid[]): void {
+    const g = s.pgrid[q]!;
+    const grid = grids[g];
+    const n = this.navs[g];
+    if (!grid || !n || grid.queueLines.length === 0) {
+      s.qline[q] = -1;
+      return;
+    }
+    const x = s.x[q]!;
+    const y = s.y[q]!;
+    const gc = laneCell(n, s.gx[q]!, s.gy[q]!, -1);
+    const goalLane = gc < 0 ? -1 : n.lane[gc]!;
+    const li = s.qline[q]!;
+    if (li >= 0) {
+      if (li < grid.queueLines.length && laneCell(n, x, y, li) >= 0) {
+        this.follow(s, q, grid.queueLines[li]!.pts, goalLane === li);
+        return;
+      }
+      s.qline[q] = -1;
+    }
+    const mode = s.mode[q]!;
+    if ((mode !== QUEUED && mode !== SERVED) || goalLane < 0 || laneCell(n, x, y, goalLane) < 0) return;
+    const pts = grid.queueLines[goalLane]!.pts;
+    s.qline[q] = goalLane;
+    s.qs[q] = lineProject(pts, x, y);
+    linePoint(pts, s.qs[q]!, this.pt);
+    s.x[q] = this.pt[0]!;
+    s.y[q] = this.pt[1]!;
+    s.wx[q] = s.x[q]!;
+    s.wy[q] = s.y[q]!;
+  }
+
+  /** One step of follower q along pts toward the arc of its goal, `onLine` telling whether the goal lies on the line. */
+  private follow(s: PassengerStore, q: number, pts: readonly number[], onLine: boolean): void {
+    const from = s.qs[q]!;
+    const target = onLine ? lineProject(pts, s.gx[q]!, s.gy[q]!) : 0;
+    const reach = s.speed[q]! * TICK_SECONDS;
+    const arc = target >= from ? Math.min(target, from + reach) : Math.max(target, from - reach);
+    const ox = s.x[q]!;
+    const oy = s.y[q]!;
+    linePoint(pts, arc, this.pt);
+    s.qs[q] = arc;
+    s.x[q] = this.pt[0]!;
+    s.y[q] = this.pt[1]!;
+    s.wx[q] = s.x[q]!;
+    s.wy[q] = s.y[q]!;
+    const ex = s.x[q]! - ox;
+    const ey = s.y[q]! - oy;
+    if (ex * ex + ey * ey > MOTION.stillM * MOTION.stillM) s.heading[q] = stepHeading(ex, ey);
+    else if (arc === from) s.heading[q] = s.gHead[q]!;
+    if (!onLine && target === 0 && arc <= HEAD_EPS_M) s.qline[q] = -1;
+  }
+
+  /** Sets the aim of passenger q: its goal, or the mouth of the queue lane the goal lies in when q does not follow that lane. */
+  private aim(s: PassengerStore, q: number, grid: TerminalGrid, n: NavGrid): void {
+    this.ax = s.gx[q]!;
+    this.ay = s.gy[q]!;
+    this.agoal = navIndex(n, this.ax, this.ay);
+    if (grid.queueLines.length === 0) return;
+    const gc = laneCell(n, this.ax, this.ay, -1);
+    if (gc < 0) return;
+    const li = n.lane[gc]!;
+    if (s.qline[q] === li) return;
+    lineMouth(grid.queueLines[li]!.pts, MOUTH_BACK_M, this.pt);
+    this.ax = this.pt[0]!;
+    this.ay = this.pt[1]!;
+    const mc = laneCell(n, this.ax, this.ay, li);
+    this.agoal = mc >= 0 ? mc : navIndex(n, this.ax, this.ay);
   }
 
   /** Keeps passenger q where it is: its goal cannot be reached on foot, so it waits for the next goal. */
@@ -161,8 +267,9 @@ export class PaxMotion {
 
   /** Picks the waypoint of passenger q: its goal when in sight, else the farthest sub cell in sight down the goal's flow field. */
   private plan(s: PassengerStore, q: number, g: number, grid: TerminalGrid, n: NavGrid): void {
+    this.aim(s, q, grid, n);
     const a = navIndex(n, s.x[q]!, s.y[q]!);
-    const goal = navIndex(n, s.gx[q]!, s.gy[q]!);
+    const goal = this.agoal;
     if (a < 0) {
       this.snap(s, q);
       return;
@@ -172,15 +279,16 @@ export class PaxMotion {
       return;
     }
     if (a === goal || navSees(n, grid, a, goal, goal, MOTION.sightSubs)) {
-      s.wx[q] = s.gx[q]!;
-      s.wy[q] = s.gy[q]!;
+      s.wx[q] = this.ax;
+      s.wy[q] = this.ay;
       return;
     }
-    const f = this.field(g, n, grid, goal);
+    // A walker's field is keyed by the goal's terminal cell, so a route point over a desk or a lane does not stall it.
+    const f = this.field(g, n, grid, goal, s.mode[q] === WALKING);
     if (f[a] === 0) {
       // A seed that cannot see the goal still heads for it, so it never stands in the goal's terminal cell for good.
-      s.wx[q] = s.gx[q]!;
-      s.wy[q] = s.gy[q]!;
+      s.wx[q] = this.ax;
+      s.wy[q] = this.ay;
       return;
     }
     let c = a;
@@ -217,10 +325,11 @@ export class PaxMotion {
 
   /** Steps passenger q toward its waypoint, pushed apart from its neighbours, and stops it at every sub cell it may not enter. */
   private move(s: PassengerStore, q: number, g: number, grid: TerminalGrid, n: NavGrid, sepTurn: boolean): void {
+    this.aim(s, q, grid, n);
     const x = s.x[q]!;
     const y = s.y[q]!;
-    const gdx = s.gx[q]! - x;
-    const gdy = s.gy[q]! - y;
+    const gdx = this.ax - x;
+    const gdy = this.ay - y;
     const dg2 = gdx * gdx + gdy * gdy;
     const mode = s.mode[q]!;
     const free = mode === WALKING || mode === DWELLING;
@@ -228,8 +337,8 @@ export class PaxMotion {
     let my = 0;
     if (dg2 <= (mode === DWELLING ? SETTLE_DWELL2 : ARRIVE2)) {
       if (mode !== DWELLING) {
-        s.x[q] = s.gx[q]!;
-        s.y[q] = s.gy[q]!;
+        s.x[q] = this.ax;
+        s.y[q] = this.ay;
       }
       s.heading[q] = s.gHead[q]!;
       if (mode !== DWELLING) return;
@@ -246,7 +355,7 @@ export class PaxMotion {
       const len = mode === DWELLING ? Math.min(dw, reach, dg - SETTLE_DWELL_IN) : Math.min(dw, reach);
       mx = (tx / dw) * len;
       my = (ty / dw) * len;
-      if (dw <= reach && (s.wx[q] !== s.gx[q] || s.wy[q] !== s.gy[q])) this.plan(s, q, g, grid, n);
+      if (dw <= reach && (s.wx[q] !== this.ax || s.wy[q] !== this.ay)) this.plan(s, q, g, grid, n);
     }
     // Walkers keep their distance every sepEvery ticks, waiting passengers on every tick they move.
     if (free && (mode === DWELLING || sepTurn)) {
@@ -328,7 +437,7 @@ export class PaxMotion {
    * short of the shared edge, so it slides along the obstacle. In its goal sub cell only the centre is held.
    */
   private slide(s: PassengerStore, q: number, n: NavGrid, grid: TerminalGrid, nx: number, ny: number): void {
-    const goal = navIndex(n, s.gx[q]!, s.gy[q]!);
+    const goal = this.agoal;
     const cur = navIndex(n, s.x[q]!, s.y[q]!);
     if (cur < 0) {
       s.x[q] = nx;
@@ -356,10 +465,10 @@ export class PaxMotion {
   }
 
   /** The flow field of goal sub cell `goal` on grid g, filled on first use and kept until the walk graphs change. */
-  private field(g: number, n: NavGrid, grid: TerminalGrid, goal: number): Uint16Array {
+  private field(g: number, n: NavGrid, grid: TerminalGrid, goal: number, walking: boolean): Uint16Array {
     const set = this.fields[g]!;
     set.clock++;
-    const key = fieldKey(n, goal);
+    const key = fieldKey(n, goal, walking);
     let slot = -1;
     let oldest = 0;
     for (let i = 0; i < set.key.length; i++) {
@@ -373,7 +482,7 @@ export class PaxMotion {
       }
     }
     const dist = set.dist[slot]!;
-    fillNavField(n, grid, goal, dist, this.queue);
+    fillNavField(n, grid, goal, dist, this.queue, walking);
     set.key[slot] = key;
     set.stamp[slot] = set.clock;
     return dist;
@@ -502,20 +611,35 @@ function plain(n: NavGrid, s: number): boolean {
   return n.kind[s] === NAV.Open && n.owner[s] === -1 && n.lane[s]! < 0;
 }
 
-/** Cache key of the flow field of goal sub cell `goal`: its terminal cell when plain, else the sub cell itself. */
-function fieldKey(n: NavGrid, goal: number): number {
-  return plain(n, goal) ? navCellOf(n, goal) : (n.w / NAV_SUB) * (n.h / NAV_SUB) + goal;
+/** True when the field of `goal` is seeded by its whole terminal cell: the goal is plain, or a walker's goal cell holds a plain sub cell. */
+function seedsByCell(n: NavGrid, goal: number, walking: boolean): boolean {
+  if (plain(n, goal)) return true;
+  if (!walking) return false;
+  const gx = goal % n.w;
+  const gy = (goal - gx) / n.w;
+  const x0 = Math.floor(gx / NAV_SUB) * NAV_SUB;
+  const y0 = Math.floor(gy / NAV_SUB) * NAV_SUB;
+  for (let j = 0; j < NAV_SUB; j++) {
+    for (let i = 0; i < NAV_SUB; i++) if (plain(n, (y0 + j) * n.w + x0 + i)) return true;
+  }
+  return false;
+}
+
+/** Cache key of the flow field of goal sub cell `goal`: its terminal cell when it seeds by cell, else the sub cell itself. */
+function fieldKey(n: NavGrid, goal: number, walking: boolean): number {
+  return seedsByCell(n, goal, walking) ? navCellOf(n, goal) : (n.w / NAV_SUB) * (n.h / NAV_SUB) + goal;
 }
 
 /**
- * Fills dist with the sub cell steps from every sub cell to the goal, UNREACHED where it cannot be reached. A plain goal
- * seeds every plain sub cell of its terminal cell, any other goal seeds itself. The step into a seed checks only the
+ * Fills dist with the sub cell steps from every sub cell to the goal, UNREACHED where it cannot be reached. A plain goal,
+ * or any goal of a walker whose terminal cell holds a plain sub cell, seeds every plain sub cell of that terminal cell;
+ * any other goal seeds itself. The step into a seed checks only the
  * zone access, so walkers come up beside a goal they may not enter.
  */
-export function fillNavField(n: NavGrid, grid: TerminalGrid, goal: number, dist: Uint16Array, queue: Int32Array): void {
+export function fillNavField(n: NavGrid, grid: TerminalGrid, goal: number, dist: Uint16Array, queue: Int32Array, walking = false): void {
   dist.fill(UNREACHED);
   let tail = 0;
-  if (plain(n, goal)) {
+  if (seedsByCell(n, goal, walking)) {
     const gx = goal % n.w;
     const gy = (goal - gx) / n.w;
     const x0 = Math.floor(gx / NAV_SUB) * NAV_SUB;

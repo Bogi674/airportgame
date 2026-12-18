@@ -2,6 +2,7 @@ import { ARRIVALS, BUSINESS, DEPARTURES, NEEDS, PROFILES, STAFF, STAND_ACCESS } 
 import { NEED_COUNT, NEED_KEYS } from '@data/schemas/needs';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, TICKS_PER_MINUTE, ZONE } from '@shared/business';
+import { MOUTH_BACK_M, lineMouth } from '@shared/queueLines';
 import { AUD } from '@shared/terminalZones';
 import { CLOCK_SCALE, gameSecondsToTicks } from '@shared/time';
 import type { Business } from '../business/business';
@@ -266,6 +267,22 @@ function lineSkip(t: ServiceNodes, k: number): number {
   return !through && (t.serving[k]! >= 0 || t.qLineDrawn[k] === 1) ? 1 : 0;
 }
 
+/**
+ * Where a group walking to join the line of bank lead `line` heads (PX9): the logical cell of the mouth of the drawn
+ * line when its rank is on the drawn part, written to out as x, y. False when the line is not drawn or the rank lies past
+ * its drawn end, where the group keeps the spot it was given.
+ */
+export function drawnMouthCell(t: ServiceNodes, line: number, rank: number, grid: TerminalGrid, out: Int32Array): boolean {
+  const li = t.qLineIdx[line]!;
+  if (li < 0 || rank >= t.qDrawn[line]!) return false;
+  lineMouth(grid.queueLines[li]!.pts, MOUTH_BACK_M, mouthBuf);
+  out[0] = Math.floor(mouthBuf[0]! / TERMINAL_CELL_M);
+  out[1] = Math.floor(mouthBuf[1]! / TERMINAL_CELL_M);
+  return true;
+}
+
+const mouthBuf = new Float64Array(2);
+
 /** Angle of the grid frame step (ex, ey) in heading steps, HEADING_STEPS to a turn. */
 function gridHeading(ex: number, ey: number): number {
   return Math.round((atan2Det(ey, ex) * HEADING_STEPS) / TWO_PI) & (HEADING_STEPS - 1);
@@ -415,6 +432,7 @@ export class Cohorts {
   private dwellWalk = new Int32Array(this.cap).fill(-1);
   /** Scratch for lineFront and spareCell. */
   private readonly front = new Float32Array(2);
+  private readonly mouth = new Int32Array(2);
   /** World position written by toWorld. */
   private readonly world = new Float64Array(2);
   /** Axes and heading of the grid being sampled. */
@@ -750,6 +768,7 @@ export class Cohorts {
         s.shown[q] = 0;
         s.pgrid[q] = -1;
         s.seat[q] = -1;
+        s.qline[q] = -1;
       } else if (s.pgrid[q]! > g) s.pgrid[q] = s.pgrid[q]! - 1;
     }
     for (let c = 0; c < this.hi; c++) {
@@ -886,6 +905,7 @@ export class Cohorts {
       s.x[q] = x;
       s.y[q] = y;
       s.heading[q] = heading;
+      s.qline[q] = -1;
     }
     const dx = x - s.gx[q]!;
     const dy = y - s.gy[q]!;
@@ -982,8 +1002,12 @@ export class Cohorts {
       const line = t && this.joinsLine(g, c) ? t.qLead[this.node[c]!]! : -1;
       const rank = t && line >= 0 ? lineSkip(t, line) + this.queuedPassengers(t, line, g) : 0;
       if (t && line >= 0) this.queueSpot(g, t, line, rank);
-      const toX = line >= 0 ? Math.floor(this.route[0]!) : this.walkToX[c]!;
-      const toY = line >= 0 ? Math.floor(this.route[1]!) : this.walkToY[c]!;
+      let toX = line >= 0 ? Math.floor(this.route[0]!) : this.walkToX[c]!;
+      let toY = line >= 0 ? Math.floor(this.route[1]!) : this.walkToY[c]!;
+      if (t && line >= 0 && drawnMouthCell(t, line, rank, grid, this.mouth)) {
+        toX = this.mouth[0]!;
+        toY = this.mouth[1]!;
+      }
       // The leader only walks on, so once it stood at the end of this walk the group stays there.
       if (this.dwellMask[c] !== 0xff && this.dwellWalk[c] === this.walkStart[c]) {
         this.waitAtEnd(c, g, line, rank, toX, toY);
@@ -1032,6 +1056,7 @@ export class Cohorts {
     if (own !== undefined && s.seat[q]! >= 0 && own[s.seat[q]!] === q) own[s.seat[q]!] = -1;
     s.seat[q] = -1;
     s.shown[q] = 0;
+    s.qline[q] = -1;
   }
 
   /** Where the walkers of cohort c wait at the end of their walk: one behind another past the end of queue line `line`, else around (ax, ay). */
