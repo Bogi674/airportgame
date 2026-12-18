@@ -94,9 +94,9 @@ export function edgeWall(g: TerminalGrid, x: number, y: number, d: number): numb
  * The edge table of a grid. Walls and glass are closed. A staff door lets staff through both ways. Equal effective
  * zones are open to all. An edge between different zones is open only one way through a transition fixture whose flow
  * crosses it from its from zone to its to zone, and every other such edge is a breach with no access. Every edge of a
- * cell that props block (T76) is closed.
+ * cell that props block (T76) is closed, unless blockProps is false: the navigation grid blocks props per sub cell.
  */
-export function zoneAccess(g: TerminalGrid): ZoneAccess {
+export function zoneAccess(g: TerminalGrid, blockProps = true): ZoneAccess {
   const W = g.w;
   const eff = effectiveZones(g);
   const acc: ZoneAccess = { h: new Uint8Array((g.h + 1) * W), v: new Uint8Array(g.h * (W + 1)) };
@@ -133,7 +133,7 @@ export function zoneAccess(g: TerminalGrid): ZoneAccess {
       openFlow(g, acc, eff, t, cx, cy, cx + fx, cy + fy);
     }
   }
-  if (g.props.length > 0 || hasTravelator(g)) {
+  if (blockProps && (g.props.length > 0 || hasTravelator(g))) {
     const blocked = walkBlockMask(g);
     for (let c = 0; c < blocked.length; c++) {
       if (blocked[c] === 0) continue;

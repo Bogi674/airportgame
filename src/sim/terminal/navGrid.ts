@@ -1,0 +1,154 @@
+import { BUSINESS } from '@data/index';
+import { FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
+import { fixtureWalkRects } from '@shared/fixtureKit';
+import { PROP_STEP_M, blocks, propRect } from '@shared/props';
+import { fixtureCells } from '@shared/terminalOps';
+import { zoneAccess, type ZoneAccess } from '@shared/terminalZones';
+
+/** Sub cells per terminal cell side. */
+export const NAV_SUB = TERMINAL_CELL_M / PROP_STEP_M;
+/** Kind of a sub cell: open floor, hard (no floor or fixture body), prop (blocking prop, entered only as a goal). */
+export const NAV = { Open: 0, Hard: 1, Prop: 2 } as const;
+
+const SEATING_ID = FIXTURE_KEYS.indexOf('seating') + 1;
+/** fixtureRot at or above this marks the tail of a two cell fixture. */
+const TAIL_ROT = 5;
+/** Half the width of a queue lane in meters. */
+const LANE_HALF_M = BUSINESS.queueLine.laneWidthM / 2;
+
+/** The 0.5 m navigation grid of one terminal grid (PX9). Never saved, rebuilt when the walking graph changes. */
+export interface NavGrid {
+  /** Width in sub cells, g.w times NAV_SUB. */
+  w: number;
+  /** Height in sub cells, g.h times NAV_SUB. */
+  h: number;
+  /** Logical sub cell of array sub cell (0, 0). */
+  x0: number;
+  y0: number;
+  /** Kind per sub cell, see NAV. */
+  kind: Uint8Array;
+  /** Array cell of the fixture anchor whose walk mask holds the sub cell, else -1. */
+  owner: Int32Array;
+  /** Index into g.queueLines of the line whose lane holds the sub cell, else -1. */
+  lane: Int16Array;
+  /** Zone access of the terminal cell edges, built without the 2 m prop blocking. */
+  access: ZoneAccess;
+}
+
+/** Squared distance from (x, y) to the segment from (ax, ay) to (bx, by). */
+function segDist2(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const l2 = vx * vx + vy * vy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
+  const px = ax + vx * t - x;
+  const py = ay + vy * t - y;
+  return px * px + py * py;
+}
+
+/** Builds the navigation grid of a terminal grid. Deterministic: fixtures, props and lines in list order. */
+export function buildNavGrid(g: TerminalGrid): NavGrid {
+  const w = g.w * NAV_SUB;
+  const h = g.h * NAV_SUB;
+  const n: NavGrid = {
+    w,
+    h,
+    x0: g.x0 * NAV_SUB,
+    y0: g.y0 * NAV_SUB,
+    kind: new Uint8Array(w * h),
+    owner: new Int32Array(w * h).fill(-1),
+    lane: new Int16Array(w * h).fill(-1),
+    access: zoneAccess(g, false),
+  };
+
+  // (a) No floor is hard.
+  for (let c = 0; c < g.floor.length; c++) {
+    if (g.floor[c]! > 0) continue;
+    const cx = c % g.w;
+    const cy = (c - cx) / g.w;
+    for (let j = 0; j < NAV_SUB; j++) {
+      for (let i = 0; i < NAV_SUB; i++) n.kind[(cy * NAV_SUB + j) * w + cx * NAV_SUB + i] = NAV.Hard;
+    }
+  }
+
+  // (b) Blocking props.
+  for (const p of g.props) {
+    if (!blocks(p)) continue;
+    const r = propRect(p);
+    if (!r) continue;
+    for (let sy = Math.max(r.sy0 - n.y0, 0); sy < Math.min(r.sy1 - n.y0, h); sy++) {
+      for (let sx = Math.max(r.sx0 - n.x0, 0); sx < Math.min(r.sx1 - n.x0, w); sx++) {
+        const s = sy * w + sx;
+        if (n.kind[s] === NAV.Open) n.kind[s] = NAV.Prop;
+      }
+    }
+  }
+
+  // (c) Fixture bodies are hard, seats are goals, walk masks reopen their lanes. Fixtures win over props.
+  for (let a = 0; a < g.fixture.length; a++) {
+    if (g.fixture[a] === 0 || g.fixtureRot[a]! >= TAIL_ROT) continue;
+    const body = g.fixture[a] === SEATING_ID ? NAV.Prop : NAV.Hard;
+    const rects = fixtureWalkRects(g, a);
+    for (const c of fixtureCells(g, a)) {
+      const cx = c % g.w;
+      const cy = (c - cx) / g.w;
+      for (let j = 0; j < NAV_SUB; j++) {
+        for (let i = 0; i < NAV_SUB; i++) {
+          const sx = cx * NAV_SUB + i;
+          const sy = cy * NAV_SUB + j;
+          const s = sy * w + sx;
+          n.kind[s] = body;
+          n.owner[s] = -1;
+          const mx = (sx + n.x0 + 0.5) * PROP_STEP_M;
+          const my = (sy + n.y0 + 0.5) * PROP_STEP_M;
+          for (const r of rects) {
+            if (mx > r.x0 && mx < r.x1 && my > r.y0 && my < r.y1) {
+              n.kind[s] = NAV.Open;
+              n.owner[s] = a;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // (d) Queue lanes over plain open sub cells.
+  for (let i = 0; i < g.queueLines.length; i++) {
+    const pts = g.queueLines[i]!.pts;
+    for (let k = 2; k + 1 < pts.length; k += 2) {
+      const ax = pts[k - 2]!;
+      const ay = pts[k - 1]!;
+      const bx = pts[k]!;
+      const by = pts[k + 1]!;
+      const sx0 = Math.max(Math.floor((Math.min(ax, bx) - LANE_HALF_M) / PROP_STEP_M) - n.x0, 0);
+      const sx1 = Math.min(Math.ceil((Math.max(ax, bx) + LANE_HALF_M) / PROP_STEP_M) - n.x0, w - 1);
+      const sy0 = Math.max(Math.floor((Math.min(ay, by) - LANE_HALF_M) / PROP_STEP_M) - n.y0, 0);
+      const sy1 = Math.min(Math.ceil((Math.max(ay, by) + LANE_HALF_M) / PROP_STEP_M) - n.y0, h - 1);
+      for (let sy = sy0; sy <= sy1; sy++) {
+        for (let sx = sx0; sx <= sx1; sx++) {
+          const s = sy * w + sx;
+          if (n.kind[s] !== NAV.Open || n.owner[s] !== -1) continue;
+          const mx = (sx + n.x0 + 0.5) * PROP_STEP_M;
+          const my = (sy + n.y0 + 0.5) * PROP_STEP_M;
+          if (segDist2(mx, my, ax, ay, bx, by) < LANE_HALF_M * LANE_HALF_M) n.lane[s] = i;
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/** Array sub cell index of the point (x, y) in logical grid meters, -1 outside the grid. */
+export function navIndex(n: NavGrid, x: number, y: number): number {
+  const sx = Math.floor(x / PROP_STEP_M) - n.x0;
+  const sy = Math.floor(y / PROP_STEP_M) - n.y0;
+  return sx < 0 || sy < 0 || sx >= n.w || sy >= n.h ? -1 : sy * n.w + sx;
+}
+
+/** Array cell of the terminal cell that holds sub cell s. */
+export function navCellOf(n: NavGrid, s: number): number {
+  const sx = s % n.w;
+  const sy = (s - sx) / n.w;
+  return Math.floor(sy / NAV_SUB) * (n.w / NAV_SUB) + Math.floor(sx / NAV_SUB);
+}

@@ -41,8 +41,8 @@ Closed flaps, drop arms and sliding doors count as open.
 
 ## Criteria
 
-- [ ] S1 walk masks in data
-- [ ] S2 navigation grid
+- [x] S1 walk masks in data (bfb5755)
+- [x] S2 navigation grid
 - [ ] S3 movement on the grid
 - [ ] S4 queue lanes
 - [ ] S5 placement and visual check
