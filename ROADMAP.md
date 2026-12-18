@@ -66,7 +66,7 @@ MVP 1 ends with the acceptance task T38.
 | 3 | People | T54, T67, T20, T68, T79, T80, T81 | done |
 | 3b | Terminal kit | T73, T74, T75, T76, T77 | done |
 | 4 | Tenants and events | T32, T82, T50 | done |
-| 5 | Shell and release | T35, T36, T45, T37, T84, T85, T86, T87, T88, T38 | doing |
+| 5 | Shell and release | T35, T36, T45, T37, T84, T85, T86, T87, T88, PX9, PX10, T38 | doing |
 
 Phase 3 depends only on finished work until T20, so T54 and T67 may run in a second session beside phase 1 or 2. Phase 3b depends only on finished work and may run beside phase 2 or 3. Every other phase waits for the one before it.
 
@@ -188,6 +188,8 @@ Goal: MVP 1 is complete and proven in a long session.
 | T93 | Sandbox works finish instantly (owner, 2026-11-24) |  |  | done f2f5e08 |
 | T94 | Fixture names per kind, never reused, renamable; hover tag and connection lines for gate desks, stands, check in desks (owner, 2026-11-24) |  | T88 | done 26e6db5 |
 | T95 | Default secure airside: unzoned cells take the zone of their nearest outer wall (Secure facing an apron, Public otherwise) (owner, 2026-11-24) |  | T88 | done edf6732 |
+| PX9 | Passenger pathing rebuild (owner, 2026-12-18): a 0.5 m navigation grid under the terminal cells on which every built object is an obstacle at its real shape and only the walkable section of a fixture is open (a security lane's lane, never its machines), a drawn queue line is a closed lane entered only at its open end and followed slot to slot along its polyline to the desk front, walkers keep a body radius from obstacles and never cut corners |  | PX8 | doing |
+| PX10 | Per passenger simulation (owner, 2026-12-18): cohorts are dropped, every passenger runs its own journey state, needs, route and queue place with no travel parties, optimized by shared flow fields, staggered updates and struct of arrays; hard rule 6 rewritten; cohort saves migrate into passengers |  | PX9 | todo |
 | T96 | Revision 6 slice 1 (owner, 2026-11-25): check in desk sizes on whole cells (1 x 1, then 2 x 1 for levels 2 and 3), level aware upgrade that needs room to the right, the Revision 6 kit import with floor layer ops, and the simpler security level 1 art; save format 45 |  | T95 | done 77b1224 |
 | T97 | Revision 6 slice 2a, openings data and placement (owner, 2026-11-25): six opening assets (door and window, small, medium, large) as a new `openings` kit pack, schema fields `edgeSpan`, `nominalOpeningM`, `clearM`, `swingRadiusM`, `walkable`, appended wall types `DoorS 5`, `DoorL 6`, `WindowS 7`, `WindowM 8`, `WindowL 9` (old `Door` stays the medium door), per floor opening list with large openings spanning two edges, placement with rotation, flip and swing arcs as a no build zone, rendering in the wall layer with autotile skipping the edge, save migration; `handoff/tasks/REV6-terminal-assets.md` Steps 1.3, 4.1 to 4.5 |  | T96 | done a788e3a b5dc828 b3f9975 10b9da6. The player places only the medium door until T99 adds the size picker; walking through the new door bytes comes with T98 |
 | T98 | Revision 6 slice 2b, openings in walking and zones: door edges walkable with no flow capacity (owner, 2026-12-01), windows blocked, window never a breach, a door between zones stays a breach unless it is a staff door or inside a transition fixture, large doors valid as exterior entrances, walking and breach tests; `REV6-terminal-assets.md` Steps 4.6 and 4.7 |  | T97 | done aeeb039 |

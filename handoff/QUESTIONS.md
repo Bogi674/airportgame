@@ -800,3 +800,20 @@ Context: the owner asked the crew to run R6-12b, R6-13, PL2 and PL3 in sequence 
 | T81 people draw buffer | Reserve a share for staff and crew, kept in a data file; passengers get the rest |
 | R6-13 night tint | Left out; waits for night lighting (Release 1.0) |
 | TIME1 and T91 | Reproduce with a test first; if it keeps failing to reproduce, leave the entry logged |
+
+## 2026-12-18 PX9 and PX10 passenger pathing rebuild
+
+Context: the owner reported passengers walking through check in desks and queue belts and asked for the whole passenger pathfinding to be rebuilt to the real terminal layout, benchmarked on Airport CEO and similar games, run by the crew.
+
+| Question | Answer (owner, 2026-12-18) |
+| --- | --- |
+| Obstacles | Every buildable object is an obstacle. Only the section of a fixture meant to be walked is walkable: in a security lane the scanner and every machine block, only the lane is open. The same holds for every fixture a passenger passes through |
+| Navigation grid | A 0.5 m navigation grid under the 2 m terminal cells, with fixture walk masks and obstacles stamped on it |
+| Queue line area | Closed: the cells under a drawn line block every walker except its own queuers, who enter only at the drawn open end and leave only at the desk front |
+| Queued passengers | Follow the drawn line by arc distance, slot to slot |
+| Save change for queue state | Approved, with a migration |
+| Cohorts | Dropped. Every passenger is simulated on its own; optimize another way. Hard rule 6 is rewritten accordingly (owner's explicit instruction) |
+| Travel parties | None. Every passenger travels and decides alone |
+| Phasing | Two tasks in order: PX9 (navigation grid, fixture walk masks, queue lanes) this session, PX10 (per passenger sim replacing cohorts) next session |
+| Old saves with cohorts | Migrate: each cohort becomes its passengers with their stage and queue place |
+| antislop mode | During |
