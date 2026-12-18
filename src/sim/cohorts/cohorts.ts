@@ -956,7 +956,7 @@ export class Cohorts {
       if (t) for (let k = r; k < t.count; k += STEP) this.placeQueue(g, t, k, tick);
     }
     this.motion.sync(this.business.walkVersion, this.business.grids);
-    this.motion.step(tick, s, this.business.grids, this.business.walkGraphs);
+    this.motion.step(tick, s, this.business.grids);
   }
 
   /**

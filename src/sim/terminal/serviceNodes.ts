@@ -3,6 +3,8 @@ import { ARRIVALS, BUSINESS, DEPARTURES, PROFILES, STAFF } from '@data/index';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, fixtureKey, type FixtureKey, type TerminalGrid } from '@shared/business';
 import { isLeveled, levelServiceSeconds } from '@shared/fixtureLevels';
 import { CLOCK_SCALE, gameSecondsToTicks } from '@shared/time';
+import { fixtureWalkRects } from '@shared/fixtureKit';
+import type { MeterRect } from '@shared/openings';
 import { fixtureCells } from '@shared/terminalOps';
 import { AUD, flowStep, stepAud, transitionOf, type ZoneAccess } from '@shared/terminalZones';
 import { washrooms, type Washroom } from '@shared/props';
@@ -362,8 +364,8 @@ function drawnLine(g: TerminalGrid, wg: WalkGraph, nodes: ServiceNodes, k: numbe
 }
 
 /**
- * Sets where node k draws the group it serves (PX1): through a transition fixture from the centre of its entry cells
- * to the centre of its exit cells, otherwise on its own front cell (`front`, an array cell or -1), else at the first
+ * Sets where node k draws the group it serves (PX1): through a transition fixture from the intake to the exit end of its
+ * walk mask when it has one (PX9), else from the centre of its entry cells to the centre of its exit cells, otherwise on its own front cell (`front`, an array cell or -1), else at the first
  * cell of its line, or on the anchor without either.
  */
 function passPoints(g: TerminalGrid, nodes: ServiceNodes, k: number, slots: number, front: number): void {
@@ -371,6 +373,24 @@ function passPoints(g: TerminalGrid, nodes: ServiceNodes, k: number, slots: numb
   const transition = transitionOf(fixtureKey(g.fixture[c]!), g.fixtureMode[c]!);
   if (transition) {
     const [fx, fy] = flowStep(g.fixtureRot[c]!);
+    const rects = fixtureWalkRects(g, c);
+    if (rects.length > 0) {
+      const lo = (r: MeterRect): number => fx * (fx > 0 ? r.x0 : r.x1) + fy * (fy > 0 ? r.y0 : r.y1);
+      const hi = (r: MeterRect): number => fx * (fx > 0 ? r.x1 : r.x0) + fy * (fy > 0 ? r.y1 : r.y0);
+      let intake = rects[0]!;
+      let outlet = rects[0]!;
+      for (const r of rects) {
+        if (lo(r) < lo(intake)) intake = r;
+        if (hi(r) > hi(outlet)) outlet = r;
+      }
+      // On the centre line of the rectangle, a quarter metre inside its end, in logical cell units.
+      const inset = 0.25;
+      nodes.passX0[k] = (fx === 0 ? (intake.x0 + intake.x1) / 2 : fx > 0 ? intake.x0 + inset : intake.x1 - inset) / TERMINAL_CELL_M;
+      nodes.passY0[k] = (fy === 0 ? (intake.y0 + intake.y1) / 2 : fy > 0 ? intake.y0 + inset : intake.y1 - inset) / TERMINAL_CELL_M;
+      nodes.passX1[k] = (fx === 0 ? (outlet.x0 + outlet.x1) / 2 : fx > 0 ? outlet.x1 - inset : outlet.x0 + inset) / TERMINAL_CELL_M;
+      nodes.passY1[k] = (fy === 0 ? (outlet.y0 + outlet.y1) / 2 : fy > 0 ? outlet.y1 - inset : outlet.y0 + inset) / TERMINAL_CELL_M;
+      return;
+    }
     const cells = fixtureCells(g, c);
     let ax = 0;
     let ay = 0;

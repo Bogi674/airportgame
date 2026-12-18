@@ -7,7 +7,7 @@ Plan for the pathing rebuild. Deleted when PX9 closes.
 * Navigation grid: 4 x 4 sub cells of 0.5 m per terminal cell. `kind` per sub cell: 0 open, 1 hard (no floor, fixture body, travelator frame), 2 prop (blocking prop, entered only as the goal sub cell). `owner`: anchor array cell of the fixture whose walk mask holds the sub cell, else -1. `lane`: index into `g.queueLines` of the line whose lane holds it, else -1.
 * Built by `PaxMotion.sync` from the grids whenever `walkVersion` changes (a queue line edit bumps it too). Never saved.
 * Steps between sub cells of two terminal cells pass `stepAud` of a zone access built without the 2 m prop blocking.
-* Entering sub cell t for a walker with goal sub cell G: hard never; prop only when t is G; walk mask only when owner[t] equals owner[G]; lane only when t is G; open always. Leaving onto open is always allowed, so an edit traps nobody.
+* Entering sub cell t for a walker with goal sub cell G: hard never; prop only when t is G or owner[t] is not -1 and equals owner[G] (owner of a seating body is its anchor, of a blocking prop minus prop index minus 2); lane only when t is G; open always, a fixture walk mask included (it is open to every walker, the direction and audience come from the zone access of the cell edges). Leaving onto open is always allowed, so an edit traps nobody.
 * Fields: key is the goal terminal cell when G is plain open (seeds: its plain open sub cells), else G itself. Uint16 distances, least recently used cache.
 * Walk masks: catalog field `walk`, rectangles in meters of the art frame, mapped to grid meters with the same centre and rotation as the renderer (`fixtureBody`, `drawFixture`). A sub cell is in the mask when its centre lies strictly inside a rectangle and inside the footprint.
 * Queue lanes: sub cells whose centre lies strictly within half `laneWidthM` of the polyline. Followers (S4) move on the polyline by arc distance and never use the grid.
@@ -43,7 +43,7 @@ Closed flaps, drop arms and sliding doors count as open.
 
 - [x] S1 walk masks in data (bfb5755)
 - [x] S2 navigation grid
-- [ ] S3 movement on the grid
+- [x] S3 movement on the grid
 - [ ] S4 queue lanes
 - [ ] S5 placement and visual check
 - [ ] full verify, stress numbers

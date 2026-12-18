@@ -1,11 +1,11 @@
 import { PROFILES } from '@data/index';
 import { TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
-import { SOLID_WALL } from '@shared/openings';
+import { PROP_STEP_M } from '@shared/props';
 import { AUD, stepAud } from '@shared/terminalZones';
-import { TRAVELATOR } from '@shared/travelator';
 import { TICK_SECONDS } from '@shared/time';
 import { atan2Det, TWO_PI } from '@shared/trig';
 import { HEADING_STEPS } from '@shared/snapshot';
+import { NAV, NAV_SUB, buildNavGrid, navCellOf, navIndex, type NavGrid } from '../terminal/navGrid';
 import type { WalkGraph } from '../terminal/walkGraph';
 import { PAX_MODE, type PassengerStore } from './passengers';
 
@@ -14,8 +14,11 @@ const CELL = TERMINAL_CELL_M;
 /** Column and row step of the four edge directions, in the order stepAud takes them: -x, +x, -y, +y. */
 const DX = Int8Array.of(-1, 1, 0, 0);
 const DY = Int8Array.of(0, 0, -1, 1);
-/** How far inside a cell a position stops when an edge blocks it, in metres. */
-const EDGE_EPS = 0.01;
+const STEP = PROP_STEP_M;
+/** Half the width of a walker, in metres: the distance it keeps from a sub cell it may not enter. */
+const RADIUS = MOTION.bodyRadiusM;
+/** Distance of a sub cell a flow field did not reach. */
+const UNREACHED = 0xffff;
 const SEP2 = MOTION.separationM ** 2;
 const SETTLE_DWELL2 = MOTION.settleDwellM ** 2;
 const ARRIVE2 = MOTION.arriveM ** 2;
@@ -31,11 +34,11 @@ const FREE = PAX_MODE.Free;
 const WALKING = PAX_MODE.Walking;
 const DWELLING = PAX_MODE.Dwelling;
 
-/** Flow fields of one grid: cell steps to a goal cell, -1 where it cannot be reached. Reused least recently used. */
+/** Flow fields of one grid: sub cell steps to a goal, UNREACHED where it cannot be reached. Reused least recently used. */
 interface FieldSet {
-  goal: Int32Array;
+  key: Int32Array;
   stamp: Int32Array;
-  dist: Int32Array[];
+  dist: Uint16Array[];
   clock: number;
 }
 
@@ -45,14 +48,16 @@ export function stepHeading(ex: number, ey: number): number {
 }
 
 /**
- * Moves the passengers toward their goals (PX7). Placement in the cohorts writes a goal per passenger; every tick each
- * shown passenger steps toward its waypoint at its own speed and crosses a cell edge only where the zone access lets
- * a passenger through, so nobody walks through a wall, a prop or a closed zone edge, and slides along the wall instead.
- * Waypoints are the goal itself when it is in sight, else a cell down the cached flow field of the goal's cell, as far
- * as the passenger can see. A spatial hash keeps walkers apart. Every value here is derived, so a restore rebuilds it.
+ * Moves the passengers toward their goals (PX7, PX9). Placement in the cohorts writes a goal per passenger; every tick
+ * each shown passenger steps toward its waypoint at its own speed over the 0.5 m navigation grid. It enters a sub cell
+ * only where `navEnter` lets it and crosses a terminal cell edge only where the zone access lets a passenger through,
+ * and it keeps its body radius from what it may not enter, so nobody walks through a wall, a desk or a closed zone edge.
+ * Waypoints are the goal itself when it is in sight, else a sub cell down the cached flow field of the goal, as far as
+ * the passenger can see. A spatial hash keeps walkers apart. Every value here is derived, so a restore rebuilds it.
  */
 export class PaxMotion {
   private fields: FieldSet[] = [];
+  private navs: NavGrid[] = [];
   private version = -1;
   private gridCount = -1;
   private queue = new Int32Array(0);
@@ -65,15 +70,16 @@ export class PaxMotion {
     this.link = new Int32Array(cap);
   }
 
-  /** Drops every flow field when the walk graphs changed, and sizes the hash for the grids. */
+  /** Rebuilds the navigation grids and drops every flow field when the walk graphs changed, and sizes the hash. */
   sync(version: number, grids: readonly TerminalGrid[]): void {
     if (version === this.version && grids.length === this.gridCount) return;
     this.version = version;
     this.gridCount = grids.length;
-    this.fields = grids.map((grid) => ({
-      goal: new Int32Array(MOTION.fieldCache).fill(-1),
+    this.navs = grids.map((grid) => buildNavGrid(grid));
+    this.fields = this.navs.map((n) => ({
+      key: new Int32Array(MOTION.fieldCache).fill(-1),
       stamp: new Int32Array(MOTION.fieldCache),
-      dist: Array.from({ length: MOTION.fieldCache }, () => new Int32Array(grid.w * grid.h)),
+      dist: Array.from({ length: MOTION.fieldCache }, () => new Uint16Array(n.w * n.h).fill(UNREACHED)),
       clock: 0,
     }));
     this.base = new Int32Array(grids.length + 1);
@@ -81,14 +87,19 @@ export class PaxMotion {
     for (let g = 0; g < grids.length; g++) {
       const n = grids[g]!.w * grids[g]!.h;
       this.base[g + 1] = this.base[g]! + n;
-      largest = Math.max(largest, n);
     }
+    for (const n of this.navs) largest = Math.max(largest, n.w * n.h);
     this.head = new Int32Array(this.base[grids.length]!);
     if (this.queue.length < largest) this.queue = new Int32Array(largest);
   }
 
+  /** The navigation grid of grid g, built by the last sync. */
+  nav(g: number): NavGrid | undefined {
+    return this.navs[g];
+  }
+
   /** One tick of movement for every shown passenger. `tick` picks the passengers whose waypoint is planned again. */
-  step(tick: number, s: PassengerStore, grids: readonly TerminalGrid[], wgs: readonly WalkGraph[]): void {
+  step(tick: number, s: PassengerStore, grids: readonly TerminalGrid[]): void {
     const head = this.head;
     const link = this.link;
     const base = this.base;
@@ -126,10 +137,10 @@ export class PaxMotion {
       }
       const g = pgrid[q]!;
       const grid = grids[g];
-      const wg = wgs[g];
-      if (!grid || !wg) continue;
-      if (q % MOTION.replanTicks === r) this.plan(s, q, g, grid, wg);
-      this.move(s, q, g, grid, wg, (q + sepTurn) % MOTION.sepEvery === 0);
+      const n = this.navs[g];
+      if (!grid || !n) continue;
+      if (q % MOTION.replanTicks === r) this.plan(s, q, g, grid, n);
+      this.move(s, q, g, grid, n, (q + sepTurn) % MOTION.sepEvery === 0);
     }
   }
 
@@ -148,46 +159,46 @@ export class PaxMotion {
     s.heading[q] = s.gHead[q]!;
   }
 
-  /** Picks the waypoint of passenger q: its goal when in sight, else the farthest cell in sight down the goal's flow field. */
-  private plan(s: PassengerStore, q: number, g: number, grid: TerminalGrid, wg: WalkGraph): void {
-    const a = cellOf(grid, s.x[q]!, s.y[q]!);
-    const b = cellOf(grid, s.gx[q]!, s.gy[q]!);
+  /** Picks the waypoint of passenger q: its goal when in sight, else the farthest sub cell in sight down the goal's flow field. */
+  private plan(s: PassengerStore, q: number, g: number, grid: TerminalGrid, n: NavGrid): void {
+    const a = navIndex(n, s.x[q]!, s.y[q]!);
+    const goal = navIndex(n, s.gx[q]!, s.gy[q]!);
     if (a < 0) {
       this.snap(s, q);
       return;
     }
-    if (b < 0) {
+    if (goal < 0) {
       this.stand(s, q);
       return;
     }
-    if (a === b || sees(grid, wg, a, b, MOTION.sightCells)) {
+    if (a === goal || navSees(n, grid, a, goal, goal, MOTION.sightSubs)) {
       s.wx[q] = s.gx[q]!;
       s.wy[q] = s.gy[q]!;
       return;
     }
-    const f = this.field(g, grid, wg, b);
-    const W = grid.w;
+    const f = this.field(g, n, grid, goal);
+    if (f[a] === 0) {
+      // A seed that cannot see the goal still heads for it, so it never stands in the goal's terminal cell for good.
+      s.wx[q] = s.gx[q]!;
+      s.wy[q] = s.gy[q]!;
+      return;
+    }
     let c = a;
     let best = -1;
-    for (let k = 0; k < MOTION.lookaheadCells; k++) {
-      const cx = c % W;
-      const cy = (c - cx) / W;
+    for (let k = 0; k < MOTION.lookaheadSubs; k++) {
       const here = f[c]!;
       let next = -1;
-      let nextD = 0;
+      let nextD = UNREACHED;
       for (let d = 0; d < 4; d++) {
-        const nx = cx + DX[d]!;
-        const ny = cy + DY[d]!;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= grid.h) continue;
-        const n = ny * W + nx;
-        const dn = f[n]!;
-        if (dn < 0 || (here >= 0 && dn >= here) || (next >= 0 && dn >= nextD)) continue;
-        if (!canStep(grid, wg, cx, cy, d, b, c)) continue;
-        next = n;
-        nextD = dn;
+        const m = neighbour(n, c, d);
+        if (m < 0) continue;
+        const dm = f[m]!;
+        if (dm >= here || dm >= nextD || !navStep(n, grid, c, d, goal)) continue;
+        next = m;
+        nextD = dm;
       }
       if (next < 0) break;
-      if (best >= 0 && !sees(grid, wg, a, next, MOTION.sightCells)) break;
+      if (best >= 0 && !navSees(n, grid, a, next, goal, MOTION.sightSubs)) break;
       best = next;
       c = next;
     }
@@ -195,17 +206,17 @@ export class PaxMotion {
       this.stand(s, q);
       return;
     }
-    const bx = best % W;
-    const by = (best - bx) / W;
-    // A small personal offset inside the cell, so walkers do not all pass through its centre.
+    const bx = best % n.w;
+    const by = (best - bx) / n.w;
+    // A small personal offset inside the sub cell, so walkers do not all pass through its centre.
     const jx = (((s.seed[q]! >>> 8) & 255) / 255 - 0.5) * MOTION.waypointJitterM;
     const jy = (((s.seed[q]! >>> 16) & 255) / 255 - 0.5) * MOTION.waypointJitterM;
-    s.wx[q] = (grid.x0 + bx + 0.5) * CELL + jx;
-    s.wy[q] = (grid.y0 + by + 0.5) * CELL + jy;
+    s.wx[q] = (n.x0 + bx + 0.5) * STEP + jx;
+    s.wy[q] = (n.y0 + by + 0.5) * STEP + jy;
   }
 
-  /** Steps passenger q toward its waypoint, pushed apart from its neighbours, and stops it at every closed cell edge. */
-  private move(s: PassengerStore, q: number, g: number, grid: TerminalGrid, wg: WalkGraph, sepTurn: boolean): void {
+  /** Steps passenger q toward its waypoint, pushed apart from its neighbours, and stops it at every sub cell it may not enter. */
+  private move(s: PassengerStore, q: number, g: number, grid: TerminalGrid, n: NavGrid, sepTurn: boolean): void {
     const x = s.x[q]!;
     const y = s.y[q]!;
     const gdx = s.gx[q]! - x;
@@ -235,7 +246,7 @@ export class PaxMotion {
       const len = mode === DWELLING ? Math.min(dw, reach, dg - SETTLE_DWELL_IN) : Math.min(dw, reach);
       mx = (tx / dw) * len;
       my = (ty / dw) * len;
-      if (dw <= reach && (s.wx[q] !== s.gx[q] || s.wy[q] !== s.gy[q])) this.plan(s, q, g, grid, wg);
+      if (dw <= reach && (s.wx[q] !== s.gx[q] || s.wy[q] !== s.gy[q])) this.plan(s, q, g, grid, n);
     }
     // Walkers keep their distance every sepEvery ticks, waiting passengers on every tick they move.
     if (free && (mode === DWELLING || sepTurn)) {
@@ -244,7 +255,7 @@ export class PaxMotion {
       mx += this.px;
       my += this.py;
     }
-    this.slide(s, q, grid, wg, x + mx, y + my);
+    this.slide(s, q, n, grid, x + mx, y + my);
     const ex = s.x[q]! - x;
     const ey = s.y[q]! - y;
     if (ex * ex + ey * ey > MOTION.stillM * MOTION.stillM) s.heading[q] = stepHeading(ex, ey);
@@ -312,43 +323,47 @@ export class PaxMotion {
     return count;
   }
 
-  /** Moves q to (nx, ny), one axis at a time, stopping just inside its cell at an edge it may not cross. */
-  private slide(s: PassengerStore, q: number, grid: TerminalGrid, wg: WalkGraph, nx: number, ny: number): void {
-    const goal = cellOf(grid, s.gx[q]!, s.gy[q]!);
-    let lx = Math.floor(s.x[q]! / CELL);
-    const ly = Math.floor(s.y[q]! / CELL);
-    let tx = Math.floor(nx / CELL);
-    if (tx !== lx) {
-      const d = tx > lx ? 1 : 0;
-      const ax = lx - grid.x0;
-      const ay = ly - grid.y0;
-      if (Math.abs(tx - lx) > 1 || !canStep(grid, wg, ax, ay, d, goal, ay * grid.w + ax)) {
-        nx = d === 1 ? (lx + 1) * CELL - EDGE_EPS : lx * CELL + EDGE_EPS;
-        tx = lx;
-      }
-      lx = tx;
+  /**
+   * Moves q to (nx, ny), one axis at a time. A step into a sub cell it may not enter stops the centre one body radius
+   * short of the shared edge, so it slides along the obstacle. In its goal sub cell only the centre is held.
+   */
+  private slide(s: PassengerStore, q: number, n: NavGrid, grid: TerminalGrid, nx: number, ny: number): void {
+    const goal = navIndex(n, s.gx[q]!, s.gy[q]!);
+    const cur = navIndex(n, s.x[q]!, s.y[q]!);
+    if (cur < 0) {
+      s.x[q] = nx;
+      s.y[q] = ny;
+      return;
     }
-    const ty = Math.floor(ny / CELL);
-    if (ty !== ly) {
-      const d = ty > ly ? 3 : 2;
-      const ax = lx - grid.x0;
-      const ay = ly - grid.y0;
-      if (Math.abs(ty - ly) > 1 || !canStep(grid, wg, ax, ay, d, goal, ay * grid.w + ax)) {
-        ny = d === 3 ? (ly + 1) * CELL - EDGE_EPS : ly * CELL + EDGE_EPS;
-      }
+    let sx = cur % n.w;
+    let sy = (cur - sx) / n.w;
+    nx = axisMove(n, grid, goal, sx, sy, true, s.x[q]!, nx);
+    sx = Math.floor(nx / STEP) - n.x0;
+    ny = axisMove(n, grid, goal, sx, sy, false, s.y[q]!, ny);
+    sy = Math.floor(ny / STEP) - n.y0;
+    const at = sy * n.w + sx;
+    if (at !== goal) {
+      // Keep a body radius from every edge of this sub cell that leads where it may not go.
+      const left = (n.x0 + sx) * STEP;
+      const top = (n.y0 + sy) * STEP;
+      if (nx - left < RADIUS && !navStep(n, grid, at, 0, goal)) nx = left + RADIUS;
+      if (left + STEP - nx < RADIUS && !navStep(n, grid, at, 1, goal)) nx = left + STEP - RADIUS;
+      if (ny - top < RADIUS && !navStep(n, grid, at, 2, goal)) ny = top + RADIUS;
+      if (top + STEP - ny < RADIUS && !navStep(n, grid, at, 3, goal)) ny = top + STEP - RADIUS;
     }
     s.x[q] = nx;
     s.y[q] = ny;
   }
 
-  /** The flow field of goal cell b on grid g, filled on first use and kept until the walk graphs change. */
-  private field(g: number, grid: TerminalGrid, wg: WalkGraph, b: number): Int32Array {
+  /** The flow field of goal sub cell `goal` on grid g, filled on first use and kept until the walk graphs change. */
+  private field(g: number, n: NavGrid, grid: TerminalGrid, goal: number): Uint16Array {
     const set = this.fields[g]!;
     set.clock++;
+    const key = fieldKey(n, goal);
     let slot = -1;
     let oldest = 0;
-    for (let i = 0; i < set.goal.length; i++) {
-      if (set.goal[i] === b) {
+    for (let i = 0; i < set.key.length; i++) {
+      if (set.key[i] === key) {
         set.stamp[i] = set.clock;
         return set.dist[i]!;
       }
@@ -358,8 +373,8 @@ export class PaxMotion {
       }
     }
     const dist = set.dist[slot]!;
-    fillField(grid, wg, b, dist, this.queue);
-    set.goal[slot] = b;
+    fillNavField(n, grid, goal, dist, this.queue);
+    set.key[slot] = key;
     set.stamp[slot] = set.clock;
     return dist;
   }
@@ -382,35 +397,6 @@ export function cellOf(grid: TerminalGrid, x: number, y: number): number {
 /** True on floor a passenger may stand on: no prop, travelator or fixture. */
 export function open(grid: TerminalGrid, wg: WalkGraph, c: number): boolean {
   return grid.floor[c]! > 0 && wg.blocked[c] === 0 && grid.fixture[c] === 0;
-}
-
-/**
- * True when a passenger in array cell (ax, ay), heading for goal cell `goal`, may step across the edge in direction d.
- * The zone access must let a passenger through that way. A non-open cell is entered only when it is the goal, or
- * when the walker is in a fixture cell or heads for one and the cell is a fixture cell (served at a desk, through a security lane). A travelator is ridden only toward a goal on a belt.
- */
-export function canStep(grid: TerminalGrid, wg: WalkGraph, ax: number, ay: number, d: number, goal: number, cur: number): boolean {
-  const W = grid.w;
-  const nx = ax + DX[d]!;
-  const ny = ay + DY[d]!;
-  if (nx < 0 || ny < 0 || nx >= W || ny >= grid.h) return false;
-  const n = ny * W + nx;
-  if ((stepAud(wg.access, grid, ax, ay, d) & AUD.Pax) !== 0) {
-    if (open(grid, wg, n)) return true;
-    // The goal cell is entered; so is a fixture cell from a fixture cell (a lane), never a prop or bare edge.
-    if (n === goal || (grid.fixture[cur] !== 0 && grid.fixture[n] !== 0)) return true;
-    // A goal inside a fixture lets the walker through the fixture's own cells, never through a prop.
-    return grid.fixture[n] !== 0 && goal >= 0 && grid.fixture[goal] !== 0;
-  }
-  const wall = d === 0 ? grid.vWall[ay * (W + 1) + ax]! : d === 1 ? grid.vWall[ay * (W + 1) + ax + 1]! : d === 2 ? grid.hWall[ay * W + ax]! : grid.hWall[(ay + 1) * W + ax]!;
-  // A blocked cell (seat, prop) has no zone access around it: the goal on one is entered, and a walker on one leaves it, past no wall.
-  const blocked = wg.blocked[cur] === 1 || wg.blocked[n] === 1;
-  if (blocked && grid.floor[n]! > 0 && SOLID_WALL[wall] !== 1 && ((n === goal && !open(grid, wg, n)) || (!open(grid, wg, cur) && open(grid, wg, n)))) return true;
-  const onBelt = grid.fixture[cur] === TRAVELATOR;
-  const toBelt = grid.fixture[n] === TRAVELATOR;
-  if (!onBelt && !(toBelt && goal >= 0 && grid.fixture[goal] === TRAVELATOR)) return false;
-  if (grid.floor[n]! <= 0 || (!toBelt && !open(grid, wg, n))) return false;
-  return SOLID_WALL[wall] !== 1;
 }
 
 /**
@@ -471,28 +457,166 @@ function pass(grid: TerminalGrid, wg: WalkGraph, b: number, cx: number, cy: numb
   return c === b || open(grid, wg, c);
 }
 
-/** Fills dist with the cell steps from every cell to goal b over open floor, -1 where b cannot be reached. */
-export function fillField(grid: TerminalGrid, wg: WalkGraph, b: number, dist: Int32Array, queue: Int32Array): void {
-  const W = grid.w;
-  dist.fill(-1);
-  dist[b] = 0;
-  let head = 0;
+/** Array sub cell next to s in direction d (-x, +x, -y, +y), -1 off the grid. */
+function neighbour(n: NavGrid, s: number, d: number): number {
+  const sx = s % n.w;
+  const sy = (s - sx) / n.w;
+  const nx = sx + DX[d]!;
+  const ny = sy + DY[d]!;
+  return nx < 0 || ny < 0 || nx >= n.w || ny >= n.h ? -1 : ny * n.w + nx;
+}
+
+/** True when a walker may step out of sub cell s in direction d as far as the zone access of the cell edges goes. */
+function crossOk(n: NavGrid, grid: TerminalGrid, s: number, d: number): boolean {
+  const sx = s % n.w;
+  const sy = (s - sx) / n.w;
+  const cx = Math.floor(sx / NAV_SUB);
+  const cy = Math.floor(sy / NAV_SUB);
+  if (cx === Math.floor((sx + DX[d]!) / NAV_SUB) && cy === Math.floor((sy + DY[d]!) / NAV_SUB)) return true;
+  return (stepAud(n.access, grid, cx, cy, d) & AUD.Pax) !== 0;
+}
+
+/**
+ * True when a walker heading for sub cell `goal` may enter sub cell t. Hard never; a prop sub cell only as the goal or
+ * when the goal has the same owner (one seating body or blocking prop); a queue lane sub cell only as the goal; anything
+ * else, a fixture walk mask included, always: the zone access of the cell edges makes a transition one way.
+ */
+export function navEnter(n: NavGrid, t: number, goal: number): boolean {
+  if (n.kind[t] === NAV.Hard) return false;
+  if (n.kind[t] === NAV.Prop) return t === goal || (n.owner[t] !== -1 && goal >= 0 && n.owner[goal] === n.owner[t]);
+  return n.lane[t]! < 0 || t === goal;
+}
+
+/**
+ * True when a walker in sub cell s, heading for sub cell `goal`, may step in direction d (0 -x, 1 +x, 2 -y, 3 +y): the
+ * neighbour is on the grid, the zone access lets a passenger across a terminal cell edge, and the neighbour may be entered.
+ * Leaving any sub cell onto an enterable one is allowed, so an edit never traps a walker.
+ */
+export function navStep(n: NavGrid, grid: TerminalGrid, s: number, d: number, goal: number): boolean {
+  const m = neighbour(n, s, d);
+  return m >= 0 && crossOk(n, grid, s, d) && navEnter(n, m, goal);
+}
+
+/** True when sub cell s is plain: open floor outside every walk mask and queue lane. */
+function plain(n: NavGrid, s: number): boolean {
+  return n.kind[s] === NAV.Open && n.owner[s] === -1 && n.lane[s]! < 0;
+}
+
+/** Cache key of the flow field of goal sub cell `goal`: its terminal cell when plain, else the sub cell itself. */
+function fieldKey(n: NavGrid, goal: number): number {
+  return plain(n, goal) ? navCellOf(n, goal) : (n.w / NAV_SUB) * (n.h / NAV_SUB) + goal;
+}
+
+/**
+ * Fills dist with the sub cell steps from every sub cell to the goal, UNREACHED where it cannot be reached. A plain goal
+ * seeds every plain sub cell of its terminal cell, any other goal seeds itself. The step into a seed checks only the
+ * zone access, so walkers come up beside a goal they may not enter.
+ */
+export function fillNavField(n: NavGrid, grid: TerminalGrid, goal: number, dist: Uint16Array, queue: Int32Array): void {
+  dist.fill(UNREACHED);
   let tail = 0;
-  queue[tail++] = b;
+  if (plain(n, goal)) {
+    const gx = goal % n.w;
+    const gy = (goal - gx) / n.w;
+    const x0 = Math.floor(gx / NAV_SUB) * NAV_SUB;
+    const y0 = Math.floor(gy / NAV_SUB) * NAV_SUB;
+    for (let j = 0; j < NAV_SUB; j++) {
+      for (let i = 0; i < NAV_SUB; i++) {
+        const c = (y0 + j) * n.w + x0 + i;
+        if (!plain(n, c)) continue;
+        dist[c] = 0;
+        queue[tail++] = c;
+      }
+    }
+  } else {
+    dist[goal] = 0;
+    queue[tail++] = goal;
+  }
+  let head = 0;
   while (head < tail) {
     const c = queue[head++]!;
-    const cx = c % W;
-    const cy = (c - cx) / W;
+    const dc = dist[c]!;
+    if (dc >= UNREACHED - 1) continue;
     for (let d = 0; d < 4; d++) {
-      const nx = cx + DX[d]!;
-      const ny = cy + DY[d]!;
-      if (nx < 0 || ny < 0 || nx >= W || ny >= grid.h) continue;
-      const n = ny * W + nx;
-      if (dist[n] !== -1 || grid.floor[n]! <= 0 || wg.blocked[n] !== 0) continue;
-      // The step from n to c runs the other way along this edge.
-      if (!canStep(grid, wg, nx, ny, d ^ 1, b, n)) continue;
-      dist[n] = dist[c]! + 1;
-      queue[tail++] = n;
+      const m = neighbour(n, c, d);
+      if (m < 0 || dist[m] !== UNREACHED) continue;
+      // The walker steps from m to c, the other way along this edge.
+      if (dc === 0 ? !crossOk(n, grid, m, d ^ 1) : !navStep(n, grid, m, d ^ 1, goal)) continue;
+      dist[m] = dc + 1;
+      queue[tail++] = m;
     }
   }
+}
+
+/**
+ * True when a walker can go straight from the centre of sub cell a to the centre of b, at most `max` sub cells apart on
+ * either axis: every step along the line is a `navStep` toward `goal`. A line through a corner needs both routes beside it.
+ */
+export function navSees(n: NavGrid, grid: TerminalGrid, a: number, b: number, goal: number, max: number): boolean {
+  const ax = a % n.w;
+  const ay = (a - ax) / n.w;
+  const bx = b % n.w;
+  const by = (b - bx) / n.w;
+  const nx = Math.abs(bx - ax);
+  const ny = Math.abs(by - ay);
+  if (nx > max || ny > max) return false;
+  const sx = bx < ax ? -1 : 1;
+  const sy = by < ay ? -1 : 1;
+  const dirX = sx < 0 ? 0 : 1;
+  const dirY = sy < 0 ? 2 : 3;
+  const W = n.w;
+  let x = ax;
+  let y = ay;
+  let ix = 0;
+  let iy = 0;
+  while (ix < nx || iy < ny) {
+    const p = (1 + 2 * ix) * ny;
+    const r = (1 + 2 * iy) * nx;
+    if (p === r) {
+      if (
+        !navStep(n, grid, y * W + x, dirX, goal) ||
+        !navStep(n, grid, y * W + x + sx, dirY, goal) ||
+        !navStep(n, grid, y * W + x, dirY, goal) ||
+        !navStep(n, grid, (y + sy) * W + x, dirX, goal)
+      ) {
+        return false;
+      }
+      x += sx;
+      y += sy;
+      ix++;
+      iy++;
+    } else if (p < r) {
+      if (!navStep(n, grid, y * W + x, dirX, goal)) return false;
+      x += sx;
+      ix++;
+    } else {
+      if (!navStep(n, grid, y * W + x, dirY, goal)) return false;
+      y += sy;
+      iy++;
+    }
+  }
+  return true;
+}
+
+/**
+ * One axis of a slide: moves the centre from `pos` to `target` along x (horizontal) or y inside sub cell (sx, sy). The
+ * centre and its leading point, one body radius ahead, may only enter a sub cell `navStep` allows, never skip one;
+ * otherwise the centre stops one body radius short of the shared edge. Inside its goal sub cell only the centre is held.
+ */
+function axisMove(n: NavGrid, grid: TerminalGrid, goal: number, sx: number, sy: number, horizontal: boolean, pos: number, target: number): number {
+  if (target === pos) return target;
+  const sign = target > pos ? 1 : -1;
+  const d = (horizontal ? 0 : 2) + (sign > 0 ? 1 : 0);
+  const origin = horizontal ? n.x0 : n.y0;
+  const here = horizontal ? sx : sy;
+  const cell = sy * n.w + sx;
+  let far = Math.floor(target / STEP) - origin;
+  if (cell !== goal) {
+    const lead = Math.floor((target + sign * RADIUS) / STEP) - origin;
+    far = sign > 0 ? Math.max(far, lead) : Math.min(far, lead);
+  }
+  if ((far - here) * sign <= 0) return target;
+  if (far - here === sign && navStep(n, grid, cell, d, goal)) return target;
+  const limit = (here + origin + (sign > 0 ? 1 : 0)) * STEP - sign * RADIUS;
+  return sign > 0 ? Math.min(target, limit) : Math.max(target, limit);
 }

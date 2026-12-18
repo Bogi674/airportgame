@@ -27,7 +27,7 @@ export interface NavGrid {
   y0: number;
   /** Kind per sub cell, see NAV. */
   kind: Uint8Array;
-  /** Array cell of the fixture anchor whose walk mask holds the sub cell, else -1. */
+  /** Array cell of the fixture anchor whose walk mask or seating body holds the sub cell, minus (prop index + 2) for a blocking prop, else -1. */
   owner: Int32Array;
   /** Index into g.queueLines of the line whose lane holds the sub cell, else -1. */
   lane: Int16Array;
@@ -72,14 +72,17 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
   }
 
   // (b) Blocking props.
-  for (const p of g.props) {
+  for (let pi = 0; pi < g.props.length; pi++) {
+    const p = g.props[pi]!;
     if (!blocks(p)) continue;
     const r = propRect(p);
     if (!r) continue;
     for (let sy = Math.max(r.sy0 - n.y0, 0); sy < Math.min(r.sy1 - n.y0, h); sy++) {
       for (let sx = Math.max(r.sx0 - n.x0, 0); sx < Math.min(r.sx1 - n.x0, w); sx++) {
         const s = sy * w + sx;
-        if (n.kind[s] === NAV.Open) n.kind[s] = NAV.Prop;
+        if (n.kind[s] !== NAV.Open) continue;
+        n.kind[s] = NAV.Prop;
+        n.owner[s] = -(pi + 2);
       }
     }
   }
@@ -98,7 +101,7 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
           const sy = cy * NAV_SUB + j;
           const s = sy * w + sx;
           n.kind[s] = body;
-          n.owner[s] = -1;
+          n.owner[s] = body === NAV.Prop ? a : -1;
           const mx = (sx + n.x0 + 0.5) * PROP_STEP_M;
           const my = (sy + n.y0 + 0.5) * PROP_STEP_M;
           for (const r of rects) {
