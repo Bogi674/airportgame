@@ -69,6 +69,8 @@ Problems and events travel as strings `code|key=value|...`. Build problems show 
 | `surfaceRules.ts` | surface costs, works days, runway works days |
 | `terminalOps.ts`, `terminalRooms.ts` | terminal grid edits and room validation |
 | `tenants.ts` | tenant unit types, the unit check the tool and the sim share, the storefront side and the furnishing layout (T32) |
+| `fixtureKit.ts` | fixture kit asset lookup, art rotation and `fixtureWalkRects`, the walkable sections of walk through fixtures in meters (PX9) |
+| `queueLines.ts` | queue line polylines: length, point at arc distance, projection, the open mouth (PX9) |
 | `travelator.ts` | travelator pairs (T77): lengths, prices, the ride length, belts between end cells, the walk block mask |
 | `validate.ts` | land checks, grading cost estimate, parcel lookups |
 | `trig.ts` | deterministic `sinLut`, `cosLut`, `atan2Det` |
@@ -91,6 +93,8 @@ Problems and events travel as strings `code|key=value|...`. Build problems show 
 | `ops/performance.ts` | takeoff and landing distance, payload and range checks |
 | `business/business.ts` | `Business`: terminals, airlines, contracts, ledger, rating, weather |
 | `market/tenants.ts` | `Tenants`: tenant units, generated brands, applications, campaigns, sales and rent (T32) |
+| `terminal/navGrid.ts` | `NavGrid` (PX9): the 0.5 m navigation grid under the 2 m terminal cells, sub cell kinds (open, hard, prop), fixture and prop owners, queue lane ids, precomputed step bits, `navStandAt` |
+| `cohorts/paxMotion.ts` | `PaxMotion` (PX9): bounded flow fields per goal on the nav grid, sight lines, body radius slide, queue lane following by arc distance, mouth redirect |
 | `vehicles/gse.ts` | ground vehicles: depot to stand along the road net, stand paths to docks, cart trains, baggage trains between bay slots and stands (T78) |
 | `vehicles/roads.ts` | `RoadNet`: per stand lane routes from the depot, the catering unit and the stand's baggage bay, depot routes to every bay, junction and crossing holds, derived and never saved |
 | `world/*` | site generation: terrain, corridor, parcels, wind, climate |
