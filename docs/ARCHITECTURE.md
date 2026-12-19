@@ -629,6 +629,7 @@ Record every architectural choice with a date and one line of reason.
 * 2026-12-02 PX6: positions are sim state, saved and hashed, refreshed round robin after the moves of each tick; the render sample still draws groups (until PX8) and draws visiting passengers alone from the same route math. Reason: owner decision, PX6 is proven by tests and the hash, PX8 renders individuals.
 * 2026-12-02 PX6: a group that stands still (same anchor cell, same members at home) and a group whose leader already stood at the end of its walk are not placed again; the marks are derived and dropped on load, and placement from scratch gives the same positions. Reason: people20k cohorts cost 1.05 ms per tick without it and 0.34 ms with it, within the 4 ms budget.
 * 2026-12-02 PX6: save version 49 moves member blocks into the store, joins a sub cohort on a visit to its waiting group (or makes it a group of its own) and hands a queued sub cohort's toilet place to its first member, the others walking back to the queue. Reason: the closest state to the old one that the new model can hold.
+* 2026-12-19 T38: MVP 1 accepted on the automated evidence (verify, 432 000 tick soak, three browser engines) plus the owner's own 3 hour session at 4x; the owner confirmed the session passed, so no further acceptance run is kept.
 
 ## 13. Known limits
 
