@@ -26,6 +26,11 @@ const SPANS: readonly number[] = OPENING_IDS.map((id) => FIXTURE_CATALOG.assets.
 /** Number of wall edges an opening of this kind covers, 1 or 2, from the fixture catalog. */
 export const openingSpan = (kind: number): number => SPANS[kind] ?? 1;
 
+const CLEARS: readonly number[] = OPENING_IDS.map((id) => FIXTURE_CATALOG.assets.find((a) => a.id === id)?.clearM ?? 0);
+
+/** Clear width in meters a door of this kind leaves to walk through, centred on its edges; 0 for a window. */
+export const openingClearM = (kind: number): number => CLEARS[kind] ?? 0;
+
 /** Price of one opening of this kind. */
 export const openingCost = (kind: number): number => BUSINESS.terminal.openingCost[OPENING_IDS[kind]!] ?? 0;
 

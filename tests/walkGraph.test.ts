@@ -3,7 +3,7 @@ import { BUSINESS } from '@data/index';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, WALL, type TerminalGrid } from '../src/shared/business';
 import { canStep, labelRooms } from '../src/shared/terminalRooms';
 import { cellIndex, ensureCells, hEdgeIndex, newGrid, originFor } from '../src/shared/terminalOps';
-import { WALK_NODE, buildWalkGraph, lineOfSight, type WalkGraph } from '../src/sim/terminal/walkGraph';
+import { WALK_NODE, buildWalkGraph, walkSees, type WalkGraph } from '../src/sim/terminal/walkGraph';
 import { buildTestTerminal, ownedSim, run } from './helpers';
 import type { Sim } from '../src/sim/sim';
 
@@ -143,7 +143,7 @@ describe('walk graph nodes', () => {
   it('gives every floor cell a main node in its own block and no main to other cells', () => {
     const { grid, wg } = build();
     for (let c = 0; c < grid.w * grid.h; c++) {
-      if (grid.floor[c]! > 0 && wg.blocked[c] === 0) {
+      if (grid.floor[c]! > 0 && wg.blocked[c] === 0 && wg.solid[c] === 0) {
         const main = wg.cellMain[c]!;
         expect(main).toBeGreaterThanOrEqual(0);
         expect(sameBlock(grid, main, c)).toBe(true);
@@ -158,7 +158,7 @@ describe('walk graph nodes', () => {
     const { grid, wg } = build();
     let centres = 0;
     for (let c = 0; c < grid.w * grid.h; c++) {
-      if (grid.floor[c]! > 0 && wg.blocked[c] === 0 && isBlockCentre(grid, c)) {
+      if (grid.floor[c]! > 0 && wg.blocked[c] === 0 && wg.solid[c] === 0 && isBlockCentre(grid, c)) {
         centres++;
         expect(wg.cellMain[c]).toBe(c);
       }
@@ -205,9 +205,10 @@ describe('walk graph nodes', () => {
 describe('walk graph edges', () => {
   it('sees along an open row, stops at the wall and sees through the door', () => {
     const { grid } = build();
-    expect(lineOfSight(grid, cellAt(grid, 44, 48), cellAt(grid, 50, 48))).toBe(true);
-    expect(lineOfSight(grid, cellAt(grid, 50, 48), cellAt(grid, 60, 48))).toBe(false);
-    expect(lineOfSight(grid, cellAt(grid, 50, 45), cellAt(grid, 60, 45))).toBe(true);
+    const wg = buildWalkGraph(grid);
+    expect(walkSees(grid, wg, cellAt(grid, 44, 48), cellAt(grid, 50, 48))).toBe(true);
+    expect(walkSees(grid, wg, cellAt(grid, 50, 48), cellAt(grid, 60, 48))).toBe(false);
+    expect(walkSees(grid, wg, cellAt(grid, 50, 45), cellAt(grid, 60, 45))).toBe(true);
   });
 
   it('makes every edge symmetric with equal length', () => {
@@ -260,7 +261,7 @@ describe('walk graph edges', () => {
     }
   });
 
-  it('links an interior fixture and a split lattice group through the fallbacks', () => {
+  it('links a desk and a split lattice group through the fallbacks, around the walls', () => {
     const g = handGrid(0, 0, 32, 32);
     setFloor(g, 0, 0, 6, 3);
     // Block 0 splits into a group with the centre (cols 0 and 1) and a group of column 2.
@@ -272,11 +273,19 @@ describe('walk graph edges', () => {
     g.fixture[cellIndex(g, 0, 0)] = 1;
     const wg = buildWalkGraph(g);
     const node = (x: number, y: number): number => wg.cellNode[cellIndex(g, x, y)]!;
-    expect(wg.cellMain[cellIndex(g, 0, 0)]).toBe(cellIndex(g, 1, 1));
+    // The desk fills its cell, so it is a solid node outside every group, a route's end and never its way.
+    expect(wg.solid[cellIndex(g, 0, 0)]).toBe(1);
+    expect(wg.cellMain[cellIndex(g, 0, 0)]).toBe(-1);
+    expect(wg.nodeSink[node(0, 0)]).toBe(1);
     expect(wg.cellMain[cellIndex(g, 2, 0)]).toBe(cellIndex(g, 2, 0));
     expect(wg.cellMain[cellIndex(g, 3, 0)]).toBe(cellIndex(g, 4, 1));
-    expect(edgeLen(wg, node(0, 0), node(1, 1))).toBeCloseTo(2 * TERMINAL_CELL_M, 4);
-    expect(edgeLen(wg, node(2, 0), node(4, 1))).toBeCloseTo(3 * TERMINAL_CELL_M, 4);
+    // Each walk bends around its wall: longer than the straight line, shorter than the old cell by cell count.
+    const desk = edgeLen(wg, node(0, 0), node(1, 1))!;
+    expect(desk).toBeGreaterThan(Math.SQRT2 * TERMINAL_CELL_M);
+    expect(desk).toBeLessThan(2 * TERMINAL_CELL_M);
+    const split = edgeLen(wg, node(2, 0), node(4, 1))!;
+    expect(split).toBeGreaterThan(Math.sqrt(5) * TERMINAL_CELL_M);
+    expect(split).toBeLessThan(3 * TERMINAL_CELL_M);
   });
 });
 

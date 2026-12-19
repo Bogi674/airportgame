@@ -33,7 +33,8 @@ describe('walk graph and zones', () => {
 
   it('goes public to secure only through a lane', () => {
     const g = hall();
-    wallOff(g, [4]);
+    // The lane of a lane turned this way runs in the row below its anchor, so both rows of the fixture are open.
+    wallOff(g, [4, 5]);
     put(g, 'security', 10, 4, 1);
     const wg = buildWalkGraph(g);
     const pub = nodeAt(g, wg, 5, 5);
@@ -44,7 +45,7 @@ describe('walk graph and zones', () => {
 
   it('goes secure to public only through an exit', () => {
     const g = hall();
-    wallOff(g, [4, 8, 9]);
+    wallOff(g, [4, 5, 8, 9]);
     put(g, 'security', 10, 4, 1);
     put(g, 'securityExit', 10, 9, 3);
     const wg = buildWalkGraph(g);
@@ -96,7 +97,7 @@ describe('walk graph audiences', () => {
 
   it('passes a staff lane for staff only', () => {
     const g = hall();
-    wallOff(g, [4]);
+    wallOff(g, [4, 5]);
     put(g, 'security', 10, 4, 1, 1, 1);
     const wg = buildWalkGraph(g);
     const pub = nodeAt(g, wg, 5, 5);
@@ -119,7 +120,8 @@ describe('walk graph audiences', () => {
 
   it('queues a lane on its public side only', () => {
     const g = hall();
-    wallOff(g, [4]);
+    // The lane of a lane turned this way runs in the row below its anchor, so both rows of the fixture are open.
+    wallOff(g, [4, 5]);
     put(g, 'security', 10, 4, 1);
     const wg = buildWalkGraph(g);
     const sn = buildServiceNodes(g, wg);

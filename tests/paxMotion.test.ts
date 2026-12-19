@@ -4,11 +4,11 @@ import { PROFILES } from '@data/index';
 import { WALL, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { cellIndex, ensureCells, newGrid } from '@shared/terminalOps';
 import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { PaxMotion, canStep, cellOf, fillField, open, sees } from '@sim/cohorts/paxMotion';
+import { PaxMotion, cellOf, fillNavField, navSees, navSeesPoints, navStep } from '@sim/cohorts/paxMotion';
 import { Stage } from '@sim/cohorts/cohorts';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { Sim } from '@sim/sim';
-import { buildWalkGraph } from '@sim/terminal/walkGraph';
+import { NAV, buildNavGrid, navIndex, navPlain, navStandAt, rebuildNavPass, type NavGrid } from '@sim/terminal/navGrid';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim } from './helpers';
 
 const MOTION = PROFILES.paxMotion;
@@ -31,36 +31,44 @@ function wallRoom(): { grid: TerminalGrid; at: (x: number, y: number) => number 
   return { grid, at: (x, y) => (y - grid.y0) * grid.w + (x - grid.x0) };
 }
 
+/** Array sub cell at the logical meters (x, y) of a grid's navigation grid. */
+function sub(n: NavGrid, x: number, y: number): number {
+  return navIndex(n, x, y);
+}
+
 describe('passenger motion on a grid', () => {
   it('stops at a wall, sees nothing through it, routes through the gap and marks the rest unreachable', () => {
-    const { grid, at } = wallRoom();
-    const wg = buildWalkGraph(grid);
-    const a = at(4, 2);
-    const b = at(5, 2);
-    expect(canStep(grid, wg, 4, 2, RIGHT, b, a)).toBe(false);
-    expect(canStep(grid, wg, 5, 2, LEFT, a, b)).toBe(false);
-    expect(canStep(grid, wg, 4, 2, UP, at(4, 1), a)).toBe(true);
-    expect(canStep(grid, wg, 4, 8, RIGHT, at(5, 8), at(4, 8))).toBe(true);
-    expect(sees(grid, wg, a, b, 12)).toBe(false);
-    expect(sees(grid, wg, at(4, 8), at(6, 8), 12)).toBe(true);
-    const dist = new Int32Array(grid.w * grid.h);
-    const queue = new Int32Array(grid.w * grid.h);
-    fillField(grid, wg, b, dist, queue);
+    const { grid } = wallRoom();
+    const n = buildNavGrid(grid);
+    // Cell 4 spans x 8 to 10 m and cell 5 x 10 to 12 m; the wall runs between them on rows 0 to 7 (y 0 to 16 m).
+    const a = sub(n, 9.75, 5.25);
+    const b = sub(n, 10.25, 5.25);
+    expect(navStep(n, grid, a, RIGHT, b)).toBe(false);
+    expect(navStep(n, grid, b, LEFT, a)).toBe(false);
+    expect(navStep(n, grid, a, UP, sub(n, 9.75, 4.75))).toBe(true);
+    expect(navStep(n, grid, sub(n, 9.75, 17.25), RIGHT, sub(n, 10.25, 17.25))).toBe(true);
+    expect(navSees(n, grid, a, b, b, MOTION.sightSubs)).toBe(false);
+    expect(navSees(n, grid, sub(n, 8.25, 17.25), sub(n, 12.25, 17.25), sub(n, 12.25, 17.25), MOTION.sightSubs)).toBe(true);
+    const dist = new Uint16Array(n.w * n.h);
+    const queue = new Int32Array(n.w * n.h);
+    fillNavField(n, grid, b, dist, queue);
     expect(dist[b]).toBe(0);
-    expect(dist[at(6, 2)]).toBe(1);
+    expect(dist[sub(n, 12.25, 5.25)]).toBe(1);
     // From the left of the wall the way is down to row 8, through the gap and back up: longer than the straight line.
-    expect(dist[a]).toBeGreaterThan(Math.abs(5 - 4) + 1);
-    expect(dist[at(0, 0)]).toBeGreaterThan(dist[a]!);
-    expect(dist[at(20, 20)]).toBe(-1);
-    expect(dist[at(3, 3)]).not.toBe(-1);
+    expect(dist[a]).toBeGreaterThan(8);
+    expect(dist[sub(n, 0.25, 0.25)]).toBeGreaterThan(dist[a]!);
+    expect(dist[sub(n, 40.25, 40.25)]).toBe(0xffff);
+    expect(dist[sub(n, 6.25, 6.25)]).not.toBe(0xffff);
   });
 
   it('keeps a wall between two cells that only touch a wall edge', () => {
-    const { grid, at } = wallRoom();
-    const wg = buildWalkGraph(grid);
+    const { grid } = wallRoom();
+    const n = buildNavGrid(grid);
     for (let y = 0; y < 8; y++) {
-      expect(canStep(grid, wg, 4, y, RIGHT, at(5, y), at(4, y))).toBe(false);
-      expect(sees(grid, wg, at(4, y), at(5, y), 12)).toBe(false);
+      const a = sub(n, 9.75, y * 2 + 0.75);
+      const b = sub(n, 10.25, y * 2 + 0.75);
+      expect(navStep(n, grid, a, RIGHT, b)).toBe(false);
+      expect(navSees(n, grid, a, b, b, MOTION.sightSubs)).toBe(false);
     }
   });
 });
@@ -75,7 +83,7 @@ function busySim(seed = 'MOTION'): Sim {
 }
 
 describe('passenger motion in the sim', () => {
-  it('moves each passenger at most its catch up reach a tick and one allowed cell step at a time', () => {
+  it('moves each passenger at most its catch up reach a tick and one allowed sub cell step at a time', () => {
     const sim = busySim();
     const s = sim.cohorts.passengers;
     const cap = s.cap;
@@ -83,6 +91,7 @@ describe('passenger motion in the sim', () => {
     const py = new Float32Array(cap);
     const pg = new Int16Array(cap).fill(-1);
     const was = new Uint8Array(cap);
+    const navs = new Map<number, NavGrid>();
     // A slot freed and given to a new passenger within one tick keeps its flags, so the seed tells the two apart.
     const seed = new Uint32Array(cap);
     let steps = 0;
@@ -93,23 +102,26 @@ describe('passenger motion in the sim', () => {
         if (shown && was[q] === 1 && pg[q] === s.pgrid[q] && seed[q] === s.seed[q]) {
           const dx = s.x[q]! - px[q]!;
           const dy = s.y[q]! - py[q]!;
-          const limit = s.speed[q]! * MOTION.catchUpMax * 0.1 + MOTION.sepMaxM + 0.01;
+          // A walker placed inside its body radius of an edge it may not cross is pushed back out at once, by at most the radius.
+          const limit = s.speed[q]! * MOTION.catchUpMax * 0.1 + MOTION.sepMaxM + MOTION.bodyRadiusM + 0.01;
           expect(Math.hypot(dx, dy), `passenger ${q} at tick ${sim.tick}`).toBeLessThanOrEqual(limit);
           const grid = sim.business.grids[s.pgrid[q]!]!;
-          const wg = sim.business.walkGraphs[s.pgrid[q]!]!;
-          const from = cellOf(grid, px[q]!, py[q]!);
-          const to = cellOf(grid, s.x[q]!, s.y[q]!);
-          if (from >= 0 && to >= 0 && from !== to) {
-            const goal = cellOf(grid, s.gx[q]!, s.gy[q]!);
-            const fx = from % grid.w;
-            const fy = (from - fx) / grid.w;
-            const tx = to % grid.w;
-            const ty = (to - tx) / grid.w;
+          let n = navs.get(grid.id);
+          if (!n) navs.set(grid.id, (n = buildNavGrid(grid)));
+          const from = navIndex(n, px[q]!, py[q]!);
+          const to = navIndex(n, s.x[q]!, s.y[q]!);
+          const arrived = s.x[q] === s.gx[q] && s.y[q] === s.gy[q];
+          if (from >= 0 && to >= 0 && from !== to && !arrived) {
+            const goal = navIndex(n, s.gx[q]!, s.gy[q]!);
+            const fx = from % n.w;
+            const fy = (from - fx) / n.w;
+            const tx = to % n.w;
+            const ty = (to - tx) / n.w;
             expect(Math.abs(tx - fx)).toBeLessThanOrEqual(1);
             expect(Math.abs(ty - fy)).toBeLessThanOrEqual(1);
-            if (tx !== fx) expect(canStep(grid, wg, fx, fy, tx > fx ? RIGHT : LEFT, goal, from), `passenger ${q} x step at tick ${sim.tick}`).toBe(true);
+            if (tx !== fx) expect(navStep(n, grid, from, tx > fx ? RIGHT : LEFT, goal), `passenger ${q} x step at tick ${sim.tick}`).toBe(true);
             // A diagonal move steps across the column edge first, then the row edge from the new column.
-            if (ty !== fy) expect(canStep(grid, wg, tx, fy, ty > fy ? DOWN : UP, goal, fy * grid.w + tx), `passenger ${q} y step at tick ${sim.tick}`).toBe(true);
+            if (ty !== fy) expect(navStep(n, grid, fy * n.w + tx, ty > fy ? DOWN : UP, goal), `passenger ${q} y step at tick ${sim.tick}`).toBe(true);
             steps++;
           }
         }
@@ -139,6 +151,23 @@ describe('passenger motion in the sim', () => {
     for (let t = 1000; t < 2000; t++) c.step();
     expect(c.stateHash()).toBe(a.stateHash());
   }, 120000);
+
+  it('resumes to the uninterrupted hash from saves on and beside a wheel beat, when groups are about to show', () => {
+    const a = busySim('MOTION-BEAT');
+    const saves = new Map<number, unknown>();
+    for (let t = 0; t < 1700; t++) {
+      a.step();
+      if (t >= 1199 && t % 100 === 99) saves.set(t, JSON.parse(JSON.stringify(a.serialize())));
+      if (t >= 1200 && t % 100 === 0) saves.set(t, JSON.parse(JSON.stringify(a.serialize())));
+    }
+    expect(saves.size).toBeGreaterThan(0);
+    for (const [t, save] of saves) {
+      const c = new Sim(a.seed, OPTIONS);
+      c.restore(save);
+      for (let u = t + 1; u < 1700; u++) c.step();
+      expect(c.stateHash(), `resumed after tick ${t}`).toBe(a.stateHash());
+    }
+  }, 240000);
 });
 
 describe('passenger store before the movement fields', () => {
@@ -176,6 +205,7 @@ interface CohortsInner {
   seatFree(g: number, i: number): boolean;
   dwellGroup(c: number, g: number, ax: number, ay: number): void;
   dwellMask: Uint8Array;
+  motion: PaxMotion;
 }
 
 function inner(sim: Sim): CohortsInner {
@@ -186,9 +216,10 @@ describe('queue crowd and waiting places', () => {
   it('puts the passengers past a full line on open cells that are no nearer the desk than the line end, two to a cell', () => {
     const sim = busySim();
     const g = sim.business.grids[0]!;
-    const wg = sim.business.walkGraphs[0]!;
     const t = sim.business.serviceTable(g.id)!;
     const co = inner(sim);
+    co.motion.sync(sim.business.walkVersion, sim.business.grids);
+    const nav = co.motion.nav(0)!;
     let checked = 0;
     for (let k = 0; k < t.count; k++) {
       const len = t.qLineLen[k]!;
@@ -204,7 +235,7 @@ describe('queue crowd and waiting places', () => {
         const x = Math.floor(co.route[0]!);
         const y = Math.floor(co.route[1]!);
         const cell = (y - g.y0) * g.w + (x - g.x0);
-        expect(open(g, wg, cell), `crowd spot ${o} of node ${k}`).toBe(true);
+        expect(navStandAt(nav, co.route[0]! * TERMINAL_CELL_M, co.route[1]! * TERMINAL_CELL_M), `crowd spot ${o} of node ${k}`).toBe(true);
         expect(t.lineMask[cell]).not.toBe(1);
         expect((x - ex) * bx + (y - ey) * by).toBeGreaterThanOrEqual(0);
         // The two of a cell stand apart, one each side of its centre.
@@ -217,6 +248,34 @@ describe('queue crowd and waiting places', () => {
     }
     expect(checked).toBeGreaterThan(0);
   });
+
+  it('picks no dwell spot or crowd spot on a sub cell a passenger may not stand on, with desks and props in the hall', () => {
+    const sim = busySim('MOTION-STAND');
+    const s = sim.cohorts.passengers;
+    const co = inner(sim);
+    let dwellers = 0;
+    for (let tick = 0; tick < 3000; tick++) {
+      sim.step();
+      if (tick % 100 !== 99) continue;
+      for (let q = 0; q < s.hi; q++) {
+        if (s.mode[q] !== PAX_MODE.Dwelling || s.shown[q] !== 1 || s.pgrid[q] < 0) continue;
+        const nav = co.motion.nav(s.pgrid[q]!)!;
+        const at = navIndex(nav, s.gx[q]!, s.gy[q]!);
+        dwellers++;
+        expect(at >= 0 && navPlain(nav, at), `dwell goal of passenger ${q} at tick ${tick}`).toBe(true);
+      }
+    }
+    expect(dwellers).toBeGreaterThan(0);
+    const t = sim.business.serviceTable(sim.business.grids[0]!.id)!;
+    const nav = co.motion.nav(0)!;
+    for (let k = 0; k < t.count; k++) {
+      if (t.qLineLen[k] === 0) continue;
+      for (let o = 0; o < 24; o++) {
+        co.queueSpot(0, t, k, t.qLineLen[k]! + o);
+        expect(navStandAt(nav, co.route[0]! * TERMINAL_CELL_M, co.route[1]! * TERMINAL_CELL_M), `crowd spot ${o} of node ${k}`).toBe(true);
+      }
+    }
+  }, 120000);
 
   it('counts passengers, not cohorts, in the rank behind a queue', () => {
     const sim = busySim();
@@ -273,7 +332,7 @@ describe('queue crowd and waiting places', () => {
     const q0 = co.paxOf(picked[0]!, 0);
     const a = cellOf(grid, s.x[q0]!, s.y[q0]!);
     expect(a).toBeGreaterThanOrEqual(0);
-    expect(open(grid, wg, a)).toBe(true);
+    expect(grid.floor[a]! > 0 && wg.blocked[a] === 0 && grid.fixture[a] === 0).toBe(true);
     const ax = (a % grid.w) + grid.x0;
     const ay = (a - (a % grid.w)) / grid.w + grid.y0;
     for (const c of picked) {
@@ -289,7 +348,6 @@ describe('queue crowd and waiting places', () => {
 describe('walkers on one spot', () => {
   it('come apart to at least the separation gap and stay there', () => {
     const { grid } = wallRoom();
-    const wg = buildWalkGraph(grid);
     const s = new PassengerStore();
     const motion = new PaxMotion(s.cap);
     motion.sync(1, [grid]);
@@ -305,7 +363,7 @@ describe('walkers on one spot', () => {
       s.shown[q] = 1;
       s.speed[q] = 1.2;
     }
-    for (let tick = 0; tick < 300; tick++) motion.step(tick, s, [grid], [wg]);
+    for (let tick = 0; tick < 300; tick++) motion.step(tick, s, [grid]);
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const a = ids[i]!;
@@ -316,21 +374,35 @@ describe('walkers on one spot', () => {
   });
 });
 
+describe('spots in sight', () => {
+  it('needs a plain sub cell at the spot and a clear line to it', () => {
+    const { grid } = wallRoom();
+    const n = buildNavGrid(grid);
+    expect(navSeesPoints(n, grid, 8.25, 5.25, 9.75, 5.25, MOTION.sightSubs)).toBe(true);
+    expect(navSeesPoints(n, grid, 9.75, 5.25, 10.25, 5.25, MOTION.sightSubs)).toBe(false);
+    n.owner[sub(n, 9.25, 5.25)] = 3;
+    expect(navStandAt(n, 9.25, 5.25)).toBe(false);
+    expect(navSeesPoints(n, grid, 8.25, 5.25, 9.25, 5.25, MOTION.sightSubs)).toBe(false);
+    expect(navStandAt(n, -50, -50)).toBe(false);
+  });
+});
+
 describe('fixture cells', () => {
-  it('are not left onto a prop or a cell without floor, only onto open floor or another fixture cell', () => {
-    const { grid, at } = wallRoom();
-    const wg = buildWalkGraph(grid);
-    const lane = at(1, 1);
-    grid.fixture[lane] = 2;
-    const prop = at(2, 1);
-    wg.blocked[prop] = 1;
-    const bare = at(1, 0);
-    grid.floor[bare] = 0;
-    const other = at(0, 1);
-    grid.fixture[other] = 2;
-    expect(canStep(grid, wg, 1, 1, RIGHT, -1, lane)).toBe(false);
-    expect(canStep(grid, wg, 1, 1, UP, -1, lane)).toBe(false);
-    expect(canStep(grid, wg, 1, 1, LEFT, -1, lane)).toBe(true);
-    expect(canStep(grid, wg, 1, 1, DOWN, -1, lane)).toBe(true);
+  it('are not left onto a prop or a cell without floor, only onto open floor or another cell of the same walk mask', () => {
+    const { grid } = wallRoom();
+    const n = buildNavGrid(grid);
+    const lane = sub(n, 3.25, 3.25);
+    n.owner[lane] = 5;
+    const prop = sub(n, 3.75, 3.25);
+    n.kind[prop] = NAV.Prop;
+    const bare = sub(n, 3.25, 2.75);
+    n.kind[bare] = NAV.Hard;
+    const other = sub(n, 2.75, 3.25);
+    n.owner[other] = 5;
+    rebuildNavPass(n, grid);
+    expect(navStep(n, grid, lane, RIGHT, other)).toBe(false);
+    expect(navStep(n, grid, lane, UP, other)).toBe(false);
+    expect(navStep(n, grid, lane, LEFT, other)).toBe(true);
+    expect(navStep(n, grid, lane, DOWN, other)).toBe(true);
   });
 });

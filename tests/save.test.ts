@@ -5,6 +5,7 @@ import { Sim } from '@sim/sim';
 import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { packTyped, unpackTyped } from '@sim/save/pack';
 import { FLAG_SLOW, Stage } from '@sim/cohorts/cohorts';
+import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '@sim/cohorts/traits';
 import { FIXTURE_KEYS, FLOOR } from '@shared/business';
 import { SERVICE_KEYS, type ServiceSave } from '@sim/terminal/serviceNodes';
@@ -307,6 +308,33 @@ describe('saves', () => {
     expect(gridOnLevel(grids, 4, 1)).toBe(upper);
     expect(gridOnLevel(grids, 4, -1)).toBeUndefined();
     expect(gridOnLevel(grids, 9, 0)).toBeUndefined();
+  });
+
+  it('a version 52 save loads with every passenger off a queue lane', () => {
+    const store = new PassengerStore();
+    for (let i = 0; i < 4; i++) store.mode[store.alloc(0, i)] = PAX_MODE.Queued;
+    store.qline[1] = 3;
+    store.qs[1] = 2.5;
+    const saved = store.saveState();
+    // A version 52 save holds neither array.
+    delete saved.arrays.qline;
+    delete saved.arrays.qs;
+    const loaded = new PassengerStore();
+    loaded.qline.fill(5);
+    loaded.loadState(saved);
+    expect(loaded.hi).toBe(4);
+    for (let q = 0; q < loaded.hi; q++) {
+      expect(loaded.qline[q]).toBe(-1);
+      expect(loaded.qs[q]).toBe(0);
+    }
+    const sim = prepared();
+    for (let t = 0; t < 600; t++) sim.step();
+    const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; cohorts: { passengers: { arrays: Record<string, string> } } };
+    data.version = 52;
+    delete data.cohorts.passengers.arrays.qline;
+    delete data.cohorts.passengers.arrays.qs;
+    expect(migrate(data).version).toBe(SAVE_VERSION);
+    expect(() => new Sim('GOLDEN-0001', OPTIONS).restore(data)).not.toThrow();
   });
 
   it('refuses saves of another seed, newer versions and non saves', () => {

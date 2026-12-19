@@ -5,6 +5,7 @@ import { FIXTURE_KEYS, WALL, ZONE, fixtureKey, type FixtureKey, type TerminalGri
 import { cellIndex, ensureCells, hEdgeIndex, newGrid, vEdgeIndex } from '../src/shared/terminalOps';
 import { buildServiceNodes, expSeries, lnSeries, lognormalFactor, serviceJoin, serviceUpdate, serviceWait, type ServiceNodes } from '../src/sim/terminal/serviceNodes';
 import { buildWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
+import { fixtureWalkRects } from '../src/shared/fixtureKit';
 import { Rng } from '../src/sim/rng';
 import { CLOCK_SCALE } from '../src/shared/time';
 
@@ -309,5 +310,23 @@ describe('service queue expansion stops at fixtures', () => {
     ({ nodes } = nodesOf(g));
     // A desk at (0, 11) with the seat behind it queues on rows 12 to 15, its four steps of reach: 4 cells.
     expect(nodes.queueCap[0]).toBe(4 * 4);
+  });
+});
+
+describe('pass points of a fixture with a walk mask (PX9)', () => {
+  it('lie inside a walk rectangle of a security lane level 1, intake before exit', () => {
+    const g = grid(40, 40);
+    put(g, 'security', 16, 16, 0);
+    const { nodes } = nodesOf(g);
+    const k = nodes.count > 0 ? nodeAt(nodes, 16, 16) : -1;
+    expect(k).toBeGreaterThanOrEqual(0);
+    const rects = fixtureWalkRects(g, cellIndex(g, 16, 16));
+    expect(rects.length).toBeGreaterThan(0);
+    const inside = (x: number, y: number): boolean => rects.some((r) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1);
+    const c = 2;
+    expect(inside(nodes.passX0[k]! * c, nodes.passY0[k]! * c)).toBe(true);
+    expect(inside(nodes.passX1[k]! * c, nodes.passY1[k]! * c)).toBe(true);
+    // Rotation 0 flows toward low y.
+    expect(nodes.passY1[k]!).toBeLessThan(nodes.passY0[k]!);
   });
 });

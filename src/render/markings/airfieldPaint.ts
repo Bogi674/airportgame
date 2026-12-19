@@ -6,11 +6,12 @@ import type { Sign } from '@shared/pavement/pavement';
 import type { Pt } from '@shared/geom';
 import type { AirfieldPayload, Apron, Runway, Surface } from '@shared/airfield';
 
-import { FIXTURE_FOOTPRINT, FLOOR, fixtureKey, footprintOf, isBaggageFixture, TERMINAL_CELL_M, WALL, type FixtureKey, type TerminalGrid } from '@shared/business';
+import { FIXTURE_FOOTPRINT, FLOOR, fixtureKey, footprintOf, isBaggageFixture, TERMINAL_CELL_M, WALL, type TerminalGrid } from '@shared/business';
 import { carouselSize, drawCenter, drawFootprint, dropRampCenter, stagingLaneCenters, type BagDrawNode } from '@shared/baggageNodes';
 import { ACROSS, cellIndex, hEdgeIndex, ROT_STEP, vEdgeIndex, worldToCell } from '@shared/terminalOps';
 import { layerOf, PROP_CATEGORIES, PROP_STEP_M, propRect, propSpec } from '@shared/props';
 import { beltRails } from '@shared/queueLines';
+import { kitAssetOf, KIT_FLOW_TURN, KIT_ROT } from '@shared/fixtureKit';
 import { BAND_RASTER_SCALE, chunkSizeM } from '../chunks';
 import type { GhostPreview } from '@shared/ghost';
 import type { FixtureWorks } from '@shared/fixtureLevels';
@@ -22,7 +23,6 @@ import { paintRoof } from './terminalRoof';
 import { paintTowers } from './towerPaint';
 import { paintBuildings, paintDepots, paintRoadCrossings, paintRoadJunctions, paintRoadLines, paintRoadSurface } from './roadPaint';
 import { pavementColor, planFor, type Area, type HoldMark, type Line, type Plan } from './taxiPlan';
-import { TRAVELATOR_ASSETS } from '@shared/travelator';
 import { TENANTS } from '@data/index';
 import type { TenantUnitView } from '@shared/tenants';
 
@@ -35,38 +35,12 @@ const TW = PAINT.taxiway;
 const SLAB_JOINT = 'rgba(40,38,34,0.18)';
 const RED = '#d8362f';
 const THRESHOLD_STRIPES: Record<number, number> = { 18: 4, 23: 6, 30: 8, 45: 12, 60: 16 };
-/** Kit asset drawn for each terminal fixture. Belt, shops and atc keep block drawing: their kit footprint differs from the game footprint and sprites are never scaled. */
-export const FIXTURE_ASSET: Partial<Record<FixtureKey, string>> = {
-  kiosk: 'kiosk',
-  bagDrop: 'bagDrop',
-  seating: 'bench.beam3',
-  toilet: 'washroom.wcStall',
-  eGate: 'eGate',
-  customs: 'customs',
-};
-/** Kit asset per level of a fixture with levels, index level minus 1 (T74 for the four leveled families). */
-export const FIXTURE_LEVEL_ASSET: Partial<Record<FixtureKey, readonly string[]>> = {
-  checkIn: ['checkIn.l1', 'checkIn.l2', 'checkIn.l3'],
-  security: ['security.l1', 'security.l2', 'security.l3'],
-  passport: ['passport.l1', 'passport.l2', 'passport.l3'],
-  gateDesk: ['gateDesk.l1', 'gateDesk.l2', 'gateDesk.l3'],
-  securityExit: ['securityExit.staffed', 'securityExit.auto', 'securityExit.revolving'],
-  travelator: TRAVELATOR_ASSETS,
-};
-/**
- * Extra turn in degrees of a kit sprite whose people flow along its x axis. The security lane art flows left to right
- * along its 16 m length, while a game footprint flows against its across axis, so the art turns a further 270 degrees.
- * The travelator art runs its belts down its y axis, while its game footprint runs along, so it turns 270 degrees too.
- */
-export const KIT_FLOW_TURN: Partial<Record<FixtureKey, Rot>> = { security: 270, travelator: 270 };
 /** Cells a fixture body can reach past its anchor, the longest footprint side minus one. */
 const FOOTPRINT_REACH = Math.max(...Object.values(FIXTURE_FOOTPRINT).flatMap((levels) => levels.flatMap(([a, b]: readonly [number, number]) => [a - 1, b - 1])));
 /** Kit asset of a staff door, drawn on its wall edge. */
 export const STAFF_DOOR_ASSET = 'staffDoor';
 /** Kit packs the terminal painter needs before its chunks bake. */
 export const TERMINAL_KIT_PACKS: readonly KitCategory[] = ['processing', 'baggage', 'zoning', 'circulation', 'openings', ...PROP_CATEGORIES];
-/** Rotation in degrees of a two cell fixture by its footprint code 1 to 4, see fixtureRot in TerminalGrid. */
-const KIT_ROT: readonly Rot[] = [0, 90, 180, 270];
 /** Kit assets of the baggage nodes that do not depend on a bay width. */
 export const BAG_FIXED_ASSETS: readonly string[] = ['screeningMachine', 'carousel', 'carousel.s', 'carousel.l', 'ramp.out', 'ramp.unconnected', 'stagingLane'];
 const BAG_BLOCK_COLOR = '#8e959c';
@@ -824,13 +798,6 @@ export function ghostPropSprite(asset: string, rot: number, tier: Tier, ppm: num
   const r = KIT_ROT[rot] ?? 0;
   const sprite = bakeFixture(asset, tier, r, ppm, null);
   return sprite === null ? null : { sprite, rot: r };
-}
-
-/** Kit asset of a fixture at a level, or undefined when it has no kit sprite. */
-function kitAssetOf(key: FixtureKey, level: number): string | undefined {
-  const levels = FIXTURE_LEVEL_ASSET[key];
-  if (levels !== undefined) return levels[Math.max(level, 1) - 1];
-  return FIXTURE_ASSET[key];
 }
 
 /** Baked kit sprite for a fixture id, level and footprint code, or null when its block drawing applies. */

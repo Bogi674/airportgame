@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_KEYS, WALL, type TerminalGrid } from '../src/shared/business';
+import { FIXTURE_KEYS, TERMINAL_CELL_M, WALL, type TerminalGrid } from '../src/shared/business';
 import { cellIndex, ensureCells, newGrid, vEdgeIndex } from '../src/shared/terminalOps';
 import { buildWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
 import { nearestNode, newSampleCache, walkDistance } from '../src/sim/terminal/walkDistance';
 import { ROUTE_OUT, cellAt, routePoint } from '../src/sim/cohorts/walkSample';
+import { NAV, navIndex } from '../src/sim/terminal/navGrid';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
 
 function handGrid(x0: number, y0: number, w: number, h: number): TerminalGrid {
@@ -104,7 +105,7 @@ describe('routePoint', () => {
     let prevX = -1;
     let prevY = -1;
     for (let s = 0; s < total; s += 0.1) {
-      expect(routePoint(wg, cache, from, 0, to, s, out, undefined, g)).toBe(1);
+      expect(routePoint(wg, cache, from, 0, to, s, out)).toBe(1);
       const x = Math.floor(out[0]!);
       const y = Math.floor(out[1]!);
       // Crossing from column 19 to column 20 is only allowed below the wall.
@@ -112,6 +113,30 @@ describe('routePoint', () => {
       prevX = x;
       prevY = y;
     }
+  });
+
+  it('walks around a row of check in desks, never over a blocked sub cell (PX9)', () => {
+    // Desks fill column 20 from row 0 to row 13; the only way across is below them.
+    const g = handGrid(0, 0, 40, 20);
+    setFloor(g, 0, 0, 40, 20);
+    for (let y = 0; y < 14; y++) g.fixture[cellIndex(g, 20, y)] = FIXTURE_KEYS.indexOf('checkIn') + 1;
+    const wg = buildWalkGraph(g);
+    const cache = newSampleCache(wg);
+    const from = nearestNode(wg, cellIndex(g, 17, 5));
+    const to = nearestNode(wg, cellIndex(g, 23, 5));
+    const total = walkDistance(wg, from, to);
+    expect(total).toBeGreaterThan(2 * 9 * TERMINAL_CELL_M);
+    const out = new Float64Array(ROUTE_OUT);
+    let below = false;
+    for (let s = 0; s < total; s += 0.05) {
+      expect(routePoint(wg, cache, from, 0, to, s, out)).toBe(1);
+      const sub = navIndex(wg.nav, out[0]! * TERMINAL_CELL_M, out[1]! * TERMINAL_CELL_M);
+      expect(sub, `at ${s} m`).toBeGreaterThanOrEqual(0);
+      expect(wg.nav.kind[sub], `at ${s} m`).not.toBe(NAV.Hard);
+      expect(wg.solid[cellIndex(g, Math.floor(out[0]!), Math.floor(out[1]!))], `at ${s} m`).toBe(0);
+      if (Math.floor(out[0]!) === 20) below ||= out[1]! >= 14;
+    }
+    expect(below).toBe(true);
   });
 
   it('has no route without a door', () => {

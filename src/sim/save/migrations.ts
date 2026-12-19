@@ -21,7 +21,7 @@ import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits
 import { migratePassengers49 } from './paxMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 52;
+export const SAVE_VERSION = 53;
 
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
@@ -554,6 +554,10 @@ export function migrate(raw: unknown): SaveData {
   // Version 51 to 52: passengers move (PX7, owner 2026-12-03). The store gains a goal, a waypoint, a grid, a shown flag
   // and a seat per passenger; PassengerStore.loadState takes the goal and the waypoint from the saved position.
   if (save.version < 52) save.version = 52;
+  // Version 52 to 53: PX9 queue lane following. The store gains a lane index and an arc position per passenger; older
+  // saves follow no line and queuers standing in a lane attach on the first tick. The cohort slots gain the dwell state
+  // (dwellMask, dwellX, dwellY, dwellWalk); without it a group is placed again and walks on from its route.
+  if (save.version < 53) save.version = 53;
   return save as SaveData;
 }
 

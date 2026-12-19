@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import { FIXTURE_KEYS } from '@shared/business';
 import { PAX_MODE } from '@sim/cohorts/passengers';
-import { cellOf, open } from '@sim/cohorts/paxMotion';
+import { cellOf } from '@sim/cohorts/paxMotion';
+import { buildNavGrid, navStandAt } from '@sim/terminal/navGrid';
 import type { Sim } from '@sim/sim';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
 
@@ -41,8 +42,8 @@ describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
         dwellers++;
         if (Math.hypot(s.gx[q]! - s.x[q]!, s.gy[q]! - s.y[q]!) > ARRIVED_M) continue;
         const at = `passenger ${q} at tick ${sim.tick} cell ${c} fixture ${grid.fixture[c]} floor ${grid.floor[c]}`;
-        expect(grid.fixture[c], at).toBe(0);
         expect(grid.floor[c]!, at).toBeGreaterThan(0);
+        expect(navStandAt(buildNavGrid(grid), s.gx[q]!, s.gy[q]!), at).toBe(true);
         for (const o of standing) {
           if (o.g !== g || o.group === s.group[q]) continue;
           const d = Math.hypot(s.x[o.q]! - s.x[q]!, s.y[o.q]! - s.y[q]!);
@@ -74,7 +75,6 @@ describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
             expect(grid.fixture[c], where).toBe(0);
             expect(grid.floor[c]!, where).toBeGreaterThan(0);
             expect(wg.blocked[c], where).toBe(0);
-            expect(open(grid, wg, c), where).toBe(true);
             slots++;
           }
         }

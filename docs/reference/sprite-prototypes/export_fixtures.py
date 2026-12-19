@@ -110,48 +110,56 @@ add("kiosk", "Self check in kiosk", "processing", fp.kiosk_checkin, 2, 2, dict(l
 add("bagDrop", "Self bag drop", "processing", fp.bagdrop_self, 4, 2, dict(livery="#1f6fd1"), grid="cell",
     zones=LAND, gameKey="bagDrop", stats=dict(serviceTimeS=40, servers=1, staffPerUnits=0.25),
     confirm=["staffPerUnits"], ramps=[dict(cell=[0, -1], dir="out")], sheet=S_PROC)
+SECURITY_WALK = {
+    1: [[0, 2.3, 13.6, 3.5], [13.6, 2.3, 16, 2.9]],
+    2: [[0, 2.08, 5.92, 2.84], [5.92, 2.2, 16, 3.1]],
+    3: [[0, 2.6, 0.64, 3.3], [0.64, 2.25, 5.9, 3.3], [5.9, 2.31, 7.3, 2.93], [7.3, 2.25, 12.2, 3.3],
+        [12.2, 2.9, 13.3, 3.3], [13.3, 2.25, 16, 3.3]],
+}
 for lv, ph, off in ((1, 300, 4), (2, 360, 5), (3, 450, 4)):
     add(f"security.l{lv}", f"Security lane, level {lv}", "processing", _rev6("security_l1") if lv == 1 else fp.security,
         16, 4, dict(rev6=True) if lv == 1 else dict(level=lv),
         family="security", level=lv, grid="cell", zones=["public", "secure"], gameKey="security",
         stats=dict(throughputPerHour=ph, serviceTimeS=round(3600 / ph, 1), staff=off, remoteScreener=lv == 3,
                    transition=["public", "secure"]),
-        confirm=[] if lv == 1 else ["throughputPerHour", "staff"], sheet="docs/art/terminal_security_kit.png")
+        confirm=[] if lv == 1 else ["throughputPerHour", "staff"], sheet="docs/art/terminal_security_kit.png",
+        extra=dict(walk=SECURITY_WALK[lv]))
 for lv, t in ((1, 45), (2, 38), (3, 30)):
     add(f"passport.l{lv}", f"Passport control, level {lv}", "processing", fp.passport, 2, 2, dict(level=lv),
         family="passport", level=lv, grid="cell", zones=["secure", "international", "public"], gameKey="passport",
         stats=dict(serviceTimeS=t, servers=1, staff=1, modes=["departure", "arrival"]),
-        confirm=[] if lv == 1 else ["serviceTimeS"], sheet=S_PROC)
+        confirm=[] if lv == 1 else ["serviceTimeS"], sheet=S_PROC, extra=dict(walk=[[1.2, 0, 1.9, 2]]))
 add("eGate", "Automated passport gate", "processing", fp.egate, 2, 2, grid="cell",
     zones=["secure", "international", "public"], newKey="eGate",
     stats=dict(serviceTimeS=20, officersPerGates=0.2, referralShare=0.08, childrenUnder=12,
                modes=["departure", "arrival"]),
-    confirm=["serviceTimeS", "officersPerGates", "referralShare"], sheet=S_PROC)
+    confirm=["serviceTimeS", "officersPerGates", "referralShare"], sheet=S_PROC, extra=dict(walk=[[0.66, 0, 1.34, 2]]))
 for lv, t, ag in ((1, 5, 1), (2, 3.5, 2), (3, 3, 2)):
     add(f"gateDesk.l{lv}", f"Boarding gate desk, level {lv}", "processing", fp.gatedesk, 4, 2,
         dict(level=lv, livery="#c8102e"), family="gateDesk", level=lv, grid="cell", zones=AIR, gameKey="gateDesk",
         stats=dict(secondsPerPassenger=t, agents=ag, priorityLane=lv == 3),
-        confirm=[] if lv == 1 else ["secondsPerPassenger"], sheet=S_PROC)
+        confirm=[] if lv == 1 else ["secondsPerPassenger"], sheet=S_PROC,
+        extra=dict(walk=[[3.34, 0, 3.96, 2]]) if lv == 3 else None)
 
 # ---------------- zoning ---------------------------------------------------------------------------------------
 S_Z = "docs/art/terminal_zones_kit.png"
 add("securityExit.staffed", "Security exit, staffed", "zoning", fz.security_exit_staffed, 4, 4, grid="cell",
     zones=["secure", "public"], newKey="securityExit", family="securityExit", level=1,
     stats=dict(throughputPerHour=1200, staff=1, transition=["secure", "public"]), confirm=["throughputPerHour"],
-    sheet=S_Z)
+    sheet=S_Z, extra=dict(walk=[[2.1, 0, 3.9, 4]]))
 add("securityExit.auto", "Automated exit lane", "zoning", fz.security_exit_auto, 2, 6, grid="cell",
     zones=["secure", "public"], newKey="securityExit", family="securityExit", level=2,
     stats=dict(throughputPerHour=900, staff=0, transition=["secure", "public"]), confirm=["throughputPerHour"],
-    sheet=S_Z)
+    sheet=S_Z, extra=dict(walk=[[0.15, 0, 1.85, 6]]))
 add("securityExit.revolving", "Revolving exit door", "zoning", fz.exit_revolving, 2.6, 2.6, grid="cell",
     zones=["secure", "public"], newKey="securityExit", family="securityExit", level=3,
     stats=dict(throughputPerHour=1500, staff=0, transition=["secure", "public"]), confirm=["throughputPerHour"],
-    sheet=S_Z)
+    sheet=S_Z, extra=dict(walk=[[0.35, -0.7, 1.15, 3.3]]))
 add("staffDoor", "Staff door with card reader", "zoning", fz.staff_door, 2, 1.2, grid="cell", mount="edge",
     zones=ALL, newKey="staffDoor", stats=dict(wallType="staffDoor", staffOnly=True), sheet=S_Z)
 add("customs", "Customs channel", "zoning", fz.customs_channel, 4, 4, grid="cell", zones=LAND, newKey="customs",
     stats=dict(serviceTimeS=8, redChannelShare=0.05, redServiceTimeS=120, staff=2),
-    confirm=["serviceTimeS", "redChannelShare", "redServiceTimeS"], sheet=S_Z)
+    confirm=["serviceTimeS", "redChannelShare", "redServiceTimeS"], sheet=S_Z, extra=dict(walk=[[0.1, 0, 1.9, 4]]))
 
 # ---------------- baggage --------------------------------------------------------------------------------------
 S_B = "docs/art/baggage_kit.png"
@@ -337,7 +345,8 @@ for id_, name, fn, w, h, kw, st in (
          dict(speedMps=0.65))):
     add(f"circulation.{id_}", name, "circulation", fn, w, h, kw, grid="cell", zones=ALL, stats=st,
         confirm=[k for k in ("peoplePerHour", "roundTripS", "speedMps") if k in st], sheet=S_O, newKey=id_
-        if not id_.startswith("travelator") else "travelator")
+        if not id_.startswith("travelator") else "travelator",
+        extra=dict(walk=[[0.33, 0, 1.32, kw["L"]], [2.28, 0, 3.27, kw["L"]]]) if "L" in kw else None)
 for id_, name, fn, w, h, kw, mount in (
         ("janitorRoom", "Janitor room set", fb.janitor_room, 4.0, 3.0, {}, "floor"),
         ("mopSink", "Mop sink", fb.mop_sink, 0.7, 0.7, {}, "wall"),

@@ -214,7 +214,7 @@ function coverIn(r: StepRect, x: number, y: number): number {
 }
 
 /** True when a prop counts toward the walking block: floor and wall props. */
-function blocks(p: Prop): boolean {
+export function blocks(p: Prop): boolean {
   const spec = SPECS.get(p.asset);
   return spec !== undefined && layerOf(spec) === 'floor';
 }

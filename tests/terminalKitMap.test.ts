@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogJson from '../src/data/fixtures/catalog.json';
-import { FIXTURE_ASSET, FIXTURE_LEVEL_ASSET, KIT_FLOW_TURN, STAFF_DOOR_ASSET, TERMINAL_KIT_PACKS } from '../src/render/markings/airfieldPaint';
+import { STAFF_DOOR_ASSET, TERMINAL_KIT_PACKS } from '../src/render/markings/airfieldPaint';
+import { FIXTURE_ASSET, FIXTURE_LEVEL_ASSET, KIT_FLOW_TURN } from '../src/shared/fixtureKit';
 import { KIT_CATEGORIES } from '../src/render/sprites/fixtureKit';
 import { footprintOf, type FixtureKey } from '../src/shared/business';
 

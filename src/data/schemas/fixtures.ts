@@ -119,6 +119,11 @@ const assetSchema = z.strictObject({
   swingRadiusM: z.number().nonnegative().optional(),
   /** Openings: true when people walk through the opening. */
   walkable: z.boolean().optional(),
+  /**
+   * Walkable sections a passenger may pass through, rectangles [x0, y0, x1, y1] in meters of the sprite frame. Everything
+   * else of a fixture blocks (PX9). Closed flaps, drop arms and sliding doors count as open.
+   */
+  walk: z.array(z.tuple([z.number(), z.number(), z.number(), z.number()])).optional(),
   /** Baggage ramp cells in 2 m cells relative to the footprint, see docs/BAGGAGE.md section 3.5. */
   ramps: z.array(z.strictObject({ cell: z.tuple([z.number().int(), z.number().int()]), dir: z.enum(['in', 'out']) })),
   sheet: z.string().nullable(),
