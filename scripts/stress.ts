@@ -39,8 +39,7 @@ interface Scenario {
   paxTerminal?: boolean;
   /** Adds a 120 by 30 cell terminal with 24 check in desks, 12 security lanes, 16 gate desks, seating, toilets and every shop kind. */
   peopleTerminal?: boolean;
-  /** Live journeys and active people the scenario must reach at once at some point. */
-  minJourneys?: number;
+  /** Individual passengers in the sim at once (departing plus arriving) the scenario must reach at some point. */
   minPeople?: number;
   /** Adds the baggage terminal of tests/helpers.ts and keeps an airline flight booked on every stand, with this many bags each (T78). */
   baggageFeed?: number;
@@ -58,7 +57,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
   { name: 'baggage40', seed: 'STRESS-BAGGAGE', stands: 40, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
-  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minJourneys: 9_000, minPeople: 20_000, arrivals: { type: 'b777_300er', count: 100, gapTicks: 30, turnTicks: 14_000 } },
+  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minPeople: 40_000, arrivals: { type: 'b777_300er', count: 150, gapTicks: 30, turnTicks: 14_000 } },
 ];
 
 /** Two beam seats of 3 in each cell of a row of logical cells [x0, x1) at row y, as a seating fixture row was before T76. */
@@ -214,7 +213,7 @@ const peakCounts: Record<string, number> = {};
 const journeyFailures: string[] = [];
 const baggageFailures: string[] = [];
 /** Peak live journeys and active people of the scenarios with a people terminal. */
-const peopleReport: Record<string, { journeys: number; people: number }> = {};
+const peopleReport: Record<string, { people: number }> = {};
 
 function runScenario(s: Scenario): Record<string, Stat> {
   const sim = new Sim(s.seed, { preset: 'flatCoastal' });
@@ -257,7 +256,6 @@ function runScenario(s: Scenario): Record<string, Stat> {
 
   let peak = 0;
   let peakHi = 0;
-  let peakLive = 0;
   let peakPeople = 0;
   let peakStore = 0;
   let peakArr = 0;
@@ -278,10 +276,8 @@ function runScenario(s: Scenario): Record<string, Stat> {
       if (sim.journeys.arrActive > peakArr) peakArr = sim.journeys.arrActive;
     }
     if (s.peopleTerminal && t % 500 === 0) {
-      let live = 0;
-      for (let c = 0; c < sim.journeys.hi; c++) if (sim.journeys.stage[c] !== 0) live++;
-      if (live > peakLive) peakLive = live;
-      if (sim.journeys.active > peakPeople) peakPeople = sim.journeys.active;
+      const inSim = sim.journeys.active + sim.journeys.arrActive;
+      if (inSim > peakPeople) peakPeople = inSim;
       if (sim.journeys.passengers.live > peakStore) peakStore = sim.journeys.passengers.live;
     }
     // Staff are counted outside the timed section too, every 500 ticks.
@@ -326,8 +322,8 @@ function runScenario(s: Scenario): Record<string, Stat> {
     console.log(`  arrivals peak ${peakArr} people, exited ${co.arrExited}, stranded ${co.arrStranded}`);
   }
   if (s.peopleTerminal) {
-    console.log(`  people peak ${peakLive} journeys, ${peakPeople} people, ${peakStore} individual passengers in the store`);
-    peopleReport[s.name] = { journeys: peakLive, people: peakPeople };
+    console.log(`  people peak ${peakPeople} passengers, ${peakStore} in the store`);
+    peopleReport[s.name] = { people: peakPeople };
   }
   if (hasTerminal) console.log(`  staff peak ${peakHired} hired, ${peakOnDuty} on duty`);
   if (s.baggageFeed !== undefined) {
@@ -386,8 +382,8 @@ function main(): void {
       failed = true;
     }
     const people = peopleReport[s.name];
-    if (people && ((s.minJourneys !== undefined && people.journeys < s.minJourneys) || (s.minPeople !== undefined && people.people < s.minPeople))) {
-      console.error(`  PEOPLE TOO LOW: ${people.journeys} journeys and ${people.people} people, the scenario must reach ${s.minJourneys ?? 0} and ${s.minPeople ?? 0}`);
+    if (people && s.minPeople !== undefined && people.people < s.minPeople) {
+      console.error(`  PEOPLE TOO LOW: ${people.people} passengers, the scenario must reach ${s.minPeople}`);
       failed = true;
     }
     if (r.total.mean > s.budgetMsPerTick) {

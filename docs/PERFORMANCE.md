@@ -8,7 +8,7 @@ Rules that keep the game light in the browser. Read before writing any sim loop,
 | --- | --- | --- | --- |
 | Active aircraft | 10 | 50 | 150 |
 | Active vehicles (units) | 60 | 300 | 900 |
-| Passenger cohorts | 2 000 | 20 000 | 100 000 |
+| Passengers | 4 000 | 40 000 | 100 000 |
 | Sim time per tick (worker) | under 1 ms | under 4 ms | under 8 ms |
 | Dynamic layer per frame (main) | under 3 ms | under 7 ms | under 12 ms |
 | Tab memory | under 150 MB | under 220 MB | under 300 MB |
@@ -21,11 +21,11 @@ Other budgets:
 * Saving a large airport under 500 ms, loading under 1.5 s.
 * Building or editing anything gives visual feedback within one frame. Network rebuilds and re-bakes finish within 100 ms for a typical edit.
 
-`npm run stress` builds the three scenarios from fixed seeds, runs 20 000 ticks headlessly and prints mean and 99th percentile ms per tick per subsystem. The medium scenario now includes a terminal with departing cohorts. The people20k scenario fills a zoned terminal to at least 20 000 cohorts and 40 000 people (T67) under the 4 ms medium budget and fails with PEOPLE TOO LOW if the peak falls short. CI fails if any budget is exceeded or any subsystem regresses by more than 10 percent against `perf-baseline.json`. The report prints `staff peak <n> hired, <m> on duty` for every scenario with a terminal (T68), counted every 500 ticks outside the timed section; the staff update itself is part of the `business` line, and it recomputes service factors only when staffing changed.
+`npm run stress` builds the three scenarios from fixed seeds, runs 20 000 ticks headlessly and prints mean and 99th percentile ms per tick per subsystem. The medium scenario now includes a terminal with departing cohorts. The people20k scenario fills a zoned terminal to at least 40 000 individual passengers (PX10) under the 4 ms medium budget and fails with PEOPLE TOO LOW if the peak falls short. CI fails if any budget is exceeded or any subsystem regresses by more than 10 percent against `perf-baseline.json`. The report prints `staff peak <n> hired, <m> on duty` for every scenario with a terminal (T68), counted every 500 ticks outside the timed section; the staff update itself is part of the `business` line, and it recomputes service factors only when staffing changed.
 
 ## 2. Data and memory
 
-* Hot entities (aircraft, vehicles, cohorts, service nodes, reservations) use struct of arrays in typed arrays with a fixed capacity and a free list. Ids are integer indexes.
+* Hot entities (aircraft, vehicles, passengers, service nodes, reservations) use struct of arrays in typed arrays with a fixed capacity and a free list. Ids are integer indexes.
 * Keep an active index list per entity type. Loops run over active indexes only.
 * No allocation in tick loops or the render loop: no object literals, no array literals, no closures, no `map`, `filter`, `forEach` or spread. Use plain `for` loops over indexes and preallocated scratch arrays.
 * No `Map` or `Set` in hot loops. Use typed arrays indexed by id.
@@ -36,7 +36,7 @@ Other budgets:
 ## 3. Simulation
 
 * Event driven over polling: recompute only when something changed (an edit, a weather change, a schedule change).
-* Cadences per subsystem as in `docs/ARCHITECTURE.md` section 3. Spread heavy work across ticks, for example service node tables update every 10 ticks, and a table with no cohorts returns at once.
+* Cadences per subsystem as in `docs/ARCHITECTURE.md` section 3. Spread heavy work across ticks, for example service node tables update every 10 ticks, and a table with no passengers returns at once.
 * Flights outside the airport are timers, not moving objects. Only aircraft on approach, on the ground and departing are simulated geometrically.
 * Routing is cached and done once per leg. Congestion costs update every 50 ticks.
 * Collision checks run at docking, at reservation and when a stand changes, never as all pairs per tick.

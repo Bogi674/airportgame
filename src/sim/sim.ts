@@ -35,7 +35,7 @@ import { packTyped, unpackInto } from './save/pack';
 import { migrate, SAVE_VERSION, type SaveData } from './save/migrations';
 
 /** Subsystems in execution order. The stress tool times each one separately. */
-const SUBSYSTEMS = ['commands', 'clock', 'network', 'business', 'cohorts', 'baggage', 'flights', 'aircraft', 'vehicles'] as const;
+const SUBSYSTEMS = ['commands', 'clock', 'network', 'business', 'passengers', 'baggage', 'flights', 'aircraft', 'vehicles'] as const;
 export type SubsystemName = (typeof SUBSYSTEMS)[number];
 
 /**
