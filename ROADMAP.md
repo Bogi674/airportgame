@@ -7,7 +7,7 @@ Last restructured on 2026-11-12, after the revamp brief.
 ## Next session: start here
 
 1. Read `CLAUDE.md`, then this file.
-2. Phases 1, 2, 3, 3b and 4 are done. T81, T32, T82 (prop effects), T50 (events) and T45 (asset sharpness) closed on 2026-11-23; T83 moved to MVP 2 (owner, 2026-11-23). T35 (menus) closed on 2026-11-23, T36 (flyouts, alert center, overlay list) on 2026-11-24. T37 (three engines) closed on 2026-11-24. Next is **T38** (acceptance): the automated part is done, see `handoff/work/T38.md`; it waits for the owner's 3 hour session. Run the `grill-me` skill and write the spec first.
+2. Phases 1, 2, 3, 3b and 4 are done. T81, T32, T82 (prop effects), T50 (events) and T45 (asset sharpness) closed on 2026-11-23; T83 moved to MVP 2 (owner, 2026-11-23). T35 (menus) closed on 2026-11-23, T36 (flyouts, alert center, overlay list) on 2026-11-24. T37 (three engines) closed on 2026-11-24. T38 (acceptance) closed on 2026-12-19 after the owner's 3 hour session, so MVP 1 is complete. Next work comes from section 5 (MVP 2) and `handoff/BACKLOG.md`; take it only as the owner names it.
    Phase 6 (Blue Hangar UI): R6-01 to R6-08 and DEM1 to DEM3 closed on 2026-11-25; R6-07b and R6-09 to R6-11 on 2026-12-01. R6-12 closed the same day, R6-12b and R6-13 on 2026-12-07, PL2 and PL3 on 2026-12-08. Phase 6 is done.
    Passenger flow (phase 3 follow up, owner 2026-12-01): PX5 (drawn queue lines) closed on 2026-12-01 and PX6 (individual passengers in the sim, hard rule 6 rewritten) on 2026-12-02. PX7 (individual movement) and PX8 (individual render) closed together on 2026-12-03. PX9 (navigation grid, fixture walk masks, queue lanes, routes on the grid) and PX10 (per passenger simulation, cohorts dropped) closed on 2026-12-19.
 3. Build on what T59 and T47 left: `src/shared/standSnap.ts` (single stand snapping), `Stand.accepts`, the marking layout in `src/render/markings/standLayout.ts` (`sheetFunnel`, `frontZones`) with its painter in `standPaint.ts`, and the map badges in `src/render/standStates.ts`.
@@ -66,7 +66,7 @@ MVP 1 ends with the acceptance task T38.
 | 3 | People | T54, T67, T20, T68, T79, T80, T81 | done |
 | 3b | Terminal kit | T73, T74, T75, T76, T77 | done |
 | 4 | Tenants and events | T32, T82, T50 | done |
-| 5 | Shell and release | T35, T36, T45, T37, T84, T85, T86, T87, T88, PX9, PX10, T38 | doing |
+| 5 | Shell and release | T35, T36, T45, T37, T84, T85, T86, T87, T88, PX9, PX10, T38 | done |
 
 Phase 3 depends only on finished work until T20, so T54 and T67 may run in a second session beside phase 1 or 2. Phase 3b depends only on finished work and may run beside phase 2 or 3. Every other phase waits for the one before it.
 
@@ -176,7 +176,7 @@ Goal: MVP 1 is complete and proven in a long session.
 | T45 | Asset sharpness at maximum zoom: diagnose, then fix |  |  | done caa064b |
 | T37 | Playwright smoke and visual tests in three engines |  | T35, T36 | done 729bd39 |
 | T84 | Build tool feedback (owner, 2026-11-24): taxilane snapping, alignment guides from real edges with crossing guides, apron and taxiway pavement merge with a dashed edge, runway junction lead ins and fillets for drawn taxiways, one Apron menu, click move click rectangles, a road stub ghost at the cursor, aircraft taxiing along the painted turn curves |  | T36 | done e00dfd2 45a3b14 d226ff9 b50b0c4 e35e5a1 |
-| T38 | MVP 1 acceptance: every exit criterion above holds, a 3 hour session at 4x runs without errors or budget breaches |  | all | doing (automated part done: verify, soak 765bbd5, three engines; waits for the owner's 3 hour session, `handoff/work/T38.md`) |
+| T38 | MVP 1 acceptance: every exit criterion above holds, a 3 hour session at 4x runs without errors or budget breaches |  | all | done 765bbd5 729bd39. Automated part: full verify, 3 hour soak at 4x and three engines; the owner's 3 hour session passed (owner, 2026-12-19) |
 | T85 | Terminal editing: shared undo across airfield and terminal, select, move, rotate and demolish placed fixtures and props, sprite ghosts with use areas, rotation for every fixture, readable walls, back to back bench facing |  |  | done 5a8ff4f 5a50b72 ca853f8 218c80a 1eb7d56 84c8da4 fa0dff6 |
 | T86 | Fixture placement fixes (owner, 2026-11-24): the check in bag chute follows the desk rotation and sits behind it, the ghost shows the chute, the desk agent stands at the chair, clicking a desk selects it, a popup at a picked fixture or prop with Relocate, Rotate and Demolish (with a confirm), the legacy 1 cell reclaim belt leaves the build menu |  | T85 | done 136d946 f7ef682 |
 | T87 | Taxi deadlock and edit snap fixes (owner, 2026-11-24): an aircraft claims every two way stretch on its route up to where it leaves two way pavement (its stand, a one way edge or its holding point), stand joins split blocks like junctions, opposing traffic holds short at the junction clear of the claimer and queues, an airfield edit keeps taxiing aircraft where they are and their claims, and a pair already nose to nose is resolved by towing one back |  | T84 | done deb3de5 |
