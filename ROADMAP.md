@@ -231,18 +231,94 @@ Goal: every UI surface follows `docs/DESIGN_REVISION_6_UI.md`. Decisions in `han
 | PL2 | Stand snap on an apron: apron edge, construction grid and the next stand (owner 2026-11-26) |  | T42 | done ddf514b 7920ce0 |
 | PL3 | Edge grids: taxiways, runways, aprons and terminals show a snap grid strip on each side once the cursor is within 60 m; the apron rectangle snaps to them (owner 2026-11-26) |  | T42 | done 5e9c13c bddc9e1 |
 
-## 5. Out of MVP 1
+## 5. MVP 2 phases
 
-Moved to MVP 2:
+Planned on 2026-12-19 after MVP 1 closed (owner: "sweep the backlog and MVP 2"). MVP 2 ends with the acceptance task T120. The order runs from the work the docs already design to the work that still waits for the owner's design. A task marked **needs design** gets its rules from a `grill-me` batch with the owner before any code; nothing in it is invented. Small leftovers from `handoff/BACKLOG.md` are swept outside this plan.
 
-* Multi floor terminal designer (T51), baggage levels, transfers and bridges (T46), hangars (T52), cargo (T53).
-* Architecture variants (T44). Fixture variants are covered by the levels of T74.
-* Preconditioned air and docking guidance as stand upgrades, duty free as a tenant category, de-icing pad, car rental, bus station.
-* The remaining 32 Phase 1 aircraft, MARS and cargo stands, international scope airlines.
-* Loans beyond one term loan, credit rating, fuel forward contracts, full reports.
-* Staff morale, fatigue, training and strikes, ATC options, the full event deck.
-* T83, the rest of the staff follow up: staff screening queues on staff routes, morale, fatigue beyond the break, sick leave, training and the yearly wage index, plus the office workplaces and pantry effects on staff moved from T82 (owner, 2026-11-23).
-* Full landside: road tools, curbside, parking, rail and bus stations, multiple terminals, progression stages.
+| Phase | Theme | Tasks | Status |
+| --- | --- | --- | --- |
+| 7 | Fleet and stand access | T105, T106, T107, T108 | todo |
+| 8 | Multi floor terminals | T51, T109, T110, T46 | todo |
+| 9 | Landside | T111, T112, T113, T114, T115 | todo |
+| 10 | Hangars and cargo | T52, T53, T116 | todo |
+| 11 | Operations depth | T83, T117, T118, T119, T44 | todo |
+| 12 | MVP 2 acceptance | T120 | todo |
+
+Phases 7, 9 and 10 depend only on MVP 1 and may run beside each other. Phase 8 waits for T106, phase 11 for nothing but its owner decisions, and phase 12 for all of them.
+
+### Phase 7. Fleet and stand access
+
+Goal: all 42 Phase 1 aircraft fly, and contact stands board through jet bridges.
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T105 | The remaining 32 Phase 1 aircraft (`docs/AIRCRAFT_DATABASE.md` sections 1, 5 and 6): data check against the definition of ready with sources, sprite variants on the shared bases, calibration and the apron collision check for every type, stand fit, the release filter lifted, airline fleets and families using them, the save recording active phases. Freighters stay out of passenger fleets until T53 |  | MVP 1 | todo |
+| T106 | Stand access types and the jet bridge upgrade (`docs/DESIGN_REVISION_3.md` section 4): the five access types and three boarding modes as stand upgrades through works, bridge art and markings regenerated, ground floor only. Needs the open values of section 4.4 |  | T89 | todo |
+| T107 | MARS stands (`docs/DESIGN_REVISION_3.md` section 3): one widebody or two narrowbodies on lines 21, 21L and 21R, matching the sheet, with booking and the collision check |  | T106 | todo |
+| T108 | Stand upgrades left: preconditioned air and docking guidance through works, with their turnaround effect. **Needs design** for the effects and prices |  | T106 | todo |
+
+Exit: every Phase 1 type passes calibration and lands, turns and departs at a fitting stand; a contact stand boards through a bridge after its works; a MARS stand takes one widebody or two narrowbodies.
+
+### Phase 8. Multi floor terminals
+
+Goal: terminals rise above the ground floor, and baggage runs on its own levels.
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T51 | Multi floor terminal designer on the T49 floor index: floor count, a floor selector, how other floors are drawn, stairs, escalators and elevators (already drawn, `docs/DESIGN_REVISION_5.md` item 8) as working vertical links with capacities, which rooms and fixtures go on which floor. **Needs design**, open questions in `handoff/tasks/mvp2/T51-multi-floor.md` |  | T106 | todo |
+| T109 | Upper floor access: jet bridges reaching a departure or arrival floor, landside entrances on upper floors, split departure and arrival levels |  | T51 | todo |
+| T110 | Baggage MVP 2 links (`docs/BAGGAGE.md` section 2): editable connection menus on every node, under floor lines drawn when a node is selected, belt cost and upkeep per meter, link capacity |  |  | todo |
+| T46 | Baggage levels, transfers and bridges: a level layer, a floor selector for baggage, level transfer devices as the only link between levels, bridges over and under runs and service roads. Spec in `handoff/tasks/mvp2/T46-baggage-levels.md` |  | T51, T110 | todo |
+
+Exit: a two floor terminal with departures upstairs boards through a bridge, people change floors on stairs, escalators and elevators, and bags cross levels only through a transfer.
+
+### Phase 9. Landside
+
+Goal: passengers reach the terminal by road, parking and public transport (`docs/GAME_DESIGN.md` section 11).
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T111 | Landside roads: access road and ring road tools joined to the city edge, junctions, cars and taxis driving them. **Needs design** for widths, costs and traffic volume |  | MVP 1 | todo |
+| T112 | Curbside as a service node: drop off and pick up bays, queues that spill onto the road when space runs short, the curb canopy deferred from R6-12b |  | T111 | todo |
+| T113 | Parking: short stay, long stay, valet and premium lots with price, capacity and walk time, and the mode share by city traits and what is built |  | T112 | todo |
+| T114 | Public transport and rental: bus and rail stations with a corridor and operator contracts, a car rental tenant |  | T113 | todo |
+| T115 | Multiple terminals and progression stages. **Needs design** for the stages and how terminals share airside |  | T112 | todo |
+
+Exit: a passenger arrives by car, parks or is dropped at the curb, and walks in; a full curb backs up the road; bus and rail carry their share.
+
+### Phase 10. Hangars and cargo
+
+Goal: the airfield hosts hangars and cargo flights.
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T52 | Hangars: role, sizes and fitting codes, taxi network link, cost and income, look. **Needs design**, open questions in `handoff/tasks/mvp2/T52-hangars.md` |  | MVP 1 | todo |
+| T53 | Cargo: cargo stands as variants of the four sizes, a cargo building, cargo airlines and demand, the handling chain, fees, and the four freighters of T105 in their fleets. **Needs design**, open questions in `handoff/tasks/mvp2/T53-cargo.md` |  | T105 | todo |
+| T116 | De-icing pad on the airfield with its seasonal demand. **Needs design** |  | MVP 1 | todo |
+
+Exit: an aircraft rolls into a hangar and out again, a freighter turns around at a cargo stand and its freight earns, and a de-icing pad serves departures in cold weather.
+
+### Phase 11. Operations depth
+
+Goal: the deeper systems parked from MVP 1. Each task **needs design** for its numbers.
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T83 | Staff follow up: staff screening queues on staff routes, morale, fatigue beyond the break, sick leave, training, the yearly wage index, office workplaces and pantry effects (owner, 2026-11-23) |  | MVP 1 | todo |
+| T117 | Finance depth: loans beyond one term loan, a credit rating, fuel forward contracts and full reports |  | MVP 1 | todo |
+| T118 | ATC options with controllers on shift (`docs/GAME_DESIGN.md` section 10) and the full event deck |  | MVP 1 | todo |
+| T119 | International scope airlines and duty free as a tenant category |  | MVP 1 | todo |
+| T44 | Architecture variants of the terminal |  | T51 | todo |
+
+Exit: staff morale and training change service, a second loan and a fuel contract show in the reports, controllers on shift set the tower capacity, and an international scope airline flies with duty free open.
+
+### Phase 12. MVP 2 acceptance
+
+| Id | Task | Replaces | Depends | Status |
+| --- | --- | --- | --- | --- |
+| T120 | MVP 2 acceptance: every exit criterion above holds, and a 3 hour session at 4x on a large airport runs without errors or budget breaches |  | all | todo |
+
+### Later than MVP 2
 
 Dropped until asked for again:
 
