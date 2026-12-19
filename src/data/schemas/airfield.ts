@@ -299,6 +299,12 @@ export const paintSchema = z.strictObject({
     /** Taxiway dots sit this far past the outer edge of the paved shoulder. Only 0 is built: the lights follow the shoulder outline itself. */
     taxiway: z.strictObject({ color: hexColor, diameterM: positive, straightSpacingM: positive, bendSpacingM: positive, outsetFromShoulderM: z.literal(0) }),
   }),
+  /**
+   * Night tint of the map (R6-13): the ground is multiplied by `color` from `duskMinute` to `dawnMinute`
+   * (minutes after midnight, the hours the top bar shows the moon), fading in over `fadeMinutes` after dusk
+   * and out over the same span before dawn.
+   */
+  night: z.strictObject({ color: hexColor, duskMinute: z.number().int().min(0).max(1439), dawnMinute: z.number().int().min(0).max(1439), fadeMinutes: positive }),
   tower: z.strictObject({
     shadowPerM: positive,
     shadowColor: z.string(),

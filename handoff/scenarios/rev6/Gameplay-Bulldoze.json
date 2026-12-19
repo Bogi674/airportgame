@@ -558,7 +558,11 @@
       "tool": "skip-day"
     },
     {
-      "wait": 21000
+      "waitFor": {
+        "path": "tick",
+        "atLeast": 48000,
+        "timeoutMs": 90000
+      }
     },
     {
       "tool": "skip-cancel"
