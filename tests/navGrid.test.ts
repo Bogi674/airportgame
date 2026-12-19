@@ -51,6 +51,34 @@ describe('navigation grid', () => {
     expect(anchor).toBeGreaterThanOrEqual(0);
   });
 
+  it('lets walkers through a small door only within its clear width', () => {
+    const g = grid(10, 10);
+    // door.s on the horizontal edge above cell (3, 5): 2 m of edge, 0.9 m clear, so only its two middle sub cells pass.
+    g.openings.push({ h: 1, x: 3, y: 5, kind: 0, side: 0, flip: 0 });
+    const n = buildNavGrid(g);
+    const above = (k: number): number => navIndex(n, 6 + 0.25 + k * 0.5, 9.75);
+    const below = (k: number): number => navIndex(n, 6 + 0.25 + k * 0.5, 10.25);
+    for (let k = 0; k < NAV_SUB; k++) {
+      const open = k === 1 || k === 2;
+      expect(navStep(n, g, above(k), 3, below(k)), `down ${k}`).toBe(open);
+      expect(navStep(n, g, below(k), 2, above(k)), `up ${k}`).toBe(open);
+    }
+    // The edges beside the door carry no frame.
+    expect(navStep(n, g, navIndex(n, 4.25, 9.75), 3, navIndex(n, 4.25, 10.25))).toBe(true);
+  });
+
+  it('cuts only the outer sub cells of a large door', () => {
+    const g = grid(10, 10);
+    // door.l on the vertical edges left of cells (5, 2) and (5, 3): 4 m, 3.2 m clear.
+    g.openings.push({ h: 0, x: 5, y: 2, kind: 2, side: 0, flip: 0 });
+    const n = buildNavGrid(g);
+    for (let k = 0; k < 2 * NAV_SUB; k++) {
+      const y = 4.25 + k * 0.5;
+      const open = k > 0 && k < 2 * NAV_SUB - 1;
+      expect(navStep(n, g, navIndex(n, 9.75, y), 1, navIndex(n, 10.25, y)), `${k}`).toBe(open);
+    }
+  });
+
   it('gives a bench prop prop sub cells', () => {
     const g = grid(20, 20);
     g.props.push({ asset: 'bench.beam3', x: 20, y: 20, rot: 0 });

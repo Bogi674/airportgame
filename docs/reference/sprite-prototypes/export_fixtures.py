@@ -154,7 +154,7 @@ add("securityExit.auto", "Automated exit lane", "zoning", fz.security_exit_auto,
 add("securityExit.revolving", "Revolving exit door", "zoning", fz.exit_revolving, 2.6, 2.6, grid="cell",
     zones=["secure", "public"], newKey="securityExit", family="securityExit", level=3,
     stats=dict(throughputPerHour=1500, staff=0, transition=["secure", "public"]), confirm=["throughputPerHour"],
-    sheet=S_Z, extra=dict(walk=[[0.9, -0.7, 1.7, 3.3]]))
+    sheet=S_Z, extra=dict(walk=[[0.35, -0.7, 1.15, 3.3]]))
 add("staffDoor", "Staff door with card reader", "zoning", fz.staff_door, 2, 1.2, grid="cell", mount="edge",
     zones=ALL, newKey="staffDoor", stats=dict(wallType="staffDoor", staffOnly=True), sheet=S_Z)
 add("customs", "Customs channel", "zoning", fz.customs_channel, 4, 4, grid="cell", zones=LAND, newKey="customs",

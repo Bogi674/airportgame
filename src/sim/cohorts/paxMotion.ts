@@ -560,8 +560,9 @@ function neighbour(n: NavGrid, s: number, d: number): number {
   return nx < 0 || ny < 0 || nx >= n.w || ny >= n.h ? -1 : ny * n.w + nx;
 }
 
-/** True when a walker may step out of sub cell s in direction d as far as the zone access of the cell edges goes. */
+/** True when a walker may step out of sub cell s in direction d as far as the zone access of the cell edges and the door frames go. */
 function crossOk(n: NavGrid, grid: TerminalGrid, s: number, d: number): boolean {
+  if (((n.cut[s]! >> d) & 1) !== 0) return false;
   const sx = s % n.w;
   const sy = (s - sx) / n.w;
   const cx = Math.floor(sx / NAV_SUB);

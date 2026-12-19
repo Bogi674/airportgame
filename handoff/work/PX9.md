@@ -23,7 +23,7 @@ Plan for the pathing rebuild. Deleted when PX9 closes.
 | eGate | [0.66,0,1.34,2] |
 | securityExit.staffed | [2.1,0,3.9,4] |
 | securityExit.auto | [0.15,0,1.85,6] |
-| securityExit.revolving | [0.9,-0.7,1.7,3.3] (art 2.6 m centred on 4 m; the drum's middle column, decision: orchestrator, the art does not define the gap) |
+| securityExit.revolving | [0.35,-0.7,1.15,3.3] (art 2.6 m centred on 4 m; the left compartment beside the centre shaft, where the drawn arrow runs) |
 | customs | [0.1,0,1.9,4] (green channel only) |
 | gateDesk.l3 | [3.34,0,3.96,2] (priority lane) |
 | circulation.travelator8/16/24 | [0.33,0,1.32,L], [2.28,0,3.27,L] |

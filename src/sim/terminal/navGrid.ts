@@ -1,6 +1,7 @@
 import { BUSINESS } from '@data/index';
 import { FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { fixtureWalkRects } from '@shared/fixtureKit';
+import { DOOR_WALL, OPENING_WALL, openingClearM, openingSpan } from '@shared/openings';
 import { PROP_STEP_M, blocks, propRect } from '@shared/props';
 import { fixtureCells } from '@shared/terminalOps';
 import { AUD, stepAud, zoneAccess, type ZoneAccess } from '@shared/terminalZones';
@@ -33,6 +34,11 @@ export interface NavGrid {
   lane: Int16Array;
   /** Zone access of the terminal cell edges, built without the 2 m prop blocking. */
   access: ZoneAccess;
+  /**
+   * Door frames per sub cell: bit d (0 -x, 1 +x, 2 -y, 3 +y) is set when the step in direction d crosses a door edge
+   * outside the door's clear width, so walkers pass a narrow door through its opening and never through its wall stubs.
+   */
+  cut: Uint8Array;
   /**
    * Goal independent steps per sub cell: bit d (0 -x, 1 +x, 2 -y, 3 +y) is set when the neighbour exists, the zone access
    * lets a passenger across the terminal cell edge, and the neighbour is open floor outside every queue lane. Such a step
@@ -70,6 +76,7 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
     lane: new Int16Array(w * h).fill(-1),
     access: zoneAccess(g, false),
     pass: new Uint8Array(w * h),
+    cut: new Uint8Array(w * h),
   };
 
   // (a) No floor is hard.
@@ -150,6 +157,28 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
       }
     }
   }
+  // (e) Door frames: only the sub cells whose centre lies within half the clear width of the opening's middle pass.
+  for (const o of g.openings) {
+    if (DOOR_WALL[OPENING_WALL[o.kind]!] !== 1) continue;
+    const half = openingClearM(o.kind) / 2;
+    const subs = openingSpan(o.kind) * NAV_SUB;
+    const along0 = (o.h === 1 ? o.x : o.y) * NAV_SUB;
+    const mid = (along0 + subs / 2) * PROP_STEP_M;
+    // The first sub cell row (or column) on the +side of the edge, and the step direction from the -side across it.
+    const edge = (o.h === 1 ? o.y : o.x) * NAV_SUB;
+    const dPlus = o.h === 1 ? 3 : 1;
+    for (let k = 0; k < subs; k++) {
+      if (Math.abs((along0 + k + 0.5) * PROP_STEP_M - mid) <= half) continue;
+      const a = along0 + k;
+      // Array sub cells on the -side (ax, ay) and the +side (bx, by) of the edge.
+      const ax = (o.h === 1 ? a : edge - 1) - n.x0;
+      const ay = (o.h === 1 ? edge - 1 : a) - n.y0;
+      const bx = (o.h === 1 ? a : edge) - n.x0;
+      const by = (o.h === 1 ? edge : a) - n.y0;
+      if (ax >= 0 && ay >= 0 && ax < w && ay < h) n.cut[ay * w + ax] = n.cut[ay * w + ax]! | (1 << dPlus);
+      if (bx >= 0 && by >= 0 && bx < w && by < h) n.cut[by * w + bx] = n.cut[by * w + bx]! | (1 << (dPlus ^ 1));
+    }
+  }
   rebuildNavPass(n, g);
   return n;
 }
@@ -167,7 +196,7 @@ export function rebuildNavPass(n: NavGrid, g: TerminalGrid): void {
         const ny = sy + NAV_DY[d]!;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const m = ny * w + nx;
-        if (n.kind[m] !== NAV.Open || n.lane[m]! >= 0) continue;
+        if (n.kind[m] !== NAV.Open || n.lane[m]! >= 0 || ((n.cut[sy * w + sx]! >> d) & 1) !== 0) continue;
         const across = Math.floor(nx / NAV_SUB) !== cx || Math.floor(ny / NAV_SUB) !== cy;
         if (across && (stepAud(n.access, g, cx, cy, d) & AUD.Pax) === 0) continue;
         bits |= 1 << d;
