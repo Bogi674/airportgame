@@ -1,8 +1,8 @@
 import { NEED_COUNT, NEED_KEYS } from '@data/schemas/needs';
-import { Stage } from '../cohorts/cohorts';
-import { PAX_MODE, PAX_STEP, PAX_WHEEL, VISIT, type PassengersSave } from '../cohorts/passengers';
-import { TRAIT_COUNT, needRatePerTick, writeTraits } from '../cohorts/traits';
-import type { ServiceSave } from '../terminal/serviceNodes';
+import { Stage } from '../passengers/journeys';
+import { PAX_MODE, PAX_STEP, PAX_WHEEL, VISIT, type PassengersSave } from '../passengers/passengers';
+import { TRAIT_COUNT, needRatePerTick, writeTraits } from '../passengers/traits';
+import type { LegacyServiceSave } from './legacyService';
 import { packTyped, unpackTyped } from './pack';
 
 /** Member block size of saves before version 54, frozen. */
@@ -271,7 +271,7 @@ function unlinkCohort(wheelHead: Int32Array, next: Int32Array, timer: Int32Array
  * slot or the evicted entry names that passenger, and a queued entry shrinks to one person.
  */
 function retargetQueues(business: unknown, taker: Map<number, number>): void {
-  const tables = (business as { service?: ServiceSave[] } | undefined)?.service ?? [];
+  const tables = (business as { service?: LegacyServiceSave[] } | undefined)?.service ?? [];
   const base = OLD_COHORT_CAP;
   for (const sn of tables) {
     const qCohort = unpackTyped(sn.qCohort, Int32Array);

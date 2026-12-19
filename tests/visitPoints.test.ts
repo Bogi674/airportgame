@@ -23,7 +23,7 @@ function paint(sim: Sim, op: 'zone' | 'fixture' | 'erase' | 'removeWall', x0: nu
 }
 
 function pointAt(sim: Sim, lx: number, ly: number): { vp: VisitPoints; k: number } {
-  const vp = sim.cohorts.visitTable(0)!;
+  const vp = sim.journeys.visitTable(0)!;
   for (let k = 0; k < vp.count; k++) if (vp.lx[k] === lx && vp.ly[k] === ly) return { vp, k };
   throw new Error(`no visit point at ${lx},${ly}`);
 }
@@ -41,7 +41,7 @@ describe('visit points', () => {
   });
 
   it('points are in ascending cell order', () => {
-    const vp = shopSim().cohorts.visitTable(0)!;
+    const vp = shopSim().journeys.visitTable(0)!;
     expect(vp.count).toBeGreaterThan(1);
     for (let k = 1; k < vp.count; k++) expect(vp.cell[k]).toBeGreaterThan(vp.cell[k - 1]!);
   });
@@ -80,19 +80,19 @@ describe('visit points', () => {
     expect(findPoint(before.vp, cell, CONVENIENCE)).toBe(before.k);
     paint(sim, 'zone', 50, 48, 55, 49, ZONE.Commercial);
     leaseUnit(sim, 50, 48, 5, 1, 'cafe');
-    const after = sim.cohorts.visitTable(0)!;
+    const after = sim.journeys.visitTable(0)!;
     expect(findPoint(after, cell, CONVENIENCE)).toBeGreaterThanOrEqual(0);
     expect(after.cell[findPoint(after, cell, CONVENIENCE)]).toBe(cell);
     paint(sim, 'erase', 86, 46, 87, 47, 0);
-    expect(findPoint(sim.cohorts.visitTable(0)!, cell, CONVENIENCE)).toBe(-1);
+    expect(findPoint(sim.journeys.visitTable(0)!, cell, CONVENIENCE)).toBe(-1);
   });
 
   it('a restored save rebuilds the same points', () => {
     const a = shopSim();
     const b = new Sim(a.seed, OPTIONS);
     b.restore(JSON.parse(JSON.stringify(a.serialize())));
-    const va = a.cohorts.visitTable(0)!;
-    const vb = b.cohorts.visitTable(0)!;
+    const va = a.journeys.visitTable(0)!;
+    const vb = b.journeys.visitTable(0)!;
     expect(vb.count).toBe(va.count);
     expect(Array.from(vb.cell)).toEqual(Array.from(va.cell));
   });

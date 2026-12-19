@@ -13,7 +13,7 @@ export const PAX_MODE = { Free: 0, Walking: 1, Queued: 2, Dwelling: 3, Served: 4
  */
 export const VISIT = { None: 0, ToVisit: 1, Queue: 2, Visit: 3, Back: 4, Orphan: 5 } as const;
 
-/** Wheel buckets and the beat they turn at, in ticks. The same as the cohort wheel. */
+/** Wheel buckets and the beat they turn at, in ticks. The same as the journey wheel. */
 export const PAX_WHEEL = 4096;
 export const PAX_STEP = 5;
 
@@ -77,7 +77,7 @@ export class PassengerStore {
    */
   qline = new Int16Array(this.cap).fill(-1);
   qs = new Float32Array(this.cap);
-  /** Walk speed in m/s, 0 until the cohorts work it out. Derived from the seed and the profile, never saved. */
+  /** Walk speed in m/s, 0 until the journeys work it out. Derived from the seed and the profile, never saved. */
   speed = new Float32Array(this.cap);
   /** Wheel link. */
   next = new Int32Array(this.cap);

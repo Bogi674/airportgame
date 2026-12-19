@@ -31,7 +31,7 @@ const EXP_TERMS = 14;
 const EXP_HALVINGS = 4;
 /** Uniforms summed for an approximate standard normal: 12 uniforms have mean 6 and variance 1. */
 const NORMAL_ROLLS = 12;
-/** Finished cohorts the done buffer holds per node. The buffer is shared by all nodes of a table: count * 16 entries per call. */
+/** Finished journeys the done buffer holds per node. The buffer is shared by all nodes of a table: count * 16 entries per call. */
 export const DONE_PER_NODE = 16;
 
 const SERVICE_IDS: readonly number[] = SERVICE_KEYS.map((k) => FIXTURE_KEYS.indexOf(k) + 1);
@@ -42,7 +42,7 @@ const DY = [0, 0, -1, 1];
 
 /**
  * Struct of arrays for every service node of one terminal floor, in ascending array cell order. Queues are
- * ring buffers of `slots` cohorts per node. The join and update logic lives elsewhere.
+ * ring buffers of `slots` journeys per node. The join and update logic lives elsewhere.
  */
 export interface ServiceNodes {
   count: number;
@@ -105,20 +105,20 @@ export interface ServiceNodes {
   queueLen: Int32Array;
   /** Tick when the node's servers are next free. */
   busyUntil: Int32Array;
-  /** Cohort being served at the node, -1 when idle. */
+  /** Journey being served at the node, -1 when idle. */
   serving: Int32Array;
   servingSize: Int32Array;
   slots: number;
-  qCohort: Int32Array;
+  qPax: Int32Array;
   qSize: Int32Array;
   qHead: Uint16Array;
   qCount: Uint16Array;
-  doneCohort: Int32Array;
+  donePax: Int32Array;
   doneNode: Int32Array;
   doneCount: number;
   evicted: Int32Array;
   evictedCount: number;
-  /** Cohorts queued or serving at any node. */
+  /** Journeys queued or serving at any node. */
   active: number;
   /** 1 while the node may not start a new service, set by the baggage back pressure. Derived, not saved. */
   blocked: Uint8Array;
@@ -545,11 +545,11 @@ export function buildServiceNodes(g: TerminalGrid, wg: WalkGraph, closed: readon
     serving: new Int32Array(count).fill(-1),
     servingSize: new Int32Array(count),
     slots,
-    qCohort: new Int32Array(count * slots),
+    qPax: new Int32Array(count * slots),
     qSize: new Int32Array(count * slots),
     qHead: new Uint16Array(count),
     qCount: new Uint16Array(count),
-    doneCohort: new Int32Array(count * DONE_PER_NODE),
+    donePax: new Int32Array(count * DONE_PER_NODE),
     doneNode: new Int32Array(count * DONE_PER_NODE),
     doneCount: 0,
     evicted: new Int32Array(0),
@@ -631,8 +631,8 @@ function findNode(sn: ServiceNodes, lx: number, ly: number, kind: number): numbe
 
 /**
  * Builds the table of a grid after a change and carries the queues of `prev` over. A node is the same when its
- * logical cell and fixture kind match. Cohorts at a node that no longer exists or that closes for works are evicted:
- * its serving cohort, then its queue in order. Evicted cohorts are kept on the new table, after the ones already
+ * logical cell and fixture kind match. Journeys at a node that no longer exists or that closes for works are evicted:
+ * its serving journey, then its queue in order. Evicted journeys are kept on the new table, after the ones already
  * evicted before. Allocates, so it runs at command time only.
  */
 export function rebuildServiceNodes(prev: ServiceNodes, g: TerminalGrid, wg: WalkGraph, closed: readonly number[] = []): ServiceNodes {
@@ -642,7 +642,7 @@ export function rebuildServiceNodes(prev: ServiceNodes, g: TerminalGrid, wg: Wal
     const k = findNode(next, prev.lx[p]!, prev.ly[p]!, prev.kind[p]!);
     if (k < 0 || next.closed[k] === 1) {
       if (prev.serving[p]! >= 0) evicted.push(prev.serving[p]!);
-      for (let q = 0; q < prev.qCount[p]!; q++) evicted.push(prev.qCohort[p * prev.slots + ((prev.qHead[p]! + q) % prev.slots)]!);
+      for (let q = 0; q < prev.qCount[p]!; q++) evicted.push(prev.qPax[p * prev.slots + ((prev.qHead[p]! + q) % prev.slots)]!);
       continue;
     }
     next.queueLen[k] = prev.queueLen[p]!;
@@ -655,7 +655,7 @@ export function rebuildServiceNodes(prev: ServiceNodes, g: TerminalGrid, wg: Wal
     next.qHead[k] = prev.qHead[p]!;
     next.qCount[k] = prev.qCount[p]!;
     for (let s = 0; s < prev.slots; s++) {
-      next.qCohort[k * next.slots + s] = prev.qCohort[p * prev.slots + s]!;
+      next.qPax[k * next.slots + s] = prev.qPax[p * prev.slots + s]!;
       next.qSize[k * next.slots + s] = prev.qSize[p * prev.slots + s]!;
     }
     next.active += prev.qCount[p]! + (prev.serving[p]! >= 0 ? 1 : 0);
@@ -716,12 +716,12 @@ function lognormalDraw(rng: Rng, sigma: number, s2: number): number {
 
 
 /**
- * Queues a cohort of `size` people at a node, in the ring of its bank lead (PX5). False when the node is out of range,
- * the cohort is empty, the node has no queue room or the queue is full. Once people wait, a cohort may not take the queue past its cap,
- * but an empty queue takes any size so one large cohort can always start.
+ * Queues a journey of `size` people at a node, in the ring of its bank lead (PX5). False when the node is out of range,
+ * the journey is empty, the node has no queue room or the queue is full. Once people wait, a journey may not take the queue past its cap,
+ * but an empty queue takes any size so one large journey can always start.
  */
 // hot
-export function serviceJoin(sn: ServiceNodes, at0: number, cohort: number, size: number, ahead?: (cohort: number) => boolean): boolean {
+export function serviceJoin(sn: ServiceNodes, at0: number, journey: number, size: number, ahead?: (journey: number) => boolean): boolean {
   if (at0 < 0 || at0 >= sn.count || size < 1) return false;
   // Every desk of a bank queues in the ring of its lead (PX5).
   const node = sn.qLead[at0]!;
@@ -729,20 +729,20 @@ export function serviceJoin(sn: ServiceNodes, at0: number, cohort: number, size:
   if (sn.queueLen[node] > 0 && sn.queueLen[node] + size > sn.queueCap[node]) return false;
   const base = node * sn.slots;
   const head = sn.qHead[node];
-  // A priority join (T74) goes behind the priority cohorts at the head and ahead of everyone else: later entries shift back one.
+  // A priority join (T74) goes behind the priority journeys at the head and ahead of everyone else: later entries shift back one.
   let at = sn.qCount[node];
   if (ahead) {
     at = 0;
-    while (at < sn.qCount[node] && ahead(sn.qCohort[base + ((head + at) % sn.slots)]!)) at++;
+    while (at < sn.qCount[node] && ahead(sn.qPax[base + ((head + at) % sn.slots)]!)) at++;
     for (let q = sn.qCount[node]; q > at; q--) {
       const to = base + ((head + q) % sn.slots);
       const from = base + ((head + q - 1) % sn.slots);
-      sn.qCohort[to] = sn.qCohort[from]!;
+      sn.qPax[to] = sn.qPax[from]!;
       sn.qSize[to] = sn.qSize[from]!;
     }
   }
   const slot = base + ((head + at) % sn.slots);
-  sn.qCohort[slot] = cohort;
+  sn.qPax[slot] = journey;
   sn.qSize[slot] = size;
   sn.qCount[node] += 1;
   sn.queueLen[node] += size;
@@ -751,10 +751,10 @@ export function serviceJoin(sn: ServiceNodes, at0: number, cohort: number, size:
 }
 
 /**
- * Advances every node to `tick`. A serving cohort finishes once its busy time has passed and the next waiting
- * cohort starts at the finish tick, so a node never loses time between cohorts. Finished cohorts go to the done
+ * Advances every node to `tick`. A serving journey finishes once its busy time has passed and the next waiting
+ * journey starts at the finish tick, so a node never loses time between journeys. Finished journeys go to the done
  * buffer, which holds 16 per node, so a call finishes at most that many. The rest stay serving and finish on a
- * later call. Draws from rng only when a cohort starts.
+ * later call. Draws from rng only when a journey starts.
  */
 // hot
 export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
@@ -763,7 +763,7 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
   const cv = BUSINESS.terminal.service.cv;
   const s2 = lnSeries(1 + cv * cv);
   const sigma = Math.sqrt(s2);
-  const doneCap = sn.doneCohort.length;
+  const doneCap = sn.donePax.length;
   for (let k = 0; k < sn.count; k++) {
     let finish = -1;
     for (;;) {
@@ -771,13 +771,13 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
         if (sn.busyUntil[k] > tick || sn.doneCount >= doneCap) break;
         const d = sn.doneCount;
         sn.doneCount += 1;
-        sn.doneCohort[d] = sn.serving[k];
+        sn.donePax[d] = sn.serving[k];
         sn.doneNode[d] = k;
         finish = sn.busyUntil[k];
         sn.serving[k] = -1;
         sn.active -= 1;
       }
-      // A desk of a bank takes the next cohort of its lead's ring (PX5); lower desks of the bank go first.
+      // A desk of a bank takes the next journey of its lead's ring (PX5); lower desks of the bank go first.
       const l = sn.qLead[k];
       if (sn.qCount[l] === 0 || sn.blocked[k] === 1 || sn.staffFactor[k] === 0) break;
       const slot = l * sn.slots + sn.qHead[l];
@@ -787,7 +787,7 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
       sn.queueLen[l] -= size;
       const start = finish >= 0 ? finish : tick;
       const f = lognormalDraw(rng, sigma, s2);
-      sn.serving[k] = sn.qCohort[slot];
+      sn.serving[k] = sn.qPax[slot];
       sn.servingSize[k] = size;
       sn.busyUntil[k] = start + gameSecondsToTicks((size * sn.meanS[k] * f) / (sn.servers[k] * sn.staffFactor[k]));
     }
@@ -795,7 +795,7 @@ export function serviceUpdate(sn: ServiceNodes, tick: number, rng: Rng): void {
 }
 
 /**
- * Game clock seconds a person joining node now would wait: the time left on the cohort being served plus the people
+ * Game clock seconds a person joining node now would wait: the time left on the journey being served plus the people
  * queued ahead, each at the node's mean service time over its servers. Infinity for a node out of range.
  */
 // hot
@@ -823,7 +823,7 @@ export function serviceWait(sn: ServiceNodes, node: number, tick: number): numbe
 
 /**
  * Moves the queue of every bank member into the ring of its lead after a rebuild or a load (PX5), in member order,
- * each queue kept in its order. Cohorts the lead's ring has no slot for are added to `evicted`.
+ * each queue kept in its order. Journeys the lead's ring has no slot for are added to `evicted`.
  */
 function mergeBanks(sn: ServiceNodes, evicted: number[]): void {
   for (let k = 0; k < sn.count; k++) {
@@ -832,12 +832,12 @@ function mergeBanks(sn: ServiceNodes, evicted: number[]): void {
     for (let q = 0; q < sn.qCount[k]!; q++) {
       const from = k * sn.slots + ((sn.qHead[k]! + q) % sn.slots);
       if (sn.qCount[l]! >= sn.slots) {
-        evicted.push(sn.qCohort[from]!);
+        evicted.push(sn.qPax[from]!);
         sn.active -= 1;
         continue;
       }
       const to = l * sn.slots + ((sn.qHead[l]! + sn.qCount[l]!) % sn.slots);
-      sn.qCohort[to] = sn.qCohort[from]!;
+      sn.qPax[to] = sn.qPax[from]!;
       sn.qSize[to] = sn.qSize[from]!;
       sn.qCount[l] += 1;
       sn.queueLen[l] += sn.qSize[from]!;
@@ -855,7 +855,7 @@ export interface ServiceSave {
   busyUntil: string;
   serving: string;
   servingSize: string;
-  qCohort: string;
+  qPax: string;
   qSize: string;
   qHead: string;
   qCount: string;
@@ -872,7 +872,7 @@ export function serviceSave(sn: ServiceNodes): ServiceSave {
     busyUntil: packTyped(sn.busyUntil),
     serving: packTyped(sn.serving),
     servingSize: packTyped(sn.servingSize),
-    qCohort: packTyped(sn.qCohort),
+    qPax: packTyped(sn.qPax),
     qSize: packTyped(sn.qSize),
     qHead: packTyped(sn.qHead),
     qCount: packTyped(sn.qCount),
@@ -883,7 +883,7 @@ export function serviceSave(sn: ServiceNodes): ServiceSave {
 
 /**
  * Restores the queue state of a table built from the same grid. False and no change when the node count or any
- * array length differs, so a save from another layout cannot write past the table. Finished cohorts are not
+ * array length differs, so a save from another layout cannot write past the table. Finished journeys are not
  * saved and start empty.
  */
 export function serviceLoad(sn: ServiceNodes, s: ServiceSave): boolean {
@@ -895,7 +895,7 @@ export function serviceLoad(sn: ServiceNodes, s: ServiceSave): boolean {
     [unpackTyped(s.busyUntil, Int32Array), sn.busyUntil],
     [unpackTyped(s.serving, Int32Array), sn.serving],
     [unpackTyped(s.servingSize, Int32Array), sn.servingSize],
-    [unpackTyped(s.qCohort, Int32Array), sn.qCohort],
+    [unpackTyped(s.qPax, Int32Array), sn.qPax],
     [unpackTyped(s.qSize, Int32Array), sn.qSize],
     [unpackTyped(s.qHead, Uint16Array), sn.qHead],
     [unpackTyped(s.qCount, Uint16Array), sn.qCount],

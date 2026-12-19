@@ -36,7 +36,7 @@ export function memberHash(seed: number, member: number): number {
 }
 
 /**
- * Picks a recipe index (0..29) for one member of a cohort by weighted lookup.
+ * Picks a recipe index (0..29) for one member of a journey by weighted lookup.
  * Recipes with weight 0 for the profile are never returned. An unknown profile uses profile 0.
  */
 export function pickRecipe(profile: number, seed: number, member: number): number {

@@ -3,8 +3,8 @@ import { AIRCRAFT } from '@data/aircraft';
 import { BUSINESS, PROFILES } from '@data/index';
 import { TERMINAL_CELL_M, ZONE, type TerminalGrid } from '@shared/business';
 import { Sim } from '@sim/sim';
-import { PAX_MODE } from '@sim/cohorts/passengers';
-import { drawnMouthCell } from '@sim/cohorts/cohorts';
+import { PAX_MODE } from '@sim/passengers/passengers';
+import { drawnMouthCell } from '@sim/passengers/journeys';
 import { MOUTH_BACK_M, frontCentreM, frontNear, lineAt, lineCost, lineLength, lineMouth, linePoint, lineProject, lineSpots, planQueueLine, queueBank, queueFronts } from '@shared/queueLines';
 import { grid, paint, put, wall } from './zoningGrid';
 import { buildTestAirport, buildTestTerminal, ownedSim, run } from './helpers';
@@ -250,7 +250,7 @@ describe('walk to a drawn line (PX9)', () => {
     run(sim, { type: 'placeQueueLine', building: g.id, pts: pts! });
     const wide = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
     for (const offset of [0, 0, 400, 400]) expect(sim.traffic.scheduleArrival(wide, sim.traffic.nowTick + 100 + offset, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let attached = 0;
     for (let t = 0; t < 12000; t++) {
       sim.step();
@@ -267,14 +267,14 @@ describe('walk to a drawn line (PX9)', () => {
     const sim = ownedSim();
     buildTestAirport(sim);
     expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2 })).toEqual([]);
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     const q = 0;
     s.claim(q);
     s.pgrid[q] = 0;
     s.shown[q] = 1;
     s.qline[q] = 0;
     s.qs[q] = 3;
-    const place = (sim.cohorts as unknown as { setGoal(q: number, g: number, x: number, y: number, h: number, mode: number, seat: number): void }).setGoal.bind(sim.cohorts);
+    const place = (sim.journeys as unknown as { setGoal(q: number, g: number, x: number, y: number, h: number, mode: number, seat: number): void }).setGoal.bind(sim.journeys);
     // Placed on the grid it already stands on: the lane is kept.
     place(q, 0, 4, 4, 0, PAX_MODE.Queued, -1);
     expect(s.qline[q]).toBe(0);
@@ -287,7 +287,7 @@ describe('walk to a drawn line (PX9)', () => {
     expect(s.qline[q]).toBe(-1);
     s.pgrid[q] = 1;
     s.qline[q] = 2;
-    sim.cohorts.onGridRemoved(1);
+    sim.journeys.onGridRemoved(1);
     expect(s.pgrid[q]).toBe(-1);
     expect(s.qline[q]).toBe(-1);
   });

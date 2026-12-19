@@ -79,7 +79,7 @@ export function stepHeading(ex: number, ey: number): number {
 }
 
 /**
- * Moves the passengers toward their goals (PX7, PX9). Placement in the cohorts writes a goal per passenger; every tick
+ * Moves the passengers toward their goals (PX7, PX9). Placement in the journeys writes a goal per passenger; every tick
  * each shown passenger steps toward its waypoint at its own speed over the 0.5 m navigation grid. It enters a sub cell
  * only where `navEnter` lets it and crosses a terminal cell edge only where the zone access lets a passenger through,
  * and it keeps its body radius from what it may not enter, so nobody walks through a wall, a desk or a closed zone edge.

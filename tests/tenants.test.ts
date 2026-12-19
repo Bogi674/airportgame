@@ -9,7 +9,7 @@ import {
   TICKS_PER_DAY,
 } from "@shared/business";
 import { brandCategory, brandId, furnishUnit, unitArea } from "@shared/tenants";
-import { Stage } from "@sim/cohorts/cohorts";
+import { Stage } from "@sim/passengers/journeys";
 import { Rng } from "@sim/rng";
 import { Tenants, type TenantsHost } from "@sim/market/tenants";
 import { Sim } from "@sim/sim";
@@ -319,7 +319,7 @@ describe("rent and sales", () => {
         -1,
       ),
     ).toBeGreaterThanOrEqual(0);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let c = -1;
     for (let t = 0; t < 6000 && c < 0; t++) {
       sim.step();
@@ -419,7 +419,7 @@ describe("saves and determinism", () => {
     const ev: string[] = [];
     b.step();
     b.drainEvents(ev);
-    expect(b.cohorts.visitTable(0)!.count).toBeGreaterThanOrEqual(2);
+    expect(b.journeys.visitTable(0)!.count).toBeGreaterThanOrEqual(2);
     expect(ev).toContain("shopsConverted|n=2");
   });
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import { FIXTURE_KEYS } from '@shared/business';
-import { PAX_MODE } from '@sim/cohorts/passengers';
-import { cellOf } from '@sim/cohorts/paxMotion';
+import { PAX_MODE } from '@sim/passengers/passengers';
+import { cellOf } from '@sim/passengers/paxMotion';
 import { buildNavGrid, navStandAt } from '@sim/terminal/navGrid';
 import type { Sim } from '@sim/sim';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
@@ -27,7 +27,7 @@ function busySecuritySim(seed = 'DWELL-0001'): Sim {
 describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
   it('keeps standing dwellers off fixture cells and apart from other groups', () => {
     const sim = busySecuritySim();
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let dwellers = 0;
     for (let t = 0; t < TICKS; t++) {
       sim.step();

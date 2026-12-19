@@ -21,7 +21,7 @@ import { DIVERT_AIRLINE, FlState, GA_AIRLINE, Traffic } from './ops/traffic';
 import { Director, type DirectorSave } from './events/director';
 import { BOARDING, Turnarounds, TURN_STEP } from './ops/turnaround';
 import { Business } from './business/business';
-import { Cohorts, DAY, type CohortsSave } from './cohorts/cohorts';
+import { Journeys, DAY, type JourneysSave } from './passengers/journeys';
 import { Staff, type StaffSave } from './staff/staff';
 import { writeCrewSample } from './staff/crewSample';
 import { Cleaning, type CleaningSave } from './staff/cleaning';
@@ -40,7 +40,7 @@ export type SubsystemName = (typeof SUBSYSTEMS)[number];
 
 /**
  * The last closed passenger day as the finance sheet shows it (BusinessPayload.paxDay), read from the DAY counters
- * of cohorts.ts. Empty while no passenger was rated, which is the case right after a restore until the next daily close.
+ * of journeys.ts. Empty while no passenger was rated, which is the case right after a restore until the next daily close.
  */
 function paxDayNumbers(day: Float64Array): number[] {
   const rated = day[DAY.SatCount]!;
@@ -76,7 +76,7 @@ export class Sim {
   readonly airfield = new Airfield();
   readonly traffic: Traffic;
   readonly business: Business;
-  readonly cohorts: Cohorts;
+  readonly journeys: Journeys;
   /** Baggage nodes and their automatic link network, one per building (T43). */
   readonly baggage: Baggage;
   /** Airport staff as individuals (T68). */
@@ -205,13 +205,13 @@ export class Sim {
     this.gse.turns = this.turns;
     this.turns.cleaned = () => this.business.cleanedTurnaround();
     this.turns.crewPool = () => this.staff.rampCrews();
-    this.cohorts = new Cohorts(this.rng, this.business, this.traffic);
-    this.business.boarded = (f) => this.cohorts.boardedFor(f);
+    this.journeys = new Journeys(this.rng, this.business, this.traffic);
+    this.business.boarded = (f) => this.journeys.boardedFor(f);
     this.business.vehicleWaitNow = (i) => this.turns.vehicleWaitNow(i);
-    this.business.gridRemoved = (g) => this.cohorts.onGridRemoved(g);
-    this.business.closePax = () => this.cohorts.closeDay();
-    this.business.paxDay = () => paxDayNumbers(this.cohorts.lastDay);
-    this.business.arrDay = () => arrDayNumbers(this.cohorts.lastDay);
+    this.business.gridRemoved = (g) => this.journeys.onGridRemoved(g);
+    this.business.closePax = () => this.journeys.closeDay();
+    this.business.paxDay = () => paxDayNumbers(this.journeys.lastDay);
+    this.business.arrDay = () => arrDayNumbers(this.journeys.lastDay);
     this.baggage = new Baggage(this.business, {
       getCash: (): number => this.cash,
       book: (amount: number): void => this.book('construction', amount),
@@ -223,7 +223,7 @@ export class Sim {
       bayConnected: (id: number): boolean => this.roads.bayConnected((this.airfield.data.bayAnchors ?? []).findIndex((a) => a.bay === id)),
     }, this.rng);
     this.staff = new Staff(this.business, this.baggage, this.airfield);
-    this.cleaning = new Cleaning(this.business, this.cohorts);
+    this.cleaning = new Cleaning(this.business, this.journeys);
     this.staff.cleaning = this.cleaning;
     this.business.terminalClean = () => this.cleaning.cleanliness;
     this.director = new Director(this.rng, {
@@ -287,8 +287,8 @@ export class Sim {
     this.business.onGridEdited = (b) => this.baggage.onGridEdited(b);
     this.business.bagMissingShare = () => this.baggage.missingShare();
     this.business.bagDayReset = () => this.baggage.resetDay();
-    this.cohorts.onCheckIn = (gridId, cell, serial, bags) => this.baggage.checkIn(gridId, cell, serial, bags);
-    this.cohorts.bagLookup = this.baggage;
+    this.journeys.onCheckIn = (gridId, cell, serial, bags) => this.baggage.checkIn(gridId, cell, serial, bags);
+    this.journeys.bagLookup = this.baggage;
     this.turns.bagsReady = (f) => this.baggage.loadReady(this.traffic.serialOf(f), this.tick, this.traffic.fEta[f] + this.traffic.fTurn[f]);
     this.turns.loaded = (f) => this.baggage.freeFlight(this.traffic.serialOf(f));
     this.turns.unloaded = (f) => {
@@ -303,7 +303,7 @@ export class Sim {
       ...(this.traffic.hooks ?? { docked: () => undefined, pushback: () => undefined, departed: () => undefined }),
       docked: (f) => {
         businessDocked?.(f);
-        this.cohorts.onDocked(f, this.tick, this.dockedBoarding(f));
+        this.journeys.onDocked(f, this.tick, this.dockedBoarding(f));
         this.warnNoRoad(f);
         this.warnFarStand(f);
         this.fuelAtDock(f);
@@ -314,8 +314,8 @@ export class Sim {
         return this.traffic.fuelOwed[i] <= 0;
       },
       contactOk: (st) => this.business.gateFor(st) !== null,
-      scheduled: (f) => this.cohorts.onScheduled(f, this.tick),
-      boardingReady: (f) => this.cohorts.boardingReady(f),
+      scheduled: (f) => this.journeys.onScheduled(f, this.tick),
+      boardingReady: (f) => this.journeys.boardingReady(f),
       turnDone: (i) => this.turns.done[i] === 1 && this.turns.flightOf[i] === this.traffic.flight[i],
       crewGone: (i) => this.gse.crewGone(i),
       blocker: (i) => this.turns.blocker(i),
@@ -323,7 +323,7 @@ export class Sim {
       // The business settles the flight first, then the passengers still in the terminal miss it.
       pushback: (f) => {
         businessPushback?.(f);
-        this.cohorts.onPushback(f);
+        this.journeys.onPushback(f);
         this.baggage.freeFlight(this.traffic.serialOf(f));
       },
     };
@@ -384,7 +384,7 @@ export class Sim {
         if (this.sandbox && this.cash < BUSINESS.sandboxCash / 2) this.cash = BUSINESS.sandboxCash;
         break;
       case 4:
-        this.cohorts.update(this.tick);
+        this.journeys.update(this.tick);
         break;
       case 5:
         if (this.tick % BAG_RUN_TICKS === 0) this.baggage.update(this.tick);
@@ -897,7 +897,7 @@ export class Sim {
 
   /** Read only overlay of one terminal building at the current tick. Changes no sim state. */
   overlayData(gridIndex: number, out: OverlayData): OverlayData {
-    const o = this.business.overlayData(gridIndex, this.tick, out, this.cohorts);
+    const o = this.business.overlayData(gridIndex, this.tick, out, this.journeys);
     this.staff.fillCoverage(o, gridIndex);
     const g = this.business.grids[gridIndex];
     o.bag = (g ? this.baggage.overlay(g.id, this.tick) : null) ?? undefined;
@@ -974,7 +974,7 @@ export class Sim {
 
   /** The full game state as plain data. The site is not saved, the seed regenerates it. */
   serialize(): SaveData {
-    // Cohorts are not in SaveData yet, so the object is built first to skip the literal's excess property check.
+    // Journeys are not in SaveData's literal type yet, so the object is built first to skip the literal's excess property check.
     const save = {
       version: SAVE_VERSION,
       seed: this.seed,
@@ -988,7 +988,7 @@ export class Sim {
       traffic: this.traffic.saveState(),
       business: this.business.saveState(),
       baggage: this.baggage.saveState(),
-      cohorts: this.cohorts.saveState(),
+      journeys: this.journeys.saveState(),
       vehicles: this.gse.saveState(),
       turnarounds: this.turns.saveState(),
       staff: this.staff.saveState(),
@@ -1025,7 +1025,7 @@ export class Sim {
     this.syncRoads(true);
     this.gse.loadState(save.vehicles);
     this.turns.loadState(save.turnarounds);
-    this.cohorts.loadState((save as { cohorts?: CohortsSave }).cohorts, Math.max(0, save.tick - 1));
+    this.journeys.loadState(save.journeys as JourneysSave | undefined, Math.max(0, save.tick - 1));
     this.staff.loadState(save.staff as StaffSave | undefined);
     this.cleaning.loadState(save.cleaning as CleaningSave | undefined);
     this.restoring = true;
@@ -1080,7 +1080,7 @@ export class Sim {
     h = this.traffic.hash(h);
     h = this.business.hash(h);
     h = this.baggage.hash(h);
-    h = this.cohorts.hash(h);
+    h = this.journeys.hash(h);
     h = this.gse.hash(h);
     h = this.turns.hash(h);
     h = this.staff.hash(h);
@@ -1108,7 +1108,7 @@ export class Sim {
       n++;
     }
     views.header[SnapHeader.VehicleCount] = n;
-    this.cohorts.writeSample(views);
+    this.journeys.writeSample(views);
     writeCrewSample(views, this.turns, this.traffic);
     this.staff.writeSample(views, this.tick);
   }

@@ -40,8 +40,8 @@ const singleNodes = (key: FixtureKey): ServiceNodes => placedNodes(20, 20, [[key
 const rngFor = (seed: number): Rng => new Rng(seed).fork('service');
 
 /**
- * Keeps one node saturated: each update call, the node takes cohorts of `size` until the queue refuses. Sums the
- * people finished. sizeOf maps cohort id to size so finished cohorts can be counted.
+ * Keeps one node saturated: each update call, the node takes journeys of `size` until the queue refuses. Sums the
+ * people finished. sizeOf maps journey id to size so finished journeys can be counted.
  */
 function saturate(sn: ServiceNodes, node: number, size: number, ticks: number, every: number, rng: Rng): number {
   const sizeOf: number[] = [];
@@ -49,7 +49,7 @@ function saturate(sn: ServiceNodes, node: number, size: number, ticks: number, e
   let next = 0;
   for (let t = 0; t <= ticks; t += every) {
     serviceUpdate(sn, t, rng);
-    for (let d = 0; d < sn.doneCount; d++) done += sizeOf[sn.doneCohort[d]!]!;
+    for (let d = 0; d < sn.doneCount; d++) done += sizeOf[sn.donePax[d]!]!;
     for (;;) {
       sizeOf[next] = size;
       if (!serviceJoin(sn, node, next, size)) break;
@@ -70,7 +70,7 @@ describe('service queue saturation', () => {
     expect(done).toBeLessThanOrEqual(330);
   });
 
-  it('a security lane of cohorts of 5 finishes about 300 an hour over four hours', () => {
+  it('a security lane of journeys of 5 finishes about 300 an hour over four hours', () => {
     const sn = singleNodes('security');
     const hours = 4;
     const done = saturate(sn, 0, 5, HOUR_TICKS * hours, 10, rngFor(2));
@@ -92,19 +92,19 @@ describe('service queue join', () => {
     const sn = singleNodes('checkIn');
     let accepted = 0;
     for (let i = 0; i < 40; i++) if (serviceJoin(sn, 0, i, 10)) accepted++;
-    // The desk queues on its front side only (T85), 22 cells of 4 people: 8 cohorts of 10 fit.
+    // The desk queues on its front side only (T85), 22 cells of 4 people: 8 journeys of 10 fit.
     expect(accepted).toBe(8);
     expect(sn.queueLen[0]).toBe(80);
   });
 
-  it('only the first cohort may exceed the queue cap', () => {
+  it('only the first journey may exceed the queue cap', () => {
     const sn = singleNodes('checkIn');
     expect(serviceJoin(sn, 0, 0, 200)).toBe(true);
     expect(sn.queueLen[0]).toBeGreaterThan(sn.queueCap[0]!);
     expect(serviceJoin(sn, 0, 1, 1)).toBe(false);
   });
 
-  it('the ring of slots refuses a cohort past its size', () => {
+  it('the ring of slots refuses a journey past its size', () => {
     const sn = singleNodes('checkIn');
     let accepted = 0;
     for (let i = 0; i < sn.slots + 8; i++) if (serviceJoin(sn, 0, i, 1)) accepted++;
@@ -139,7 +139,7 @@ describe('service queue join', () => {
     expect(serviceJoin(sn, 0, 0, 1)).toBe(false);
   });
 
-  it('a bad node or an empty cohort is refused', () => {
+  it('a bad node or an empty journey is refused', () => {
     const sn = singleNodes('checkIn');
     expect(serviceJoin(sn, -1, 0, 1)).toBe(false);
     expect(serviceJoin(sn, 1, 0, 1)).toBe(false);
@@ -149,19 +149,19 @@ describe('service queue join', () => {
 });
 
 describe('service queue order and wait', () => {
-  it('finishes cohorts in the order they joined', () => {
+  it('finishes journeys in the order they joined', () => {
     const sn = singleNodes('checkIn');
     const rng = rngFor(5);
     for (let i = 0; i < 5; i++) expect(serviceJoin(sn, 0, i, 1)).toBe(true);
     const order: number[] = [];
     for (let t = 0; sn.active > 0 && t < 100000; t += 10) {
       serviceUpdate(sn, t, rng);
-      for (let d = 0; d < sn.doneCount; d++) order.push(sn.doneCohort[d]!);
+      for (let d = 0; d < sn.doneCount; d++) order.push(sn.donePax[d]!);
     }
     expect(order).toEqual([0, 1, 2, 3, 4]);
   });
 
-  it('wait is zero on an idle empty node and grows by size times mean service per joined cohort', () => {
+  it('wait is zero on an idle empty node and grows by size times mean service per joined journey', () => {
     const sn = singleNodes('security');
     expect(serviceWait(sn, 0, 0)).toBe(0);
     serviceJoin(sn, 0, 0, 2);
@@ -170,7 +170,7 @@ describe('service queue order and wait', () => {
     expect(serviceWait(sn, 0, 0)).toBeCloseTo((5 * 12) / 1, 6);
   });
 
-  it('wait falls as a serving cohort uses up its time', () => {
+  it('wait falls as a serving journey uses up its time', () => {
     const sn = singleNodes('security');
     const rng = rngFor(6);
     serviceJoin(sn, 0, 0, 2);
@@ -191,7 +191,7 @@ describe('service queue order and wait', () => {
 });
 
 describe('service queue determinism and drain', () => {
-  /** Four mixed nodes on one floor, a join script over 6000 ticks, and the done list as (cohort, node, tick). */
+  /** Four mixed nodes on one floor, a join script over 6000 ticks, and the done list as (journey, node, tick). */
   function script(seed: number) {
     const sn = placedNodes(40, 20, [
       ['checkIn', 5, 10],
@@ -204,7 +204,7 @@ describe('service queue determinism and drain', () => {
     let next = 0;
     for (let t = 0; t <= 6000; t += 10) {
       serviceUpdate(sn, t, rng);
-      for (let d = 0; d < sn.doneCount; d++) done.push(sn.doneCohort[d]!, sn.doneNode[d]!, t);
+      for (let d = 0; d < sn.doneCount; d++) done.push(sn.donePax[d]!, sn.doneNode[d]!, t);
       for (let n = 0; n < sn.count; n++) {
         const size = 1 + ((t / 10 + n) % 3);
         if (serviceJoin(sn, n, next, size)) next++;
@@ -244,7 +244,7 @@ describe('service queue determinism and drain', () => {
     expect(drawn.next()).toBe(untouched.next());
   });
 
-  it('a gate desk chain finishes every cohort, at most 16 per call', () => {
+  it('a gate desk chain finishes every journey, at most 16 per call', () => {
     const sn = singleNodes('gateDesk');
     const rng = rngFor(9);
     for (let i = 0; i < 20; i++) expect(serviceJoin(sn, 0, i, 1)).toBe(true);
@@ -258,7 +258,7 @@ describe('service queue determinism and drain', () => {
     expect(sn.active).toBe(0);
   });
 
-  it('ten gate desk cohorts all finish in one call 10000 ticks later', () => {
+  it('ten gate desk journeys all finish in one call 10000 ticks later', () => {
     const sn = singleNodes('gateDesk');
     const rng = rngFor(10);
     for (let i = 0; i < 10; i++) serviceJoin(sn, 0, i, 1);

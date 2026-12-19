@@ -12,12 +12,13 @@ import { roundApronPt } from '@shared/apronPricing';
 import type { Pt } from '@shared/geom';
 import type { ServiceRoad, Stand } from '@shared/airfield';
 import { NEED_COUNT } from '@data/schemas/needs';
-import { FLAG_SLOW } from '../cohorts/cohorts';
+import { FLAG_SLOW } from '../passengers/journeys';
 import { FIXTURE_KEYS } from '@shared/business';
 import { nodeCells } from '@shared/baggageNodes';
 import type { BagNodeSpec } from '@shared/baggageNodes';
-import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT, type ServiceSave } from '../terminal/serviceNodes';
-import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits';
+import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT } from '../terminal/serviceNodes';
+import type { LegacyServiceSave } from './legacyService';
+import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../passengers/traits';
 import { migratePassengers49 } from './paxMigration';
 import { migrateJourneys54 } from './journeyMigration';
 
@@ -51,6 +52,8 @@ export interface SaveData {
   baggage?: unknown;
   /** Airport staff, since version 31 (T68). */
   staff?: unknown;
+  /** Passenger journeys, saved under `cohorts` before version 54 (PX10). */
+  journeys?: unknown;
   cleaning?: unknown;
   /** The event director (T50), since version 41. */
   events?: unknown;
@@ -336,7 +339,7 @@ export function migrate(raw: unknown): SaveData {
   if (save.version < 30) save.version = 30;
   // Version 30 to 31: the arrival journey (T20). eGate and customs anchors became service nodes, so each saved service table gets an empty row per such anchor, inserted in cell order. Cohorts gain the serial and born slot arrays, the arrival counters and the arrivals rng, and baggage gains the carousel delivery rows; all are optional and start empty.
   if (save.version < 31) {
-    const biz = (save as { business?: { grids?: { fixture?: string; fixtureRot?: string }[]; service?: ServiceSave[] } }).business;
+    const biz = (save as { business?: { grids?: { fixture?: string; fixtureRot?: string }[]; service?: LegacyServiceSave[] } }).business;
     const grids = biz?.grids ?? [];
     const tables = biz?.service ?? [];
     for (let i = 0; i < tables.length; i++) {
@@ -361,7 +364,7 @@ export function migrate(raw: unknown): SaveData {
   // Version 33 to 34: security exits became service nodes (T80). Each saved service table gets an empty row per exit
   // anchor, inserted in cell order, and the node index every saved cohort holds moves to the renumbered row.
   if (save.version < 34) {
-    const biz = (save as { business?: { grids?: { fixture?: string; fixtureRot?: string }[]; service?: ServiceSave[] } }).business;
+    const biz = (save as { business?: { grids?: { fixture?: string; fixtureRot?: string }[]; service?: LegacyServiceSave[] } }).business;
     const grids = biz?.grids ?? [];
     const tables = biz?.service ?? [];
     const remaps: (Int32Array | null)[] = [];
@@ -564,9 +567,24 @@ export function migrate(raw: unknown): SaveData {
   // Version 53 to 54: PX10 one passenger per journey. Cohort groups, members and the free list of the passenger store go.
   if (save.version < 54) {
     migrateJourneys54(save);
+    renameJourneyKeys54(save);
     save.version = 54;
   }
   return save as SaveData;
+}
+
+/** Moves the saved `cohorts` field to `journeys` and renames the service queue column `qCohort` to `qPax`. */
+function renameJourneyKeys54(save: object): void {
+  const root = save as { cohorts?: unknown; journeys?: unknown; business?: { service?: Record<string, unknown>[] } };
+  if (root.cohorts !== undefined) {
+    root.journeys = root.cohorts;
+    delete root.cohorts;
+  }
+  for (const table of root.business?.service ?? []) {
+    if (table.qCohort === undefined) continue;
+    table.qPax = table.qCohort;
+    delete table.qCohort;
+  }
 }
 
 /** A road end this close to an old stand anchor counts as sitting on it. */
@@ -646,7 +664,7 @@ const ANCHOR_ROT_LIMIT = 5;
  * old node moves to its new index, and each anchor of a new kind gets an empty row. Both lists are in ascending cell
  * order. Also returns the new index of every old node, null when nothing moved.
  */
-function insertNewServiceRows(old: ServiceSave, fixture: Uint8Array, rot: Uint8Array, oldIds: readonly number[], newIds: readonly number[]): { table: ServiceSave; newIndexOfOld: Int32Array | null } {
+function insertNewServiceRows(old: LegacyServiceSave, fixture: Uint8Array, rot: Uint8Array, oldIds: readonly number[], newIds: readonly number[]): { table: LegacyServiceSave; newIndexOfOld: Int32Array | null } {
   const oldIndexOfNew: number[] = [];
   let oldCount = 0;
   for (let c = 0; c < fixture.length; c++) {

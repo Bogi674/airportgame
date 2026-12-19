@@ -256,7 +256,7 @@ export function connectBays(sim: Sim): string[] {
 /**
  * A terminal with the full baggage chain for the busy baggage stress scenario (T78): a hall with a curb and 12 check in
  * desks as drop points, a staff screening room with a machine, an 8 cell bay on the south wall serving every stand, a
- * large carousel and a road from the first stand to the bay. It has no security or gate desk, so no cohorts form and
+ * large carousel and a road from the first stand to the bay. It has no security or gate desk, so no journeys form and
  * feedBaggage alone loads the chain. Returns problems.
  */
 export function buildBaggageTerminal(sim: Sim): string[] {
@@ -346,4 +346,18 @@ export function leaseUnit(sim: Sim, x: number, y: number, w: number, h: number, 
   if (!u || brand === undefined) return [...problems, 'noApplication'];
   problems.push(...run(sim, { type: 'acceptTenant', unit: u.id, brand }).filter((e) => !news(e)));
   return problems;
+}
+
+/** Relabels a current save as one from before version 54: `journeys` becomes `cohorts` and `qPax` becomes `qCohort`. */
+export function asPre54(data: object): void {
+  const root = data as { journeys?: unknown; cohorts?: unknown; business?: { service?: Record<string, unknown>[] } };
+  if (root.journeys !== undefined) {
+    root.cohorts = root.journeys;
+    delete root.journeys;
+  }
+  for (const table of root.business?.service ?? []) {
+    if (table.qPax === undefined) continue;
+    table.qCohort = table.qPax;
+    delete table.qPax;
+  }
 }

@@ -1,8 +1,8 @@
 import { STAFF } from '@data/index';
-import { mix32, traitU } from '../cohorts/traits';
+import { mix32, traitU } from '../passengers/traits';
 
 /**
- * Staff traits are a pure integer hash of the staff seed, never drawn from an rng stream, like cohort member
+ * Staff traits are a pure integer hash of the staff seed, never drawn from an rng stream, like journey member
  * traits (T68 decisions 1 and 10).
  */
 

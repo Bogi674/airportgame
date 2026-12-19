@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { PROFILES } from '@data/index';
-import { Stage } from '@sim/cohorts/cohorts';
-import { PAX_MODE, VISIT } from '@sim/cohorts/passengers';
+import { Stage } from '@sim/passengers/journeys';
+import { PAX_MODE, VISIT } from '@sim/passengers/passengers';
 import { migrateJourneys54 } from '@sim/save/journeyMigration';
 import { packTyped, unpackTyped } from '@sim/save/pack';
-import { serviceLoad, type ServiceSave } from '@sim/terminal/serviceNodes';
+import { serviceLoad } from '@sim/terminal/serviceNodes';
+import type { LegacyServiceSave } from '@sim/save/legacyService';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
 
 /** Member block and queue ring size of the version 53 layout, frozen. */
@@ -22,13 +23,13 @@ interface V53 {
     arrays: Record<string, string>;
     passengers: { hi: number; live: number; freeHead: number; arrays: Record<string, string> };
   };
-  business: { service: ServiceSave[] };
+  business: { service: LegacyServiceSave[] };
 }
 
 /**
  * A hand made version 53 save: cohort 0 airside with 3 spawned members (passengers 0 to 2), cohort 1 at a check in queue
- * with 2 spawned members (3 and 4), cohort 2 at the curb with 4 members not spawned, and an orphan at passenger slot 11.
- * Table node 0 queues cohort 1 then the orphan in a ring whose head sits at the wrap; node 1 serves cohort 0.
+ * with 2 spawned members (3 and 4), journey 2 at the curb with 4 members not spawned, and an orphan at passenger slot 11.
+ * Table node 0 queues journey 1 then the orphan in a ring whose head sits at the wrap; node 1 serves journey 0.
  */
 function v53(nodes: number): V53 {
   const hi = 3;
@@ -56,7 +57,7 @@ function v53(nodes: number): V53 {
   const seed = new Uint32Array(psHi).fill(77);
   const sat = new Uint8Array(psHi).fill(90);
   const wheel = new Int32Array(4096).fill(-1);
-  const service = (): ServiceSave => {
+  const service = (): LegacyServiceSave => {
     const qCohort = new Int32Array(nodes * OLD_SLOTS);
     const qSize = new Int32Array(nodes * OLD_SLOTS);
     qCohort[OLD_SLOTS - 1] = 1;
@@ -170,7 +171,7 @@ describe('journey migration to version 54', () => {
     expect(unpackTyped(co.arrays.building!, Uint8Array)[11]).toBe(0);
   });
 
-  it('expands the queue entries to one slot per passenger, in order, and the serving cohort leaves its extras at the head', () => {
+  it('expands the queue entries to one slot per passenger, in order, and the serving journey leaves its extras at the head', () => {
     const save = v53(2);
     migrateJourneys54(save);
     const sn = save.business.service[0]!;
@@ -191,7 +192,7 @@ describe('journey migration to version 54', () => {
   it('sends what a full ring cannot hold to the evicted list', () => {
     const save = v53(1);
     const sn = save.business.service[0]!;
-    // 32 entries of the 4 member cohort fill the 128 slots, and the 2 extras of the serving cohort go ahead of them.
+    // 32 entries of the 4 member journey fill the 128 slots, and the 2 extras of the serving journey go ahead of them.
     sn.qCohort = packTyped(new Int32Array(OLD_SLOTS).fill(2));
     sn.qHead = packTyped(Uint16Array.of(0));
     sn.qCount = packTyped(Uint16Array.of(OLD_SLOTS));
@@ -212,9 +213,10 @@ describe('journey migration to version 54', () => {
     expect(table.count).toBeGreaterThan(1);
     const save = v53(table.count);
     migrateJourneys54(save);
-    expect(serviceLoad(table, save.business.service[0]!)).toBe(true);
+    const { qCohort, ...rest } = save.business.service[0]!;
+    expect(serviceLoad(table, { ...rest, qPax: qCohort })).toBe(true);
     expect(table.qCount[0]).toBe(3);
-    expect(table.qCohort[0]).toBe(3);
+    expect(table.qPax[0]).toBe(3);
   });
 
   it('leaves a save without cohorts or passengers alone', () => {

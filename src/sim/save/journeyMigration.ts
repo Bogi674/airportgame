@@ -1,7 +1,7 @@
 import { PROFILES } from '@data/index';
-import { TRAIT, TRAIT_COUNT, writeTraits } from '../cohorts/traits';
-import { Stage, arrivalStage } from '../cohorts/cohorts';
-import type { ServiceSave } from '../terminal/serviceNodes';
+import { TRAIT, TRAIT_COUNT, writeTraits } from '../passengers/traits';
+import { Stage, arrivalStage } from '../passengers/journeys';
+import type { LegacyServiceSave } from './legacyService';
 import { packTyped, unpackTyped } from './pack';
 
 /** Member block size of saves before version 54, frozen. */
@@ -71,7 +71,7 @@ function column(text: string | undefined, ctor: Ctor, length: number): Column {
 
 /** Rewrites the cohorts and the passenger store of a save before version 54 to one passenger per journey (PX10). */
 export function migrateJourneys54(save: unknown): void {
-  const root = save as { cohorts?: OldCohorts; business?: { service?: ServiceSave[] } };
+  const root = save as { cohorts?: OldCohorts; business?: { service?: LegacyServiceSave[] } };
   const co = root.cohorts;
   const ps = co?.passengers;
   // A save with no size column already has the one slot layout (a test may relabel a current save as an old one).
@@ -219,7 +219,7 @@ export function migrateJourneys54(save: unknown): void {
 }
 
 /** Rebuilds the queue ring of every node of a service table in the new slot layout. */
-function migrateTable(sn: ServiceSave, idsOf: (id: number) => number[]): void {
+function migrateTable(sn: LegacyServiceSave, idsOf: (id: number) => number[]): void {
   const count = sn.count;
   const serving = unpackTyped(sn.serving, Int32Array);
   const servingSize = unpackTyped(sn.servingSize, Int32Array);

@@ -3,9 +3,9 @@ import { AIRCRAFT } from '@data/aircraft';
 import { BUSINESS, PROFILES } from '@data/index';
 import { Sim } from '@sim/sim';
 import { packTyped } from '@sim/save/pack';
-import { Stage, type Cohorts } from '@sim/cohorts/cohorts';
-import { PAX_MODE } from '@sim/cohorts/passengers';
-import { memberSeedOf } from '@sim/cohorts/traits';
+import { Stage, type Journeys } from '@sim/passengers/journeys';
+import { PAX_MODE } from '@sim/passengers/passengers';
+import { memberSeedOf } from '@sim/passengers/traits';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { FlState } from '@sim/ops/traffic';
 import { FIXTURE_KEYS, LEDGER_CATEGORIES, TERMINAL_CELL_M, TICKS_PER_MINUTE } from '@shared/business';
@@ -15,8 +15,8 @@ import { cornerWorld } from '@shared/terminalOps';
 import { seatSpots } from '@shared/props';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { nearestNode, walkDistance } from '@sim/terminal/walkDistance';
-import { cellAt } from '@sim/cohorts/walkSample';
-import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run, type TerminalOptions } from './helpers';
+import { cellAt } from '@sim/passengers/walkSample';
+import { asPre54, buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run, type TerminalOptions } from './helpers';
 
 const WIDE = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
 
@@ -35,7 +35,7 @@ function scheduleWide(sim: Sim): number {
 }
 
 /** Slots on the free list, in order. Fails when the chain loops or runs past hi. */
-function freeSlots(co: Cohorts): number[] {
+function freeSlots(co: Journeys): number[] {
   const out: number[] = [];
   let c = co.freeHead;
   while (c >= 0) {
@@ -47,9 +47,9 @@ function freeSlots(co: Cohorts): number[] {
   return out;
 }
 
-describe('cohort store', () => {
+describe('journey store', () => {
   it('alloc and free reuse slots and keep hi', () => {
-    const co = ownedSim().cohorts;
+    const co = ownedSim().journeys;
     const a = co.alloc();
     const b = co.alloc();
     expect([a, b]).toEqual([0, 1]);
@@ -62,12 +62,12 @@ describe('cohort store', () => {
     expect(co.stage[b]).toBe(Stage.Free);
   });
 
-  it('a wide flight at an eligible terminal generates cohorts that sum to its passengers', () => {
+  it('a wide flight at an eligible terminal generates journeys that sum to its passengers', () => {
     const sim = terminalSim();
     const f = scheduleWide(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const pax = sim.business.paxFor(f);
-    expect(sim.business.cohortGrid(f)).toBeGreaterThanOrEqual(0);
+    expect(sim.business.paxGrid(f)).toBeGreaterThanOrEqual(0);
     expect(pax).toBeGreaterThan(0);
     let sum = 0;
     let live = 0;
@@ -86,7 +86,7 @@ describe('cohort store', () => {
   it('each passenger is its own journey', () => {
     const sim = terminalSim();
     const f = scheduleWide(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const n = sim.business.paxFor(f);
     expect(n).toBeGreaterThanOrEqual(50);
     const profiles = new Set<number>();
@@ -104,22 +104,22 @@ describe('cohort store', () => {
   it('without a terminal nothing is generated', () => {
     const sim = ownedSim();
     scheduleWide(sim);
-    expect(sim.cohorts.generated).toBe(0);
-    expect(sim.cohorts.active).toBe(0);
-    expect(sim.cohorts.hi).toBe(0);
+    expect(sim.journeys.generated).toBe(0);
+    expect(sim.journeys.active).toBe(0);
+    expect(sim.journeys.hi).toBe(0);
   });
 
   it('pushback marks every passenger of the flight as missed', () => {
     const sim = terminalSim();
     const f = scheduleWide(sim);
     const pax = sim.business.paxFor(f);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     co.onPushback(f);
     expect(co.missed).toBe(pax);
     expect(co.active).toBe(0);
     expect(co.flActive[f]).toBe(0);
     expect(co.generated).toBe(co.boarded + co.missed + co.active);
-    // The cohorts were all on the wheel, so the unlink must have cleared every bucket they sat in.
+    // The journeys were all on the wheel, so the unlink must have cleared every bucket they sat in.
     expect(co.wheelHead.every((h) => h === -1)).toBe(true);
     expect(co.hi).toBeGreaterThan(0);
     expect(freeSlots(co).length).toBe(co.hi);
@@ -128,7 +128,7 @@ describe('cohort store', () => {
   it('a slot reused after its flight is Done drops the old cohorts as missed', () => {
     const sim = terminalSim();
     const f = scheduleWide(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const oldPax = sim.business.paxFor(f);
     co.flBoarded[f] = 5;
     sim.traffic.fState[f] = FlState.Done;
@@ -147,10 +147,10 @@ describe('cohort store', () => {
     const b = new Sim(a.seed, OPTIONS);
     b.restore(data);
     expect(b.stateHash()).toBe(a.stateHash());
-    expect(b.cohorts.generated).toBe(a.cohorts.generated);
-    expect(b.cohorts.active).toBe(a.cohorts.active);
-    expect(b.cohorts.missed).toBe(a.cohorts.missed);
-    expect(b.cohorts.hi).toBe(a.cohorts.hi);
+    expect(b.journeys.generated).toBe(a.journeys.generated);
+    expect(b.journeys.active).toBe(a.journeys.active);
+    expect(b.journeys.missed).toBe(a.journeys.missed);
+    expect(b.journeys.hi).toBe(a.journeys.hi);
   });
 
   it('the same seed and the same flights give the same hash', () => {
@@ -158,7 +158,7 @@ describe('cohort store', () => {
     scheduleWide(a);
     const b = terminalSim();
     scheduleWide(b);
-    expect(a.cohorts.generated).toBeGreaterThan(0);
+    expect(a.journeys.generated).toBeGreaterThan(0);
     expect(b.stateHash()).toBe(a.stateHash());
   });
 });
@@ -173,8 +173,8 @@ function scheduleLong(sim: Sim): number {
   return f;
 }
 
-/** Live cohorts per stage, indexed by Stage value. Free slots are not counted. */
-function stageCounts(co: Cohorts): number[] {
+/** Live journeys per stage, indexed by Stage value. Free slots are not counted. */
+function stageCounts(co: Journeys): number[] {
   const out = Array.from({ length: Stage.Missed + 1 }, () => 0);
   for (let c = 0; c < co.hi; c++) {
     const st = co.stage[c];
@@ -183,7 +183,7 @@ function stageCounts(co: Cohorts): number[] {
   return out;
 }
 
-function expectConserved(co: Cohorts): void {
+function expectConserved(co: Journeys): void {
   expect(co.generated).toBe(co.boarded + co.missed + co.active);
 }
 
@@ -192,18 +192,18 @@ function runChecked(sim: Sim, ticks: number): number {
   let top = 0;
   for (let t = 0; t < ticks; t++) {
     sim.step();
-    for (let c = 0; c < sim.cohorts.hi; c++) top = Math.max(top, sim.cohorts.stage[c]!);
-    if (sim.tick % 100 === 0) expectConserved(sim.cohorts);
+    for (let c = 0; c < sim.journeys.hi; c++) top = Math.max(top, sim.journeys.stage[c]!);
+    if (sim.tick % 100 === 0) expectConserved(sim.journeys);
   }
   return top;
 }
 
-describe('cohort journey from curb to boarded', () => {
+describe('journey from curb to boarded', () => {
   it('passengers board and reach the airside stages', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     const top = runChecked(sim, RUN_TICKS);
-    expect(sim.cohorts.boarded).toBeGreaterThan(0);
+    expect(sim.journeys.boarded).toBeGreaterThan(0);
     expect(top).toBeGreaterThanOrEqual(Stage.Airside);
   });
 
@@ -211,11 +211,11 @@ describe('cohort journey from curb to boarded', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     runChecked(sim, RUN_TICKS);
-    expect(sim.cohorts.generated).toBeGreaterThan(0);
-    expectConserved(sim.cohorts);
+    expect(sim.journeys.generated).toBeGreaterThan(0);
+    expectConserved(sim.journeys);
   });
 
-  it('two runs from one seed agree at 2000 ticks, with cohorts leaving the curb', () => {
+  it('two runs from one seed agree at 2000 ticks, with journeys leaving the curb', () => {
     const a = terminalSim();
     scheduleLong(a);
     const b = terminalSim();
@@ -224,7 +224,7 @@ describe('cohort journey from curb to boarded', () => {
       a.step();
       b.step();
     }
-    const counts = stageCounts(a.cohorts);
+    const counts = stageCounts(a.journeys);
     const live = counts.reduce((x, y) => x + y, 0);
     expect(live).toBeGreaterThan(counts[Stage.Curb]!);
     expect(a.stateHash()).toBe(b.stateHash());
@@ -236,7 +236,7 @@ describe('cohort journey from curb to boarded', () => {
     let mid = false;
     for (let t = 0; t < RUN_TICKS && !mid; t++) {
       a.step();
-      const counts = stageCounts(a.cohorts);
+      const counts = stageCounts(a.journeys);
       const queued = (counts[Stage.CheckIn] ?? 0) + (counts[Stage.Security] ?? 0) + (counts[Stage.Gate] ?? 0);
       const walking = (counts[Stage.ToCheckIn] ?? 0) + (counts[Stage.ToSecurity] ?? 0) + (counts[Stage.ToGate] ?? 0);
       mid = queued > 0 && walking > 0;
@@ -258,7 +258,7 @@ describe('cohort journey from curb to boarded', () => {
     expect(b.stateHash()).toBe(a.stateHash());
   });
 
-  it('erasing a check in desk with cohorts queued there keeps the books and boarding', () => {
+  it('erasing a check in desk with journeys queued there keeps the books and boarding', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     const g = sim.business.grids[0]!;
@@ -276,18 +276,18 @@ describe('cohort journey from curb to boarded', () => {
     expect(run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: g.headingDeg, edit: { op: 'erase', x0: lx, y0: ly, x1: lx + 1, y1: ly + 1, variant: 0 } })).toEqual([]);
     runChecked(sim, RUN_TICKS);
     expect(sim.business.serviceTable(g.id)!.evictedCount).toBe(0);
-    expect(sim.cohorts.boarded).toBeGreaterThan(0);
+    expect(sim.journeys.boarded).toBeGreaterThan(0);
   });
 
   it('an edit between wheel visits, saved before the next visit, restores to the same hash', () => {
     const a = terminalSim();
     scheduleLong(a);
     const g = a.business.grids[0]!;
-    // Stop on a tick the wheel does not visit, with a cohort walking, so the edit lands between visits.
+    // Stop on a tick the wheel does not visit, with a journey walking, so the edit lands between visits.
     let ready = false;
     for (let t = 0; t < RUN_TICKS && !ready; t++) {
       a.step();
-      ready = a.tick % 5 === 1 && (stageCounts(a.cohorts)[Stage.ToCheckIn] ?? 0) > 0;
+      ready = a.tick % 5 === 1 && (stageCounts(a.journeys)[Stage.ToCheckIn] ?? 0) > 0;
     }
     expect(ready).toBe(true);
     const before = a.business.serviceVersion;
@@ -306,7 +306,7 @@ describe('cohort journey from curb to boarded', () => {
     expect(b.stateHash()).toBe(a.stateHash());
   });
 
-  it('a cohort walking to check in records the walk between the curb and its node', () => {
+  it('a journey walking to check in records the walk between the curb and its node', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     const wg = sim.business.walkGraphs[0]!;
@@ -314,9 +314,9 @@ describe('cohort journey from curb to boarded', () => {
     let found = false;
     for (let i = 0; i < RUN_TICKS && !found; i++) {
       sim.step();
-      for (let c = 0; c < sim.cohorts.hi && !found; c++) {
-        if (sim.cohorts.stage[c] !== Stage.ToCheckIn || sim.cohorts.node[c]! < 0) continue;
-        const co = sim.cohorts;
+      for (let c = 0; c < sim.journeys.hi && !found; c++) {
+        if (sim.journeys.stage[c] !== Stage.ToCheckIn || sim.journeys.node[c]! < 0) continue;
+        const co = sim.journeys;
         const from = sim.business.curbNode(0);
         const to = t.walkNode[co.node[c]!]!;
         expect(co.walkStart[c]).toBeGreaterThanOrEqual(0);
@@ -338,7 +338,7 @@ describe('cohort journey from curb to boarded', () => {
     for (let i = 0; i < 2000; i++) {
       a.step();
       b.step();
-      for (let c = 0; c < a.cohorts.hi; c++) if (a.cohorts.walkStart[c]! >= 0) walked = true;
+      for (let c = 0; c < a.journeys.hi; c++) if (a.journeys.walkStart[c]! >= 0) walked = true;
     }
     expect(walked).toBe(true);
     expect(a.stateHash()).toBe(b.stateHash());
@@ -349,12 +349,13 @@ describe('cohort journey from curb to boarded', () => {
     scheduleLong(a);
     for (let i = 0; i < 1500; i++) a.step();
     const data = JSON.parse(JSON.stringify(a.serialize())) as { version: number; cohorts: { hi: number; arrays: Record<string, string> } };
+    asPre54(data);
     expect(data.cohorts.hi).toBeGreaterThan(0);
     data.version = 26;
     for (const k of ['walkFromX', 'walkFromY', 'walkToX', 'walkToY', 'walkStart']) delete data.cohorts.arrays[k];
     const b = new Sim(a.seed, OPTIONS);
     b.restore(data);
-    for (let c = 0; c < b.cohorts.hi; c++) expect(b.cohorts.walkStart[c]).toBe(-1);
+    for (let c = 0; c < b.journeys.hi; c++) expect(b.journeys.walkStart[c]).toBe(-1);
   });
 });
 
@@ -434,7 +435,7 @@ describe('gate lounge (PX3)', () => {
     expect(f).toBeGreaterThanOrEqual(0);
     // Planned ahead, as the stand planner does for scheduled flights.
     sim.traffic.fStand[f] = sim.airfield.data.stands[0]!.id;
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let lounged = 0;
     let gated = 0;
     for (let t = 0; t < 300 * TICKS_PER_MINUTE && gated === 0; t++) {
@@ -473,7 +474,7 @@ describe('boarding and departure revenue', () => {
     const f = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, FULL_TURN_TICKS, -1);
     const pax = sim.business.paxFor(f);
     const gain = departureGain(sim, f);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.flBoarded[f]).toBe(pax);
     expect(co.boarded).toBe(pax);
     expect(co.missed).toBe(0);
@@ -486,7 +487,7 @@ describe('boarding and departure revenue', () => {
     const f = sim.traffic.scheduleArrival(WIDE, sim.traffic.nowTick + 100, 0, 5000, -1);
     const pax = sim.business.paxFor(f);
     const gain = departureGain(sim, f);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.flBoarded[f]).toBeGreaterThan(0);
     expect(co.missed).toBeGreaterThan(0);
     expect(co.flBoarded[f]).toBeLessThan(pax);
@@ -502,7 +503,7 @@ describe('boarding and departure revenue', () => {
     for (let t = 0; t < DEPART_TICKS && sim.traffic.fState[f] !== FlState.Departing; t++) {
       sim.step();
       const h = holdOf(sim, f);
-      if (h > 0 && gateAtHold < 0) gateAtHold = sim.cohorts.flGate[f]!;
+      if (h > 0 && gateAtHold < 0) gateAtHold = sim.journeys.flGate[f]!;
       maxHold = Math.max(maxHold, h);
     }
     expect(sim.traffic.fState[f]).toBe(FlState.Departing);
@@ -522,7 +523,7 @@ describe('boarding and departure revenue', () => {
       maxHold = Math.max(maxHold, holdOf(sim, f));
     }
     expect(sim.traffic.fState[f]).toBe(FlState.Departing);
-    expect(sim.cohorts.generated).toBe(0);
+    expect(sim.journeys.generated).toBe(0);
     expect(maxHold).toBe(0);
   });
 
@@ -530,12 +531,12 @@ describe('boarding and departure revenue', () => {
     const sim = twoTerminalSim();
     const fA = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, FULL_TURN_TICKS, -1);
     const fB = sim.traffic.scheduleArrival(SMALL, sim.traffic.nowTick + 100, 0, FULL_TURN_TICKS, -1);
-    expect(sim.business.cohortGrid(fA)).not.toBe(sim.business.cohortGrid(fB));
-    const co = sim.cohorts;
+    expect(sim.business.paxGrid(fA)).not.toBe(sim.business.paxGrid(fB));
+    const co = sim.journeys;
     const paxA = sim.business.paxFor(fA);
     const paxB = sim.business.paxFor(fB);
     expect(stepUntil(sim, () => co.flActive[fA]! > 0 && co.boarded === 0, 10)).toBe(true);
-    const gA = sim.business.grids[sim.business.cohortGrid(fA)]!;
+    const gA = sim.business.grids[sim.business.paxGrid(fA)]!;
     expect(run(sim, { type: 'demolishTerminal', id: gA.id })).toEqual([]);
     expect(co.flActive[fA]).toBe(0);
     expect(co.flBoarded[fA]).toBe(0);
@@ -556,7 +557,7 @@ describe('boarding and departure revenue', () => {
       a.step();
       b.step();
     }
-    expect(a.cohorts.generated).toBeGreaterThan(0);
+    expect(a.journeys.generated).toBeGreaterThan(0);
     expect(a.stateHash()).toBe(b.stateHash());
   });
 
@@ -577,7 +578,7 @@ describe('boarding and departure revenue', () => {
   });
 });
 
-/** Steps until a cohort queues and another walks, at most maxTicks steps. */
+/** Steps until a journey queues and another walks, at most maxTicks steps. */
 /** Two waves of long arrivals, so the terminal queues at more than one desk at once. */
 function scheduleCrowd(sim: Sim): void {
   for (const offset of [0, 0, 400, 400]) {
@@ -598,7 +599,7 @@ function queuesShareCell(tb: ServiceNodes, a: number, b: number): boolean {
   return false;
 }
 
-/** Steps until a node has three queued cohorts and another queued node shares a queue cell with it. */
+/** Steps until a node has three queued journeys and another queued node shares a queue cell with it. */
 function stepToSharedQueues(sim: Sim, maxTicks: number): boolean {
   const pairs: [ServiceNodes, number, number][] = [];
   for (const g of sim.business.grids) {
@@ -623,7 +624,7 @@ function stepToSharedQueues(sim: Sim, maxTicks: number): boolean {
 function stepToMidJourney(sim: Sim, maxTicks: number): boolean {
   for (let t = 0; t < maxTicks; t++) {
     sim.step();
-    const counts = stageCounts(sim.cohorts);
+    const counts = stageCounts(sim.journeys);
     const queued = (counts[Stage.CheckIn] ?? 0) + (counts[Stage.Security] ?? 0) + (counts[Stage.Gate] ?? 0);
     const walking = (counts[Stage.ToCheckIn] ?? 0) + (counts[Stage.ToSecurity] ?? 0) + (counts[Stage.ToGate] ?? 0);
     if (queued > 0 && walking > 0) return true;
@@ -631,7 +632,7 @@ function stepToMidJourney(sim: Sim, maxTicks: number): boolean {
   return false;
 }
 
-/** Entries of the people sample that are cohorts. Staff entries (T68) come after them and carry ids from STAFF_ID_BASE. */
+/** Entries of the people sample that are journeys. Staff entries (T68) come after them and carry ids from STAFF_ID_BASE. */
 function cohortEntries(views: SnapshotViews): number {
   const n = views.header[SnapHeader.PeopleCount]!;
   for (let i = 0; i < n; i++) if (views.peopleId[i]! >= STAFF_ID_BASE) return i;
@@ -644,7 +645,7 @@ function nodeSignatures(t: ServiceNodes | null | undefined): string[] {
   if (!t) return out;
   for (let k = 0; k < t.count; k++) {
     const ids = [t.serving[k]!];
-    for (let i = 0; i < t.qCount[k]!; i++) ids.push(t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!);
+    for (let i = 0; i < t.qCount[k]!; i++) ids.push(t.qPax[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!);
     out.push(ids.join(','));
   }
   return out;
@@ -652,7 +653,7 @@ function nodeSignatures(t: ServiceNodes | null | undefined): string[] {
 
 /** True when passenger q stands queued on a spot of a drawn queue line, not in the crowd past its end. */
 function onLineSpot(sim: Sim, q: number): boolean {
-  const s = sim.cohorts.passengers;
+  const s = sim.journeys.passengers;
   if (s.mode[q] !== PAX_MODE.Queued || Math.hypot(s.gx[q]! - s.x[q]!, s.gy[q]! - s.y[q]!) > PROFILES.paxMotion.arriveM) return false;
   const g = sim.business.grids[s.pgrid[q]!];
   const t = g ? sim.business.serviceTable(g.id) : null;
@@ -666,7 +667,7 @@ function onLineSpot(sim: Sim, q: number): boolean {
   return false;
 }
 
-/** Cohort of the passenger that entry i of the people sample shows. */
+/** Journey of the passenger that entry i of the people sample shows. */
 function groupOf(_sim: Sim, views: SnapshotViews, i: number): number {
   return views.peopleId[i]!;
 }
@@ -677,9 +678,9 @@ function headingVector(step: number): [number, number] {
   return [Math.cos(a), Math.sin(a)];
 }
 
-/** Passengers of the queue slot id: the members of a cohort in order, or the one passenger of an orphan. */
+/** Passengers of the queue slot id: the members of a journey in order, or the one passenger of an orphan. */
 function membersOf(sim: Sim, id: number): number[] {
-  const co = sim.cohorts;
+  const co = sim.journeys;
   if (id >= co.paxBase) return [id - co.paxBase];
   const out: number[] = [];
   for (let m = 0; m < 1; m++) {
@@ -689,8 +690,8 @@ function membersOf(sim: Sim, id: number): number[] {
   return out;
 }
 
-describe('snapshot sample of cohort positions', () => {
-  it('samples queued cohorts inside the terminal bounds', () => {
+describe('snapshot sample of journey positions', () => {
+  it('samples queued journeys inside the terminal bounds', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     expect(stepToMidJourney(sim, RUN_TICKS)).toBe(true);
@@ -724,7 +725,7 @@ describe('snapshot sample of cohort positions', () => {
     const queuedStages: number[] = [Stage.CheckIn, Stage.Security, Stage.Gate];
     const walkingStages: number[] = [Stage.ToCheckIn, Stage.ToSecurity, Stage.ToGate];
     for (let i = 0; i < n; i++) {
-      const stage = sim.cohorts.stage[groupOf(sim, views, i)]!;
+      const stage = sim.journeys.stage[groupOf(sim, views, i)]!;
       // A passenger walks to its spot in the line or the dwell ring, so any mode but seated is possible (PX7).
       expect([PEOPLE_MODE.Queued, PEOPLE_MODE.Walking, PEOPLE_MODE.Dwelling]).toContain(views.peopleMode[i]);
       expect([...queuedStages, ...walkingStages]).toContain(stage);
@@ -750,7 +751,7 @@ describe('snapshot sample of cohort positions', () => {
       }
     }
     // Every queued passenger has the goal of its node's line spot at its rank, behind the served group at a desk, facing the spot ahead.
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let matched = 0;
     for (const [gi, g] of sim.business.grids.entries()) {
       const t = sim.business.serviceTable(g.id);
@@ -762,7 +763,7 @@ describe('snapshot sample of cohort positions', () => {
         const skip = !through && t.serving[k]! >= 0 ? 1 : 0;
         let j = skip;
         for (let i = 0; i < t.qCount[k]! && j < t.qLineLen[k]!; i++) {
-          const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+          const id = t.qPax[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
           for (const q of membersOf(sim, id)) {
             if (j >= t.qLineLen[k]!) break;
             const sx = t.qLineX[k * t.slots + j]! + 0.5;
@@ -792,7 +793,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(stepToSharedQueues(sim, RUN_TICKS * 4)).toBe(true);
     const views = createSnapshotViews(createSnapshotBuffer());
     sim.writeSnapshot(views);
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let checked = 0;
     for (const g of sim.business.grids) {
       const t = sim.business.serviceTable(g.id);
@@ -837,12 +838,12 @@ describe('snapshot sample of cohort positions', () => {
     expect(walkers).toBeGreaterThan(0);
     const wg = sim.business.walkGraphs[0]!;
     const walking: number[] = [Stage.ToCheckIn, Stage.ToSecurity, Stage.ToGate];
-    for (let c = 0; c < sim.cohorts.stage.length; c++) {
-      if (!walking.includes(sim.cohorts.stage[c]!) || sim.cohorts.walkStart[c]! < 0) continue;
-      const from = nearestNode(wg, cellAt(wg, sim.cohorts.walkFromX[c]!, sim.cohorts.walkFromY[c]!));
-      const to = nearestNode(wg, cellAt(wg, sim.cohorts.walkToX[c]!, sim.cohorts.walkToY[c]!));
-      const speed = PROFILES.profiles[PROFILE_KEYS[sim.cohorts.profile[c]!]!].walkSpeed;
-      const walked = ((sim.tick - sim.cohorts.walkStart[c]!) * speed) / 10;
+    for (let c = 0; c < sim.journeys.stage.length; c++) {
+      if (!walking.includes(sim.journeys.stage[c]!) || sim.journeys.walkStart[c]! < 0) continue;
+      const from = nearestNode(wg, cellAt(wg, sim.journeys.walkFromX[c]!, sim.journeys.walkFromY[c]!));
+      const to = nearestNode(wg, cellAt(wg, sim.journeys.walkToX[c]!, sim.journeys.walkToY[c]!));
+      const speed = PROFILES.profiles[PROFILE_KEYS[sim.journeys.profile[c]!]!].walkSpeed;
+      const walked = ((sim.tick - sim.journeys.walkStart[c]!) * speed) / 10;
       if (from < 0 || to < 0 || walked >= walkDistance(wg, from, to)) continue;
       expect(shownGroups.has(c)).toBe(true);
     }
@@ -854,8 +855,8 @@ describe('snapshot sample of cohort positions', () => {
     const views = createSnapshotViews(createSnapshotBuffer());
     const wg = sim.business.walkGraphs[0]!;
     const grid = sim.business.grids[0]!;
-    const toNode = (c: number): number => nearestNode(wg, cellAt(wg, sim.cohorts.walkToX[c]!, sim.cohorts.walkToY[c]!));
-    /** Walk distance from the node nearest to the world point to the walk target of cohort c. */
+    const toNode = (c: number): number => nearestNode(wg, cellAt(wg, sim.journeys.walkToX[c]!, sim.journeys.walkToY[c]!));
+    /** Walk distance from the node nearest to the world point to the walk target of journey c. */
     const remaining = (x: number, y: number, c: number): number => {
       let best = 0;
       let bestD = Infinity;
@@ -877,9 +878,9 @@ describe('snapshot sample of cohort positions', () => {
       for (let i = 0; i < cohortEntries(views); i++) {
         if (views.peopleMode[i] !== 1) continue;
         const c = views.peopleId[i]!;
-        const from = nearestNode(wg, cellAt(wg, sim.cohorts.walkFromX[c]!, sim.cohorts.walkFromY[c]!));
-        const speed = PROFILES.profiles[PROFILE_KEYS[sim.cohorts.profile[c]!]!].walkSpeed;
-        const left = walkDistance(wg, from, toNode(c)) - ((sim.tick - sim.cohorts.walkStart[c]!) * speed) / 10;
+        const from = nearestNode(wg, cellAt(wg, sim.journeys.walkFromX[c]!, sim.journeys.walkFromY[c]!));
+        const speed = PROFILES.profiles[PROFILE_KEYS[sim.journeys.profile[c]!]!].walkSpeed;
+        const left = walkDistance(wg, from, toNode(c)) - ((sim.tick - sim.journeys.walkStart[c]!) * speed) / 10;
         if ((left / speed) * 10 < 150) continue;
         id = c;
         d0 = remaining(views.peopleX[i]!, views.peopleY[i]!, c);
@@ -889,7 +890,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(id).toBeGreaterThanOrEqual(0);
     for (let t = 0; t < 60; t++) sim.step();
     sim.writeSnapshot(views);
-    expect([Stage.ToCheckIn, Stage.ToSecurity, Stage.ToGate]).toContain(sim.cohorts.stage[id]);
+    expect([Stage.ToCheckIn, Stage.ToSecurity, Stage.ToGate]).toContain(sim.journeys.stage[id]);
     let d1 = -1;
     for (let i = 0; i < cohortEntries(views); i++) {
       if (views.peopleId[i] === id) d1 = remaining(views.peopleX[i]!, views.peopleY[i]!, id);
@@ -898,7 +899,7 @@ describe('snapshot sample of cohort positions', () => {
     expect(d1).toBeLessThan(d0);
   });
 
-  it('an airside cohort is sampled standing or seated near the node it walked to, ids unique', () => {
+  it('an airside journey is sampled standing or seated near the node it walked to, ids unique', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     const views = createSnapshotViews(createSnapshotBuffer());
@@ -914,9 +915,9 @@ describe('snapshot sample of cohort positions', () => {
         expect(ids.has(views.peopleId[i]!)).toBe(false);
         ids.add(views.peopleId[i]!);
         const mode = views.peopleMode[i];
-        if (sim.cohorts.stage[c] !== Stage.Airside || (mode !== PEOPLE_MODE.Dwelling && mode !== PEOPLE_MODE.Seated)) continue;
-        const g = sim.business.grids[sim.cohorts.building[c]!]!;
-        const to = cornerWorld(g, sim.cohorts.walkToX[c]! + 0.5, sim.cohorts.walkToY[c]! + 0.5);
+        if (sim.journeys.stage[c] !== Stage.Airside || (mode !== PEOPLE_MODE.Dwelling && mode !== PEOPLE_MODE.Seated)) continue;
+        const g = sim.business.grids[sim.journeys.building[c]!]!;
+        const to = cornerWorld(g, sim.journeys.walkToX[c]! + 0.5, sim.journeys.walkToY[c]! + 0.5);
         // Standing near the node, or seated within the seat reach of it (PX2).
         const limit = mode === PEOPLE_MODE.Seated ? (PROFILES.walkSample.seatReachCells + 2) * 2 * Math.SQRT2 : reach;
         expect(Math.hypot(views.peopleX[i]! - to.x, views.peopleY[i]! - to.y)).toBeLessThanOrEqual(limit);
@@ -939,11 +940,11 @@ describe('snapshot sample of cohort positions', () => {
       if (sim.tick % 10 !== 0) continue;
       sim.writeSnapshot(views);
       const used = new Set<number>();
-      const store = sim.cohorts.passengers;
+      const store = sim.journeys.passengers;
       for (let i = 0; i < cohortEntries(views); i++) {
         if (views.peopleMode[i] !== PEOPLE_MODE.Seated) continue;
         const q = views.peopleId[i]!;
-        expect(sim.cohorts.stage[q]).toBe(Stage.Airside);
+        expect(sim.journeys.stage[q]).toBe(Stage.Airside);
         // Each seated passenger sits on its own seat and no seat holds two.
         const seat = store.seat[q]!;
         expect(seat).toBeGreaterThanOrEqual(0);
@@ -991,7 +992,7 @@ describe('snapshot sample of cohort positions', () => {
   it('a save without cohort state still samples shared queues 1.9 m apart', () => {
     const built = terminalSim();
     const data = JSON.parse(JSON.stringify(built.serialize())) as Record<string, unknown>;
-    delete data.cohorts;
+    delete data.journeys;
     const sim = new Sim(built.seed, OPTIONS);
     sim.restore(data);
     scheduleCrowd(sim);
@@ -1014,7 +1015,7 @@ describe('snapshot sample of cohort positions', () => {
     const sim = terminalSim();
     scheduleLong(sim);
     expect(stepToMidJourney(sim, RUN_TICKS)).toBe(true);
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let checked = 0;
     for (let tick = 0; tick < RUN_TICKS && checked === 0; tick++) {
       sim.step();
@@ -1063,7 +1064,7 @@ describe('snapshot sample of cohort positions', () => {
     }
   });
 
-  it('no cohorts give a sample of zero', () => {
+  it('no journeys give a sample of zero', () => {
     const sim = ownedSim();
     buildTestAirport(sim);
     const views = createSnapshotViews(createSnapshotBuffer());
@@ -1081,11 +1082,11 @@ describe('snapshot sample of cohort positions', () => {
   });
 });
 
-describe('cohort members', () => {
+describe('journey members', () => {
   it('every cohort holds one passenger and members are seeded from the recipe seed', () => {
     const sim = terminalSim();
     for (let i = 0; i < 6; i++) scheduleLong(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.hi).toBeGreaterThan(20);
     for (let c = 0; c < co.hi; c++) {
       expect(co.satisfaction[c]).toBe(100);
@@ -1101,7 +1102,7 @@ describe('cohort members', () => {
     }
   });
 
-  it('is deterministic over 2000 ticks with cohorts past the curb', () => {
+  it('is deterministic over 2000 ticks with journeys past the curb', () => {
     const make = (): Sim => {
       const sim = terminalSim('MEMBERS');
       scheduleLong(sim);
@@ -1111,7 +1112,7 @@ describe('cohort members', () => {
     const a = make();
     const b = make();
     let beyondCurb = 0;
-    for (let c = 0; c < a.cohorts.hi; c++) if (a.cohorts.stage[c]! > Stage.Curb) beyondCurb++;
+    for (let c = 0; c < a.journeys.hi; c++) if (a.journeys.stage[c]! > Stage.Curb) beyondCurb++;
     expect(beyondCurb).toBeGreaterThan(0);
     expect(b.stateHash()).toBe(a.stateHash());
   });
@@ -1126,20 +1127,21 @@ describe('cohort save of members', () => {
       version: number;
       cohorts: { arrays: Record<string, string>; passengers?: unknown };
     };
+    asPre54(data);
     for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
     delete data.cohorts.passengers;
     data.version = 27;
-    data.cohorts.arrays.size = packTyped(new Uint8Array(a.cohorts.hi).fill(1));
+    data.cohorts.arrays.size = packTyped(new Uint8Array(a.journeys.hi).fill(1));
     const b = new Sim(a.seed, OPTIONS);
     b.restore(data);
-    expect(b.cohorts.hi).toBe(a.cohorts.hi);
-    for (let c = 0; c < b.cohorts.hi; c++) {
-      if (!b.cohorts.spawned(c)) continue;
+    expect(b.journeys.hi).toBe(a.journeys.hi);
+    for (let c = 0; c < b.journeys.hi; c++) {
+      if (!b.journeys.spawned(c)) continue;
       for (let i = 0; i < 1; i++) {
-        expect(b.cohorts.passengers.seed[c]).toBe(memberSeedOf(b.cohorts.recipeSeed[c]!, i));
+        expect(b.journeys.passengers.seed[c]).toBe(memberSeedOf(b.journeys.recipeSeed[c]!, i));
       }
     }
     for (let t = 0; t < 2000; t++) b.step();
-    expect(b.cohorts.generated).toBe(a.cohorts.generated);
+    expect(b.journeys.generated).toBe(a.journeys.generated);
   });
 });

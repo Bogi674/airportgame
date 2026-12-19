@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROFILES } from '@data/index';
 import type { TerminalGrid } from '@shared/business';
-import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { PaxMotion } from '@sim/cohorts/paxMotion';
+import { PAX_MODE, PassengerStore } from '@sim/passengers/passengers';
+import { PaxMotion } from '@sim/passengers/paxMotion';
 import { NAV, buildNavGrid, navIndex, type NavGrid } from '@sim/terminal/navGrid';
 import { cellIndex } from '@shared/terminalOps';
 import { grid, put, wall } from './zoningGrid';

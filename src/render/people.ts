@@ -8,7 +8,7 @@ import { PeopleMotion } from './peopleMotion';
 
 /** Figures outside the visible bounds by more than this margin in meters are skipped. */
 const BOUNDS_MARGIN_M = 1;
-/** One group slot per value of the uint8 cohort size. */
+/** One group slot per value of the uint8 journey size. */
 const GROUP_SLOTS = 256;
 
 /**
@@ -42,7 +42,7 @@ export class People {
   }
 
   /**
-   * Draws the snapshot cohorts, blended from prev to curr by alpha. a to f is the world to screen matrix,
+   * Draws the snapshot journeys, blended from prev to curr by alpha. a to f is the world to screen matrix,
    * minX to maxY the visible world bounds in meters.
    */
   draw(

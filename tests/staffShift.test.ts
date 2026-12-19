@@ -236,8 +236,8 @@ describe('phase exit', () => {
     const shut = trafficSim(0);
     runTo(open, 54_001);
     runTo(shut, 54_001);
-    expect(open.cohorts.boarded).toBeGreaterThan(0);
-    expect(shut.cohorts.boarded).toBe(0);
+    expect(open.journeys.boarded).toBeGreaterThan(0);
+    expect(shut.journeys.boarded).toBe(0);
     expect(shut.business.satisfaction).toBeLessThan(open.business.satisfaction);
     expect(shut.business.rating).toBeLessThan(open.business.rating);
   }, 300_000);

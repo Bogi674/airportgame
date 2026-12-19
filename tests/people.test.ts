@@ -11,7 +11,7 @@ import { PeopleMotion } from '../src/render/peopleMotion';
 import { createSnapshotBuffer, createSnapshotViews, PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_PROFILE_BASE, type SnapshotViews } from '../src/shared/snapshot';
 import { FIGURE_FRAME } from '../src/render/peoplePack';
 import { AIRCRAFT } from '@data/aircraft';
-import { Stage, arrivalStage } from '@sim/cohorts/cohorts';
+import { Stage, arrivalStage } from '@sim/passengers/journeys';
 import type { Sim } from '@sim/sim';
 import { ZONE } from '@shared/business';
 import { cellIndex, cornerWorld } from '@shared/terminalOps';
@@ -387,7 +387,7 @@ describe('arrival people sample (T20)', () => {
     t.fStand[f] = sim.airfield.data.stands[0]!.id;
     const g = sim.business.grids[0]!;
     const wg = sim.business.walkGraphs[0]!;
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const views = createSnapshotViews(createSnapshotBuffer());
     const again = createSnapshotViews(createSnapshotBuffer());
     let walkIntl = false;

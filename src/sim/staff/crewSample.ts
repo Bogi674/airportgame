@@ -3,7 +3,7 @@ import { STAFF } from '@data/index';
 import { STAFF_ROLE_KEYS } from '@data/schemas/staff';
 import { HEADING_STEPS, PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_ID_BASE, STAFF_PROFILE_BASE, type SnapshotViews } from '@shared/snapshot';
 import { atan2Det, cosLut, sinLut, TWO_PI } from '@shared/trig';
-import { mix32 } from '../cohorts/traits';
+import { mix32 } from '../passengers/traits';
 import { MAX_AIRCRAFT, type Traffic } from '../ops/traffic';
 import type { Turnarounds } from '../ops/turnaround';
 

@@ -35,16 +35,16 @@ interface Scenario {
   minPeak?: number;
   /** Adds a 640 by 120 m terminal with fixtures (docs/DESIGN_REVISION_2.md section 5). */
   bigTerminal?: boolean;
-  /** Adds a small terminal with a curb, check in, six security lanes, eight gate desks and seating, so departing cohorts run through it. */
-  cohortTerminal?: boolean;
+  /** Adds a small terminal with a curb, check in, six security lanes, eight gate desks and seating, so departing journeys run through it. */
+  paxTerminal?: boolean;
   /** Adds a 120 by 30 cell terminal with 24 check in desks, 12 security lanes, 16 gate desks, seating, toilets and every shop kind. */
   peopleTerminal?: boolean;
-  /** Live cohorts and active people the scenario must reach at once at some point. */
-  minCohorts?: number;
+  /** Live journeys and active people the scenario must reach at once at some point. */
+  minJourneys?: number;
   minPeople?: number;
   /** Adds the baggage terminal of tests/helpers.ts and keeps an airline flight booked on every stand, with this many bags each (T78). */
   baggageFeed?: number;
-  /** Test arrivals queued at the start, so many flights hold cohorts at once. The airport cannot park that many aircraft, so most of their passengers wait or miss. */
+  /** Test arrivals queued at the start, so many flights hold journeys at once. The airport cannot park that many aircraft, so most of their passengers wait or miss. */
   arrivals?: { type: string; count: number; gapTicks: number; turnTicks: number };
 }
 
@@ -53,12 +53,12 @@ const BAG_ARRIVAL_GAP_TICKS = 600;
 
 const SCENARIOS: Scenario[] = [
   { name: 'small', seed: 'STRESS-SMALL', stands: 8, perHour: 40, budgetMsPerTick: 1 },
-  { name: 'medium', seed: 'STRESS-MEDIUM', stands: 20, perHour: 120, budgetMsPerTick: 4, cohortTerminal: true },
+  { name: 'medium', seed: 'STRESS-MEDIUM', stands: 20, perHour: 120, budgetMsPerTick: 4, paxTerminal: true },
   { name: 'large', seed: 'STRESS-LARGE', stands: 30, perHour: 240, budgetMsPerTick: 8 },
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
   { name: 'baggage40', seed: 'STRESS-BAGGAGE', stands: 40, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
-  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minCohorts: 9_000, minPeople: 20_000, arrivals: { type: 'b777_300er', count: 100, gapTicks: 30, turnTicks: 14_000 } },
+  { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minJourneys: 9_000, minPeople: 20_000, arrivals: { type: 'b777_300er', count: 100, gapTicks: 30, turnTicks: 14_000 } },
 ];
 
 /** Two beam seats of 3 in each cell of a row of logical cells [x0, x1) at row y, as a seating fixture row was before T76. */
@@ -100,9 +100,9 @@ function buildBigTerminal(sim: Sim): void {
 
 /**
  * A 60 by 12 cell terminal south of the stands, at the big terminal origin, with a curb door, check in, six security
- * lanes, eight gate desks and seating. Departing cohorts walk from the curb through every service point.
+ * lanes, eight gate desks and seating. Departing journeys walk from the curb through every service point.
  */
-function buildCohortTerminal(sim: Sim): void {
+function buildPaxTerminal(sim: Sim): void {
   const { ox, oy } = originFor(3200, 5600, 90);
   const edit = (building: number, e: TerminalEdit): void => {
     sim.enqueue({ type: 'terminalBuild', building, ox, oy, headingDeg: 90, edit: e });
@@ -110,7 +110,7 @@ function buildCohortTerminal(sim: Sim): void {
   };
   edit(-1, { op: 'foundation', x0: 40, y0: 40, x1: 100, y1: 52, variant: 0 });
   const id = sim.business.grids[sim.business.grids.length - 1]?.id ?? -1;
-  if (id < 0) throw new Error('cohort terminal was not built');
+  if (id < 0) throw new Error('journey terminal was not built');
   edit(id, { op: 'floor', x0: 40, y0: 40, x1: 100, y1: 52, variant: 2 });
   edit(id, { op: 'wall', x0: 40, y0: 40, x1: 100, y1: 40, variant: 1 });
   edit(id, { op: 'wall', x0: 40, y0: 52, x1: 100, y1: 52, variant: 1 });
@@ -129,13 +129,13 @@ function buildCohortTerminal(sim: Sim): void {
   edit(id, { op: 'fixture', x0: 76, y0: 44, x1: 84, y1: 45, variant: 16 });
   seatRow(sim, id, 76, 82, 46);
   sim.step();
-  if (sim.business.cohortGrid(0) < 0) throw new Error('cohort terminal has no eligible grid');
+  if (sim.business.paxGrid(0) < 0) throw new Error('journey terminal has no eligible grid');
 }
 
 /**
- * A 120 by 30 cell terminal at the cohort terminal origin: a public hall with a curb door and 24 check in desks, a secure
+ * A 120 by 30 cell terminal at the journey terminal origin: a public hall with a curb door and 24 check in desks, a secure
  * hall behind a wall with 12 security lanes and a security exit, and in the secure hall 16 gate desks, seat props, stalls
- * and one of each shop kind in a commercial area. Departing cohorts walk through every service point and visit the shops.
+ * and one of each shop kind in a commercial area. Departing journeys walk through every service point and visit the shops.
  */
 function buildPeopleTerminal(sim: Sim): void {
   const { ox, oy } = originFor(3200, 5600, 90);
@@ -169,7 +169,7 @@ function buildPeopleTerminal(sim: Sim): void {
   sim.step();
   edit(id, { op: 'zone', x0: 100, y0: 56, x1: 112, y1: 58, variant: 2 });
   for (let k = 0; k < 6; k++) edit(id, { op: 'fixture', x0: 100 + 2 * k, y0: 56, x1: 101 + 2 * k, y1: 57, variant: 6 + k });
-  if (sim.business.cohortGrid(0) < 0) throw new Error('people terminal has no eligible grid');
+  if (sim.business.paxGrid(0) < 0) throw new Error('people terminal has no eligible grid');
 }
 
 /** Median of five timed runs of fn, in ms. */
@@ -210,11 +210,11 @@ function percentile(sorted: Float64Array, p: number): number {
 
 const peaks: Record<string, string> = {};
 const peakCounts: Record<string, number> = {};
-/** Scenarios whose cohort terminal generated no cohorts. */
-const cohortFailures: string[] = [];
+/** Scenarios whose journey terminal generated no journeys. */
+const journeyFailures: string[] = [];
 const baggageFailures: string[] = [];
-/** Peak live cohorts and active people of the scenarios with a people terminal. */
-const peopleReport: Record<string, { cohorts: number; people: number }> = {};
+/** Peak live journeys and active people of the scenarios with a people terminal. */
+const peopleReport: Record<string, { journeys: number; people: number }> = {};
 
 function runScenario(s: Scenario): Record<string, Stat> {
   const sim = new Sim(s.seed, { preset: 'flatCoastal' });
@@ -226,7 +226,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
     buildBigTerminal(sim);
     console.log(walkGraphReport(sim));
   }
-  if (s.cohortTerminal) buildCohortTerminal(sim);
+  if (s.paxTerminal) buildPaxTerminal(sim);
   if (s.peopleTerminal) buildPeopleTerminal(sim);
   if (s.baggageFeed !== undefined) {
     const problems = buildBaggageTerminal(sim);
@@ -266,23 +266,23 @@ function runScenario(s: Scenario): Record<string, Stat> {
   let peakTrains = 0;
   const booked = new Int32Array(s.stands);
   const bagType = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
-  const hasTerminal = Boolean(s.bigTerminal || s.cohortTerminal || s.peopleTerminal);
+  const hasTerminal = Boolean(s.bigTerminal || s.paxTerminal || s.peopleTerminal);
   const views = createSnapshotViews(createSnapshotBuffer());
   let snapNs = 0n;
   let snapCount = 0;
   for (let t = 0; t < ticks; t++) {
     if (sim.traffic.count > peak) peak = sim.traffic.count;
-    if (sim.cohorts.hi > peakHi) peakHi = sim.cohorts.hi;
+    if (sim.journeys.hi > peakHi) peakHi = sim.journeys.hi;
     // Counted outside the timed section, and only every 500 ticks, as it scans every slot.
-    if ((s.peopleTerminal || s.cohortTerminal) && t % 500 === 0) {
-      if (sim.cohorts.arrActive > peakArr) peakArr = sim.cohorts.arrActive;
+    if ((s.peopleTerminal || s.paxTerminal) && t % 500 === 0) {
+      if (sim.journeys.arrActive > peakArr) peakArr = sim.journeys.arrActive;
     }
     if (s.peopleTerminal && t % 500 === 0) {
       let live = 0;
-      for (let c = 0; c < sim.cohorts.hi; c++) if (sim.cohorts.stage[c] !== 0) live++;
+      for (let c = 0; c < sim.journeys.hi; c++) if (sim.journeys.stage[c] !== 0) live++;
       if (live > peakLive) peakLive = live;
-      if (sim.cohorts.active > peakPeople) peakPeople = sim.cohorts.active;
-      if (sim.cohorts.passengers.live > peakStore) peakStore = sim.cohorts.passengers.live;
+      if (sim.journeys.active > peakPeople) peakPeople = sim.journeys.active;
+      if (sim.journeys.passengers.live > peakStore) peakStore = sim.journeys.passengers.live;
     }
     // Staff are counted outside the timed section too, every 500 ticks.
     if (hasTerminal && t % 500 === 0) {
@@ -319,15 +319,15 @@ function runScenario(s: Scenario): Record<string, Stat> {
   }
   console.log(`  snapshot ${(Number(snapNs) / 1e6 / snapCount).toFixed(3)} ms mean over ${snapCount} writes (info, not budgeted)`);
 
-  if (s.cohortTerminal || s.peopleTerminal) {
-    const co = sim.cohorts;
-    console.log(`  cohorts ${co.generated} generated, ${co.boarded} boarded, ${co.missed} missed, ${co.active} active, peak hi ${peakHi}`);
-    if (co.generated === 0) cohortFailures.push(s.name);
+  if (s.paxTerminal || s.peopleTerminal) {
+    const co = sim.journeys;
+    console.log(`  journeys ${co.generated} generated, ${co.boarded} boarded, ${co.missed} missed, ${co.active} active, peak hi ${peakHi}`);
+    if (co.generated === 0) journeyFailures.push(s.name);
     console.log(`  arrivals peak ${peakArr} people, exited ${co.arrExited}, stranded ${co.arrStranded}`);
   }
   if (s.peopleTerminal) {
-    console.log(`  people peak ${peakLive} cohorts, ${peakPeople} people, ${peakStore} individual passengers in the store`);
-    peopleReport[s.name] = { cohorts: peakLive, people: peakPeople };
+    console.log(`  people peak ${peakLive} journeys, ${peakPeople} people, ${peakStore} individual passengers in the store`);
+    peopleReport[s.name] = { journeys: peakLive, people: peakPeople };
   }
   if (hasTerminal) console.log(`  staff peak ${peakHired} hired, ${peakOnDuty} on duty`);
   if (s.baggageFeed !== undefined) {
@@ -381,13 +381,13 @@ function main(): void {
       console.error(`  NO BAGS LOADED: ${s.name} loaded no bags through its baggage chain`);
       failed = true;
     }
-    if (cohortFailures.includes(s.name)) {
-      console.error(`  NO COHORTS: ${s.name} generated no cohorts through its terminal`);
+    if (journeyFailures.includes(s.name)) {
+      console.error(`  NO JOURNEYS: ${s.name} generated no journeys through its terminal`);
       failed = true;
     }
     const people = peopleReport[s.name];
-    if (people && ((s.minCohorts !== undefined && people.cohorts < s.minCohorts) || (s.minPeople !== undefined && people.people < s.minPeople))) {
-      console.error(`  PEOPLE TOO LOW: ${people.cohorts} cohorts and ${people.people} people, the scenario must reach ${s.minCohorts ?? 0} and ${s.minPeople ?? 0}`);
+    if (people && ((s.minJourneys !== undefined && people.journeys < s.minJourneys) || (s.minPeople !== undefined && people.people < s.minPeople))) {
+      console.error(`  PEOPLE TOO LOW: ${people.journeys} journeys and ${people.people} people, the scenario must reach ${s.minJourneys ?? 0} and ${s.minPeople ?? 0}`);
       failed = true;
     }
     if (r.total.mean > s.budgetMsPerTick) {

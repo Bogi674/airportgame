@@ -3,22 +3,23 @@ import { AIRCRAFT } from '@data/aircraft';
 import { Sim } from '@sim/sim';
 import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { packTyped, unpackTyped } from '@sim/save/pack';
-import { FLAG_SLOW, Stage } from '@sim/cohorts/cohorts';
-import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '@sim/cohorts/traits';
+import { FLAG_SLOW, Stage } from '@sim/passengers/journeys';
+import { PAX_MODE, PassengerStore } from '@sim/passengers/passengers';
+import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '@sim/passengers/traits';
 import { FIXTURE_KEYS, FLOOR } from '@shared/business';
-import { SERVICE_KEYS, type ServiceSave } from '@sim/terminal/serviceNodes';
+import { SERVICE_KEYS } from '@sim/terminal/serviceNodes';
+import type { LegacyServiceSave } from '@sim/save/legacyService';
 import { terminalIssues } from '@shared/terminalRooms';
 import { cellIndex, ensureCells, gridOnLevel, newGrid } from '@shared/terminalOps';
-import { buildArrivalTerminal, buildTestAirport, buildTestControlRoom, buildTestTerminal, ownedSim, run, OPTIONS } from './helpers';
+import { asPre54, buildArrivalTerminal, buildTestAirport, buildTestControlRoom, buildTestTerminal, ownedSim, run, OPTIONS } from './helpers';
 
-type MigratedCohorts = { hi: number; arrays: Record<string, string>; passengers: { hi: number; arrays: Record<string, string> } };
+type MigratedJourneys = { hi: number; arrays: Record<string, string>; passengers: { hi: number; arrays: Record<string, string> } };
 
 /**
  * Checks the passenger store after the migrations to versions 49 and 54: every live passenger sits in the slot of a
  * journey past the curb at full satisfaction, and the group columns are gone. Returns how many passengers are live.
  */
-function expectMigratedPassengers(co: MigratedCohorts): number {
+function expectMigratedPassengers(co: MigratedJourneys): number {
   const ps = co.passengers;
   const stage = unpackTyped(co.arrays.stage!, Uint8Array);
   const mode = unpackTyped(ps.arrays.mode!, Uint8Array);
@@ -178,6 +179,7 @@ describe('saves', () => {
       business: { grids: Record<string, string>[] };
       cohorts: { hi: number; arrays: Record<string, string> };
     };
+    asPre54(data);
     data.version = 26;
     withSizes(data);
     const securityId = FIXTURE_KEYS.indexOf('security') + 1;
@@ -198,10 +200,10 @@ describe('saves', () => {
     expect(lanes.length).toBeGreaterThan(0);
     for (const k of ['walkStart', 'needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
     delete (data.cohorts as { passengers?: unknown }).passengers;
-    const out = migrate(data) as unknown as typeof data;
+    const out = migrate(data) as unknown as typeof data & { journeys: MigratedJourneys };
     expect(out.version).toBe(SAVE_VERSION);
-    const walkStart = unpackTyped(out.cohorts.arrays.walkStart!, Int32Array);
-    expect(walkStart.length).toBe(out.cohorts.hi);
+    const walkStart = unpackTyped(out.journeys.arrays.walkStart!, Int32Array);
+    expect(walkStart.length).toBe(out.journeys.hi);
     expect(walkStart.every((v) => v === -1)).toBe(true);
     for (const { grid, cell } of lanes) {
       const sg = out.business.grids[grid]!;
@@ -212,10 +214,10 @@ describe('saves', () => {
       expect(unpackTyped(sg.fixtureLevel!, Uint8Array)[cell]).toBe(1);
       expect(unpackTyped(sg.fixtureMode!, Uint8Array)[cell]).toBe(0);
     }
-    expectMigratedPassengers(out.cohorts as MigratedCohorts);
+    expectMigratedPassengers(out.journeys as MigratedJourneys);
     const c = new Sim(sim.seed, OPTIONS);
     c.restore(out);
-    expect(c.cohorts.hi).toBe(out.cohorts.hi);
+    expect(c.journeys.hi).toBe(out.journeys.hi);
   });
 
   it('a version 13 save migrates to the current version and restores with the GA clock at zero', () => {
@@ -261,14 +263,15 @@ describe('saves', () => {
       version: number;
       cohorts: { hi: number; arrays: Record<string, string> };
     };
+    asPre54(data);
     data.version = 28;
     withSizes(data);
     for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
     delete (data.cohorts as { passengers?: unknown }).passengers;
-    const out = migrate(data) as unknown as { version: number; cohorts: MigratedCohorts };
+    const out = migrate(data) as unknown as { version: number; journeys: MigratedJourneys };
     expect(out.version).toBe(SAVE_VERSION);
-    expect(out.cohorts.hi).toBeGreaterThan(0);
-    expect(expectMigratedPassengers(out.cohorts)).toBeGreaterThan(0);
+    expect(out.journeys.hi).toBeGreaterThan(0);
+    expect(expectMigratedPassengers(out.journeys)).toBeGreaterThan(0);
   });
 
   it('a version 28 save with a slow member gets the slow flag on migration', () => {
@@ -281,6 +284,7 @@ describe('saves', () => {
       version: number;
       cohorts: { hi: number; arrays: Record<string, string> };
     };
+    asPre54(data);
     data.version = 28;
     withSizes(data);
     delete data.cohorts.arrays.pax;
@@ -301,8 +305,8 @@ describe('saves', () => {
     data.cohorts.arrays.recipeSeed = packTyped(recipe);
     data.cohorts.arrays.size = packTyped(size);
     data.cohorts.arrays.flags = packTyped(flags);
-    const out = migrate(data) as unknown as { cohorts: { arrays: Record<string, string> } };
-    expect(unpackTyped(out.cohorts.arrays.flags!, Uint8Array)[0]! & FLAG_SLOW).toBe(FLAG_SLOW);
+    const out = migrate(data) as unknown as { journeys: { arrays: Record<string, string> } };
+    expect(unpackTyped(out.journeys.arrays.flags!, Uint8Array)[0]! & FLAG_SLOW).toBe(FLAG_SLOW);
   });
 
   it('gridOnLevel finds the floor of a building or returns undefined', () => {
@@ -338,6 +342,7 @@ describe('saves', () => {
     const sim = prepared();
     for (let t = 0; t < 600; t++) sim.step();
     const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; cohorts: { passengers: { arrays: Record<string, string> } } };
+    asPre54(data);
     data.version = 52;
     delete data.cohorts.passengers.arrays.qline;
     delete data.cohorts.passengers.arrays.qs;
@@ -386,14 +391,15 @@ describe('saves', () => {
   });
 });
 
-type ServiceData = { version: number; business: { grids: { fixture: string; fixtureRot: string }[]; service: ServiceSave[] }; cohorts?: { arrays: Record<string, string> } };
+type ServiceData = { version: number; business: { grids: { fixture: string; fixtureRot: string }[]; service: LegacyServiceSave[] }; cohorts?: { arrays: Record<string, string> } };
 
 /**
  * Rewrites a save whose service table in grid 0 holds the anchors of `present` as an older one that holds only the
- * anchors of `keep`: the rows of the other anchors are dropped. With `remap`, the node index of every cohort in grid
+ * anchors of `keep`: the rows of the other anchors are dropped. With `remap`, the node index of every journey in grid
  * 0 moves back to its old row, as the migration to version 34 expects; the migration to 31 never remapped them.
  */
 function dropServiceRows(data: ServiceData, version: number, present: readonly string[], keep: readonly string[], remap: boolean): void {
+  asPre54(data);
   data.version = version;
   const fixture = unpackTyped(data.business.grids[0]!.fixture, Uint8Array);
   const rot = unpackTyped(data.business.grids[0]!.fixtureRot, Uint8Array);
@@ -473,14 +479,14 @@ describe('save 30 to 31 service rows (T20)', () => {
     expect(a.business.serviceNodes[0]!.active).toBeGreaterThan(0);
     const data = JSON.parse(JSON.stringify(a.serialize())) as ServiceData;
     const before = a.business.serviceNodes[0]!;
-    const queued = Array.from(before.qCohort);
+    const queued = Array.from(before.qPax);
     asVersion30(data);
     expect(data.business.service[0]!.count).toBe(before.count - 3);
     const b = new Sim('GOLDEN-0001', OPTIONS);
     b.restore(data as never);
     const after = b.business.serviceNodes[0]!;
     expect(after.count).toBe(before.count);
-    expect(Array.from(after.qCohort)).toEqual(queued);
+    expect(Array.from(after.qPax)).toEqual(queued);
     expect(Array.from(after.qCount)).toEqual(Array.from(before.qCount));
     expect(Array.from(after.serving)).toEqual(Array.from(before.serving));
     expect(b.stateHash()).toBe(a.stateHash());
@@ -508,7 +514,8 @@ describe('save 30 to 31 service rows (T20)', () => {
     const data = JSON.parse(JSON.stringify(a.serialize())) as ServiceData;
     asVersion30(data);
     data.business.service[0]!.count += 1;
-    const before = JSON.stringify(data.business.service);
+    // The table is kept as it is, only its queue column takes the version 54 name.
+    const before = JSON.stringify(data.business.service).replace('"qCohort"', '"qPax"');
     migrate(data);
     expect(JSON.stringify(data.business.service)).toBe(before);
   });
@@ -540,7 +547,7 @@ describe('save 33 to 34 security exit rows (T80)', () => {
 
   it('a version 33 save with cohorts at nodes after the exit keeps their nodes and the same hash', () => {
     const a = hallWithArrivals();
-    const co = a.cohorts;
+    const co = a.journeys;
     // Stop while a cohort holds a node whose index is past the exit row, so the remap is exercised.
     let found = false;
     for (let t = 0; t < 20000 && !found; t++) {
@@ -560,7 +567,7 @@ describe('save 33 to 34 security exit rows (T80)', () => {
     const b = new Sim('GOLDEN-0001', OPTIONS);
     b.restore(data as never);
     expect(b.business.serviceNodes[0]!.count).toBe(before.count);
-    expect(Array.from(b.cohorts.node.subarray(0, co.hi))).toEqual(Array.from(co.node.subarray(0, co.hi)));
+    expect(Array.from(b.journeys.node.subarray(0, co.hi))).toEqual(Array.from(co.node.subarray(0, co.hi)));
     expect(b.stateHash()).toBe(a.stateHash());
     for (let t = 0; t < 2000; t++) {
       a.step();

@@ -3,7 +3,7 @@ import { FIXTURE_KEYS, TERMINAL_CELL_M, WALL, type TerminalGrid } from '../src/s
 import { cellIndex, ensureCells, newGrid, vEdgeIndex } from '../src/shared/terminalOps';
 import { buildWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
 import { nearestNode, newSampleCache, walkDistance } from '../src/sim/terminal/walkDistance';
-import { ROUTE_OUT, cellAt, routePoint } from '../src/sim/cohorts/walkSample';
+import { ROUTE_OUT, cellAt, routePoint } from '../src/sim/passengers/walkSample';
 import { NAV, navIndex } from '../src/sim/terminal/navGrid';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
 

@@ -3,7 +3,7 @@ import { Sim } from '@sim/sim';
 import { FIXTURE_KEYS, WALL } from '@shared/business';
 import { cellIndex, type TerminalEdit } from '@shared/terminalOps';
 import { AUD, zoneBreaches } from '@shared/terminalZones';
-import { Stage } from '@sim/cohorts/cohorts';
+import { Stage } from '@sim/passengers/journeys';
 import { buildTestAirport, buildTestTerminal, ownedSim, run, OPTIONS } from './helpers';
 
 const SECURITY = FIXTURE_KEYS.indexOf('security') + 1;
@@ -32,12 +32,12 @@ function prepared(): Sim {
   return sim;
 }
 
-/** Steps a sim and returns the highest cohort stage seen on the way. */
+/** Steps a sim and returns the highest journey stage seen on the way. */
 function stepTop(sim: Sim, ticks: number): number {
   let top = 0;
   for (let t = 0; t < ticks; t++) {
     sim.step();
-    for (let c = 0; c < sim.cohorts.hi; c++) top = Math.max(top, sim.cohorts.stage[c]!);
+    for (let c = 0; c < sim.journeys.hi; c++) top = Math.max(top, sim.journeys.stage[c]!);
   }
   return top;
 }
@@ -62,7 +62,7 @@ describe('zoned terminal in the sim', () => {
     expect(wg.staffCache.rowSource.some((s) => s >= 0)).toBe(true);
     const topA = stepTop(a, 2000);
     const topB = stepTop(b, 2000);
-    expect(a.cohorts.generated).toBeGreaterThan(0);
+    expect(a.journeys.generated).toBeGreaterThan(0);
     expect(topA).toBeGreaterThanOrEqual(Stage.Airside);
     expect(topB).toBe(topA);
     expect(a.stateHash()).toBe(b.stateHash());

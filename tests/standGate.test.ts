@@ -4,7 +4,7 @@ import { GSE_INDEX, STAND_ACCESS, TURNAROUNDS } from '@data/index';
 import { STAND_UPGRADE, type Stand } from '@shared/airfield';
 import { fixtureKey } from '@shared/business';
 import { VEHICLE_CAUSE } from '@shared/turnaround';
-import { Stage } from '@sim/cohorts/cohorts';
+import { Stage } from '@sim/passengers/journeys';
 import { AcState } from '@sim/ops/traffic';
 import { Turnarounds } from '@sim/ops/turnaround';
 import { Sim } from '@sim/sim';
@@ -92,7 +92,7 @@ describe('setStandGate', () => {
   });
 });
 
-describe('cohorts board at the assigned desk', () => {
+describe('journeys board at the assigned desk', () => {
   it('walk to the assigned desk while another desk is nearer', () => {
     const sim = airport();
     const grid = sim.business.grids[0];
@@ -108,7 +108,7 @@ describe('cohorts board at the assigned desk', () => {
     for (let t = 0; t < 60000 && seen < 3; t++) {
       sim.step();
       if (t % 10 !== 0) continue;
-      const co = sim.cohorts;
+      const co = sim.journeys;
       const sn = sim.business.serviceNodes[0];
       for (let c = 0; c < co.hi; c++) {
         if (co.flight[c] !== f || (co.stage[c] !== Stage.ToGate && co.stage[c] !== Stage.Gate) || co.node[c] < 0) continue;

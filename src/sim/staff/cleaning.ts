@@ -3,7 +3,7 @@ import { TERMINAL_CELL_M, ZONE, type TerminalGrid } from '@shared/business';
 import { cellIndex } from '@shared/terminalOps';
 import { labelRooms } from '@shared/terminalRooms';
 import type { Business } from '../business/business';
-import { Stage } from '../cohorts/cohorts';
+import { Stage } from '../passengers/journeys';
 import type { OverlayPeople } from '../terminal/overlays';
 import { foldInts, foldU32 } from '../hash';
 import { packTyped, unpackTyped } from '../save/pack';

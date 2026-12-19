@@ -17,11 +17,11 @@ PROFILE_KEYS.forEach((key, id) => {
 const CREW_SPEED = PROFILES.profiles.crew.walkSpeed;
 
 /**
- * Matches people samples between two snapshots by cohort id so a render frame
+ * Matches people samples between two snapshots by journey id so a render frame
  * can blend from the previous position to the current one.
  */
 export class PeopleMotion {
-  /** Cohort id to index in the previous snapshot. Valid only where stamp equals gen. */
+  /** Journey id to index in the previous snapshot. Valid only where stamp equals gen. */
   private readonly slot = new Int32Array(PROFILES.passengers.capacity);
   private readonly stamp = new Int32Array(PROFILES.passengers.capacity);
   private gen = 0;

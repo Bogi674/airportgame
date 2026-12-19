@@ -19,7 +19,7 @@ import type { WalkGraph } from '../terminal/walkGraph';
 import { ROUTE_OUT, cellAt, routePoint } from './walkSample';
 import { PaxMotion, navSeesPoints, walkingTo } from './paxMotion';
 import { NAV_SUB, navStandAt, type NavGrid } from '../terminal/navGrid';
-import { COHORT_DRAW, TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from './traits';
+import { PAX_DRAW, TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from './traits';
 import { PAX_MODE, PAX_STEP, PAX_WHEEL, PassengerStore, VISIT, type PassengersSave } from './passengers';
 import { HEADING_STEPS, PEOPLE_MODE, SNAPSHOT_PEOPLE_CAPACITY, SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import { atan2Det, cosLut, sinLut, TWO_PI } from '@shared/trig';
@@ -27,7 +27,7 @@ import { flowStep } from '@shared/terminalZones';
 import { PROP_STEP_M, VENDING_KIND, seatSpots, type SeatSpots } from '@shared/props';
 import { AIRCRAFT, standGeometry } from '@data/aircraft';
 
-/** Where a cohort is in its journey. Free slots are on the free list. Missed and Boarded are terminal. */
+/** Where a journey is in its journey. Free slots are on the free list. Missed and Boarded are terminal. */
 export const Stage = {
   Free: 0,
   Curb: 1,
@@ -50,7 +50,7 @@ export const Stage = {
   VisitQueue: 13,
   Rejoin: 14,
   // Arrival stages (T20): passengers leave the aircraft, walk from the entry desk through the terminal and leave at the curb.
-  /** Waiting for the doors to open and for the cohort's turn to leave the aircraft. */
+  /** Waiting for the doors to open and for the journey's turn to leave the aircraft. */
   Deboard: 15,
   /** Walking to an immigration node. */
   ToImmigration: 16,
@@ -68,7 +68,7 @@ export const Stage = {
   CustomsRed: 22,
   /** Walking to the curb. Reaching it ends the journey. */
   ToExit: 23,
-  // International departure stages (T79), appended: after security the cohort passes passport control in departure mode.
+  // International departure stages (T79), appended: after security the journey passes passport control in departure mode.
   /** Walking from security to a passport booth or eGate in departure mode. */
   ToEmigration: 24,
   /** Waiting in a departure passport queue or being served (a queued stage). */
@@ -83,7 +83,7 @@ export const Stage = {
   ToLounge: 28,
 } as const;
 
-/** True for the stages of an arriving cohort, from the aircraft door to the curb. Later departure stages (PX3) are not. */
+/** True for the stages of an arriving journey, from the aircraft door to the curb. Later departure stages (PX3) are not. */
 export function arrivalStage(st: number): boolean {
   return (st >= Stage.Deboard && st <= Stage.ToExit) || st === Stage.ToSecExit || st === Stage.SecExit;
 }
@@ -91,13 +91,13 @@ export function arrivalStage(st: number): boolean {
 /** Timer wheel buckets and the tick step between bucket visits. */
 const WHEEL = 4096;
 const STEP = 5;
-/** Ticks a cohort waits before it tries a step again when no service node or path is free. */
+/** Ticks a journey waits before it tries a step again when no service node or path is free. */
 const RETRY_TICKS = 100;
 /** Cells scanned past a transition fixture's anchor for the first cell outside it. */
 const EXIT_SCAN = 8;
-/** Ticks a cohort waits before it tries to join a full service queue again. */
+/** Ticks a journey waits before it tries to join a full service queue again. */
 const JOIN_RETRY_TICKS = 50;
-/** Service tables finish cohorts every this many ticks, so the done buffers are read on the same beat. */
+/** Service tables finish journeys every this many ticks, so the done buffers are read on the same beat. */
 const DONE_EVERY = 10;
 const TICKS_PER_SECOND = 10;
 const RECIPE_RANGE = 4294967296;
@@ -145,7 +145,7 @@ const CROWD_SPIRAL = spiral(BUSINESS.queueLine.crowdRingCells);
 /** One row of the crowd cell table: a count and up to every spiral cell. */
 const CROWD_ROW = CROWD_SPIRAL.length / 2 + 1;
 const DWELL_TRIES = Math.min(PROFILES.walkSample.dwellTries, SPIRAL.length / 2);
-/** Spiral spots the first member of a waiting group may start on, chosen by cohort slot. */
+/** Spiral spots the first member of a waiting group may start on, chosen by journey slot. */
 const DWELL_SPREAD = Math.min(MOTION.dwellSpreadSpots, DWELL_TRIES);
 /** Offsets (dx, dy) of the cells a group searches for free seats, nearest first, as flat pairs (PX2). Built once. */
 const SEAT_SPIRAL = (() => {
@@ -188,17 +188,17 @@ const LAST_MIXED = (() => {
   return last;
 })();
 
-/** Cohort flag bits: a sub cohort split off a group, a group with a reduced mobility member, and a cohort standing at the point it last walked to with no service node. */
+/** Journey flag bits: a sub journey split off a group, a group with a reduced mobility member, and a journey standing at the point it last walked to with no service node. */
 /** Bit 1 marked a sub cohort before save version 49 (PX6). */
 export const FLAG_SLOW = 2;
 const FLAG_AT_VISIT = 4;
-/** Cohort of an international flight, arriving or departing (T79). */
+/** Journey of an international flight, arriving or departing (T79). */
 const FLAG_INTL = 8;
-/** A cohort an eGate sent to an officer: it queues at a passport booth only. */
+/** A journey an eGate sent to an officer: it queues at a passport booth only. */
 const FLAG_REFERRED = 16;
 /** An arrival that is done with the baggage claim, so a retry of the next step never claims again. */
 const FLAG_CLAIMED = 32;
-/** A cohort that was served at passport control and is on its way to the next step, so a retry of that step is a wheel stage and never queues again. */
+/** A journey that was served at passport control and is on its way to the next step, so a retry of that step is a wheel stage and never queues again. */
 const FLAG_PASSED = 64;
 const SLOW = NEEDS.mobility.slowFactor;
 /** Need ids by name, and the per need tables: level of 1 000 is the threshold, visit minutes, spend share and the two fixtures that serve it. */
@@ -220,7 +220,7 @@ const SAT = NEEDS.satisfaction;
 const SECONDS_PER_MINUTE = 60;
 const HOURS_PER_LEVEL = 1000;
 
-/** Points a cohort loses for a queue wait: one rate per game minute over the profile's patience. */
+/** Points a journey loses for a queue wait: one rate per game minute over the profile's patience. */
 export function queuePoints(waitTicks: number, patienceS: number): number {
   const waitS = (waitTicks * CLOCK_SCALE) / TICKS_PER_SECOND;
   return (Math.max(0, waitS - patienceS) / SECONDS_PER_MINUTE) * SAT.queuePerMin;
@@ -275,7 +275,7 @@ function gridHeading(ex: number, ey: number): number {
 type SlotArray = Int16Array | Uint8Array | Uint16Array | Int32Array | Uint32Array;
 type SlotCtor = { new (buffer: ArrayBuffer): SlotArray; BYTES_PER_ELEMENT: number };
 
-export interface CohortsSave {
+export interface JourneysSave {
   generated: number;
   boarded: number;
   missed: number;
@@ -297,10 +297,10 @@ export interface CohortsSave {
 }
 
 /**
- * Passenger cohorts of the departures: a struct of arrays of groups that share a flight, a profile and a journey.
- * Slots come from a free list, and the cohorts due to move sit in a timer wheel. People are counted, never drawn.
+ * Passenger journeys of the departures: a struct of arrays of groups that share a flight, a profile and a journey.
+ * Slots come from a free list, and the journeys due to move sit in a timer wheel. People are counted, never drawn.
  */
-export class Cohorts {
+export class Journeys {
   readonly cap = PROFILES.passengers.capacity;
   flight = new Int16Array(this.cap);
   profile = new Uint8Array(this.cap);
@@ -314,25 +314,25 @@ export class Cohorts {
   satisfaction = new Uint8Array(this.cap);
   recipeSeed = new Uint32Array(this.cap);
   flags = new Uint8Array(this.cap);
-  /** Grid index the cohort uses. */
+  /** Grid index the journey uses. */
   building = new Uint8Array(this.cap);
-  /** Logical cell of the walk node the cohort left and the one it heads for, valid while walkStart is not -1. */
+  /** Logical cell of the walk node the journey left and the one it heads for, valid while walkStart is not -1. */
   walkFromX = new Int16Array(this.cap);
   walkFromY = new Int16Array(this.cap);
   walkToX = new Int16Array(this.cap);
   walkToY = new Int16Array(this.cap);
   /** Tick the current walk began, -1 for none. */
   walkStart = new Int32Array(this.cap).fill(-1);
-  /** Tick the need levels of the cohort's members were last brought up to date. */
+  /** Tick the need levels of the journey's members were last brought up to date. */
   needTick = new Int32Array(this.cap);
-  /** Stable serial of the flight of an arrival cohort, since flight indexes are reused, and the tick its doors opened. */
+  /** Stable serial of the flight of an arrival journey, since flight indexes are reused, and the tick its doors opened. */
   serial = new Int32Array(this.cap);
   born = new Int32Array(this.cap);
-  /** Tick the cohort joined its current queue, -1 when it is not waiting. */
+  /** Tick the journey joined its current queue, -1 when it is not waiting. */
   waitStart = new Int32Array(this.cap).fill(-1);
   /** The individual passengers (PX6). The passenger of journey c is slot c. */
   readonly passengers = new PassengerStore();
-  /** Queue ids from here up name a passenger (id - cap) on a visit of its own, below it a cohort. */
+  /** Queue ids from here up name a passenger (id - cap) on a visit of its own, below it a journey. */
   readonly paxBase = this.cap;
   /** Free list link and wheel link. */
   next = new Int32Array(this.cap);
@@ -340,12 +340,12 @@ export class Cohorts {
   hi = 0;
   freeHead = -1;
   readonly wheelHead = new Int32Array(WHEEL).fill(-1);
-  /** Passengers, not cohorts. */
+  /** Passengers, not journeys. */
   generated = 0;
   boarded = 0;
   missed = 0;
   active = 0;
-  /** Arriving passengers: generated, left at the curb, stranded and still in the terminal. Passengers, not cohorts. */
+  /** Arriving passengers: generated, left at the curb, stranded and still in the terminal. Passengers, not journeys. */
   arrGenerated = 0;
   arrExited = 0;
   arrStranded = 0;
@@ -353,7 +353,7 @@ export class Cohorts {
   readonly flBoarded: Int32Array;
   readonly flGate: Int32Array;
   readonly flActive: Int32Array;
-  /** Called with grid id, anchor cell index, flight serial and bag count when a cohort finishes at a check in or bag drop node. Set by the sim (T43). */
+  /** Called with grid id, anchor cell index, flight serial and bag count when a journey finishes at a check in or bag drop node. Set by the sim (T43). */
   onCheckIn: ((gridId: number, cell: number, serial: number, bags: number) => void) | null = null;
   /** The baggage side of the claim, set by the sim (T20): when the first bags of a flight reached a carousel and which carousel serves it. */
   bagLookup: { deliveredAt(serial: number): number; arrivalCarousel(serial: number, out: Int32Array): boolean } | null = null;
@@ -365,7 +365,7 @@ export class Cohorts {
   private readonly business: Business;
   private readonly traffic: Traffic;
   private tick = 0;
-  /** The business service version the queued cohorts were last checked against. */
+  /** The business service version the queued journeys were last checked against. */
   private seenVersion: number;
   /** Sample caches of the walk rows, one per grid. Derived, never saved or hashed. */
   private sampleCaches: SampleCache[] = [];
@@ -466,7 +466,7 @@ export class Cohorts {
     this.flBoarded[f] = 0;
     this.flGate[f] = 0;
     if (!this.business.needsTerminal(f)) return;
-    const grid = this.business.cohortGrid(f);
+    const grid = this.business.paxGrid(f);
     if (grid < 0) return;
     let remaining = this.business.paxFor(f);
     const dep = this.traffic.fEta[f] + this.traffic.fTurn[f];
@@ -502,7 +502,7 @@ export class Cohorts {
   }
 
   /**
-   * Generates the arriving cohorts of a flight that just docked (T20 D3, D4). They leave the aircraft one after the
+   * Generates the arriving journeys of a flight that just docked (T20 D3, D4). They leave the aircraft one after the
    * other from doors open, the stagger shared by the door count of the type, stretched at a far stand without a bus and
    * delayed by the bus ride at a remote one. Drawn from the arrivals stream so the departure draws do not move.
    */
@@ -563,7 +563,7 @@ export class Cohorts {
     );
   }
 
-  /** True for the stages in which a cohort waits in a service queue, off the timer wheel. */
+  /** True for the stages in which a journey waits in a service queue, off the timer wheel. */
   private queued(st: number): boolean {
     return (
       st === Stage.CheckIn || st === Stage.Security || st === Stage.Gate || st === Stage.Immigration || st === Stage.Customs || st === Stage.Emigration ||
@@ -571,7 +571,7 @@ export class Cohorts {
     );
   }
 
-  /** True for the stages in which a cohort walks between two walk nodes. */
+  /** True for the stages in which a journey walks between two walk nodes. */
   private walking(st: number): boolean {
     return (
       st === Stage.ToCheckIn || st === Stage.ToSecurity || st === Stage.ToGate ||
@@ -871,7 +871,7 @@ export class Cohorts {
     return this.paxSpeed(q) * (1 + ((s.seed[q]! & 255) / 255 - 0.5) * 2 * MOTION.speedJitter);
   }
 
-  /** True when cohort c walks to a service node of grid g whose queue (its bank lead's, PX5) has a line, so it joins that line's tail. */
+  /** True when journey c walks to a service node of grid g whose queue (its bank lead's, PX5) has a line, so it joins that line's tail. */
   private joinsLine(g: number, c: number): boolean {
     const t = this.table(g);
     const k = this.node[c]!;
@@ -894,7 +894,7 @@ export class Cohorts {
   }
 
   /**
-   * Places the cohorts, visiting passengers and service nodes whose index is the tick modulo STEP, so each gets its goals
+   * Places the journeys, visiting passengers and service nodes whose index is the tick modulo STEP, so each gets its goals
    * every STEP ticks (PX6), then moves every shown passenger one tick toward its goal (PX7).
    */
   private placeRound(tick: number): void {
@@ -920,7 +920,7 @@ export class Cohorts {
   }
 
   /**
-   * Places the members with cohort c. Walkers follow the group's route in loose pairs, a row every pairGapM metres behind
+   * Places the members with journey c. Walkers follow the group's route in loose pairs, a row every pairGapM metres behind
    * the one ahead, right of the route; a group joining a queue line walks to its end. Any other group stands two to a
    * cell around where it waits, and an airside group sits on free seats first. Queued groups follow their node's line
    * (placeQueue) and members away their own visit. A group not in the terminal yet is hidden.
@@ -988,7 +988,7 @@ export class Cohorts {
     s.qline[q] = -1;
   }
 
-  /** Where the walkers of cohort c wait at the end of their walk: one behind another past the end of queue line `line`, else around (ax, ay). */
+  /** Where the walkers of journey c wait at the end of their walk: one behind another past the end of queue line `line`, else around (ax, ay). */
   private waitAtEnd(c: number, g: number, line: number, rank: number, ax: number, ay: number): void {
     const t = this.table(g);
     if (!t || line < 0) {
@@ -1036,7 +1036,7 @@ export class Cohorts {
   }
 
   /**
-   * Stands the members with cohort c around logical cell (ax, ay): an airside group first takes free seats near it, the
+   * Stands the members with journey c around logical cell (ax, ay): an airside group first takes free seats near it, the
    * rest stand two to a cell on the open cells in sight of it, nearest first. A group already placed for the same anchor
    * and members is left as it is, except airside, where members without a seat look again.
    */
@@ -1260,7 +1260,7 @@ export class Cohorts {
     const skip = t.qLineLen[k]! > 0 ? lineSkip(t, k) : 0;
     let j = 0;
     for (let i = 0; i < t.qCount[k]!; i++) {
-      const id = t.qCohort[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
+      const id = t.qPax[k * t.slots + ((t.qHead[k]! + i) % t.slots)]!;
       if (id < this.paxBase) this.dwellMask[id] = 0xff;
       const q = id >= this.paxBase ? id - this.paxBase : id;
       if (this.passengers.mode[q] === PAX_MODE.Free) continue;
@@ -1401,7 +1401,7 @@ export class Cohorts {
     return this.flBoarded[f];
   }
 
-  /** Runs the cohorts due at this tick. The wheel is visited every STEP ticks. */
+  /** Runs the journeys due at this tick. The wheel is visited every STEP ticks. */
   update(tick: number): void {
     this.tick = tick;
     // Node ids go stale on the tick of an edit, so walkers are reset on every tick and no edit is pending at a tick boundary.
@@ -1413,9 +1413,9 @@ export class Cohorts {
     this.placeRound(tick);
   }
 
-  /** The wheel beat: evictions, finished services, then the due cohorts and the due passengers. */
+  /** The wheel beat: evictions, finished services, then the due journeys and the due passengers. */
   private turn(tick: number): void {
-    // Evicted cohorts are moved on the wheel beat. Evictions still pending after a load are picked up here too.
+    // Evicted journeys are moved on the wheel beat. Evictions still pending after a load are picked up here too.
     if (this.evictionsPending()) this.evictQueues();
     if (tick % DONE_EVERY === 0) this.drainDone();
     const b = (tick / STEP) & (WHEEL - 1);
@@ -1439,7 +1439,7 @@ export class Cohorts {
     }
   }
 
-  /** The service tables were rebuilt: walking cohorts lose their node ids, which may have renumbered. */
+  /** The service tables were rebuilt: walking journeys lose their node ids, which may have renumbered. */
   private resetWalkers(): void {
     for (let c = 0; c < this.hi; c++) {
       const st = this.stage[c];
@@ -1471,7 +1471,7 @@ export class Cohorts {
     return this.visitTables[g] ?? null;
   }
 
-  /** Cohorts evicted from a removed queue node go back to the step they queued from. */
+  /** Journeys evicted from a removed queue node go back to the step they queued from. */
   private evictQueues(): void {
     for (let g = 0; g < this.business.grids.length; g++) {
       const t = this.table(g);
@@ -1493,7 +1493,7 @@ export class Cohorts {
     return false;
   }
 
-  /** A cohort whose queue node was removed: a missed one leaves, the others walk again from the curb. */
+  /** A journey whose queue node was removed: a missed one leaves, the others walk again from the curb. */
   private evict(c: number): void {
     const st = this.stage[c];
     if (st === Stage.Missed) {
@@ -1525,13 +1525,13 @@ export class Cohorts {
     this.schedule(c, this.tick + STEP);
   }
 
-  /** Cohorts that finished at a service node: check in hands on to security, the gate desk boards, missed ones leave. */
+  /** Journeys that finished at a service node: check in hands on to security, the gate desk boards, missed ones leave. */
   private drainDone(): void {
     for (let g = 0; g < this.business.grids.length; g++) {
       const t = this.table(g);
       if (!t) continue;
       for (let k = 0; k < t.doneCount; k++) {
-        const c = t.doneCohort[k]!;
+        const c = t.donePax[k]!;
         if (c >= this.paxBase) {
           this.paxDone(g, c - this.paxBase);
           continue;
@@ -1616,7 +1616,7 @@ export class Cohorts {
     this.free(c);
   }
 
-  /** Runs one journey step of a cohort that is due. Only wheel stages reach here. */
+  /** Runs one journey step of a journey that is due. Only wheel stages reach here. */
   private step(c: number): void {
     const g = this.building[c];
     switch (this.stage[c]) {
@@ -1697,7 +1697,7 @@ export class Cohorts {
     }
   }
 
-  /** The cohort has left the aircraft. */
+  /** The journey has left the aircraft. */
   private afterDeboard(g: number, c: number): void {
     if (this.flags[c]! & FLAG_INTL) this.toImmigration(g, c);
     else this.toSecExit(g, c);
@@ -1705,7 +1705,7 @@ export class Cohorts {
 
   /**
    * Walks a domestic arrival to the cheapest security exit it can reach, by walk time plus wait (T80). A grid with no
-   * exit, or none reachable from where the cohort stands, skips the exit as one with no customs skips customs.
+   * exit, or none reachable from where the journey stands, skips the exit as one with no customs skips customs.
    */
   private toSecExit(g: number, c: number): void {
     const here = this.hereNode(g, c);
@@ -1740,13 +1740,13 @@ export class Cohorts {
 
   /**
    * Cheapest passport booth or automated gate set to arrival mode, by walk time plus wait. Families and referred
-   * cohorts skip the gates. Ascending scan with a strict comparison, as pickNode does. -1 when none.
+   * journeys skip the gates. Ascending scan with a strict comparison, as pickNode does. -1 when none.
    */
   private pickImmigration(g: number, from: number, c: number): number {
     return this.pickPassport(g, from, c, 1);
   }
 
-  /** Cheapest passport booth or eGate in a mode (0 departure, 1 arrival) for the cohort, by walk time plus wait. -1 when none. */
+  /** Cheapest passport booth or eGate in a mode (0 departure, 1 arrival) for the journey, by walk time plus wait. -1 when none. */
   private pickPassport(g: number, from: number, c: number, mode: number): number {
     const t = this.table(g);
     const grid = this.business.grids[g];
@@ -1772,7 +1772,7 @@ export class Cohorts {
   /** An international arrival was served at an immigration node: an eGate may send it to an officer, else it goes on. */
   private finishImmigration(g: number, c: number, t: ServiceNodes): void {
     const node = this.node[c]!;
-    if (t.kind[node] === EGATE && !(this.flags[c]! & FLAG_REFERRED) && traitU(this.recipeSeed[c]!, COHORT_DRAW.Referral) < ARRIVALS.service.eGate.referralShare) {
+    if (t.kind[node] === EGATE && !(this.flags[c]! & FLAG_REFERRED) && traitU(this.recipeSeed[c]!, PAX_DRAW.Referral) < ARRIVALS.service.eGate.referralShare) {
       const wg = this.business.walkGraphs[g]!;
       const at = t.walkNode[node]!;
       this.flags[c] = this.flags[c]! | FLAG_REFERRED | FLAG_AT_VISIT;
@@ -1783,7 +1783,7 @@ export class Cohorts {
       this.toImmigration(g, c);
       return;
     }
-    // The cohort leaves the queued stage before the next step, so a retry of that step is an ordinary wheel stage.
+    // The journey leaves the queued stage before the next step, so a retry of that step is an ordinary wheel stage.
     const wg = this.business.walkGraphs[g]!;
     const at = t.walkNode[node]!;
     this.flags[c] = (this.flags[c]! & ~FLAG_REFERRED) | FLAG_PASSED | FLAG_AT_VISIT;
@@ -1805,7 +1805,7 @@ export class Cohorts {
       this.walk(g, c, n, here, Stage.ToEmigration);
       return;
     }
-    // Booths exist but none takes this cohort now (full, or only eGates for a family): it tries again until the flight leaves.
+    // Booths exist but none takes this journey now (full, or only eGates for a family): it tries again until the flight leaves.
     if (this.hasPassport(g, 0)) {
       this.stage[c] = Stage.ToEmigration;
       this.schedule(c, this.tick + RETRY_TICKS);
@@ -1831,7 +1831,7 @@ export class Cohorts {
   private finishEmigration(g: number, c: number, t: ServiceNodes): void {
     const node = this.node[c]!;
     const wg = this.business.walkGraphs[g]!;
-    if (t.kind[node] === EGATE && !(this.flags[c]! & FLAG_REFERRED) && traitU(this.recipeSeed[c]!, COHORT_DRAW.Referral) < DEPARTURES.service.eGate.referralShare) {
+    if (t.kind[node] === EGATE && !(this.flags[c]! & FLAG_REFERRED) && traitU(this.recipeSeed[c]!, PAX_DRAW.Referral) < DEPARTURES.service.eGate.referralShare) {
       const at = t.walkNode[node]!;
       this.flags[c] = this.flags[c]! | FLAG_REFERRED | FLAG_AT_VISIT;
       this.walkToX[c] = wg.nodeX[at]!;
@@ -1851,7 +1851,7 @@ export class Cohorts {
   }
 
   /**
-   * Walk node just past a transition fixture along its flow, so a cohort that passed it stands in the zone it leads
+   * Walk node just past a transition fixture along its flow, so a journey that passed it stands in the zone it leads
    * into. Steps from the anchor cell until the first cell outside the fixture. Falls back to the anchor's node.
    */
   private exitNode(g: number, anchor: number, fallback: number): number {
@@ -1872,7 +1872,7 @@ export class Cohorts {
     return fallback;
   }
 
-  /** Immigration is done, the cohort stands at its node. */
+  /** Immigration is done, the journey stands at its node. */
   private afterImmigration(g: number, c: number): void {
     this.toClaim(g, c);
   }
@@ -1903,7 +1903,7 @@ export class Cohorts {
     this.walkTo(g, c, here, to, Stage.ToClaim);
   }
 
-  /** The cohort waits at the carousel. It leaves when the first bags of its flight are on it, or gives up after the limit. */
+  /** The journey waits at the carousel. It leaves when the first bags of its flight are on it, or gives up after the limit. */
   private atClaim(c: number): void {
     if (this.flags[c]! & FLAG_CLAIMED) {
       this.afterClaim(this.building[c]!, c);
@@ -1914,7 +1914,7 @@ export class Cohorts {
     else this.schedule(c, this.tick + gameSecondsToTicks(ARRIVALS.claim.pollS));
   }
 
-  /** Ends the claim wait: the wait over the profile's patience costs points, and a cohort without its bags the missing bag points. */
+  /** Ends the claim wait: the wait over the profile's patience costs points, and a journey without its bags the missing bag points. */
   private leaveClaim(c: number, missing: boolean): void {
     const waited = this.tick - this.waitStart[c]!;
     this.penalize(c, queuePoints(waited, PROFILE_ROWS[this.profile[c]!]!.patienceS), DAY.PenQueue);
@@ -1925,13 +1925,13 @@ export class Cohorts {
     this.afterClaim(this.building[c]!, c);
   }
 
-  /** A cohort that did not get its bags: every member loses the missing bag points. */
+  /** A journey that did not get its bags: every member loses the missing bag points. */
   private noBags(c: number): void {
     this.penalize(c, ARRIVALS.satisfaction.missingBagPoints, DAY.PenMissingBag);
     this.day[DAY.NoBags]++;
   }
 
-  /** The claim is over. International cohorts pass customs, the others go to the curb. */
+  /** The claim is over. International journeys pass customs, the others go to the curb. */
   private afterClaim(g: number, c: number): void {
     this.flags[c] = this.flags[c]! | FLAG_CLAIMED;
     if (this.flags[c]! & FLAG_INTL) this.toCustoms(g, c);
@@ -1948,7 +1948,7 @@ export class Cohorts {
 
   /**
    * An arrival was served at customs. It leaves the queued stage first, so a retry of the next step is a wheel stage.
-   * A cohort whose recipe seed draws red stands the red channel time before it goes on.
+   * A journey whose recipe seed draws red stands the red channel time before it goes on.
    */
   private finishCustoms(g: number, c: number, t: ServiceNodes): void {
     const wg = this.business.walkGraphs[g]!;
@@ -1958,7 +1958,7 @@ export class Cohorts {
     this.walkToY[c] = wg.nodeY[at]!;
     this.node[c] = -1;
     this.stage[c] = Stage.CustomsRed;
-    if (traitU(this.recipeSeed[c]!, COHORT_DRAW.Red) < ARRIVALS.service.customs.redShare) {
+    if (traitU(this.recipeSeed[c]!, PAX_DRAW.Red) < ARRIVALS.service.customs.redShare) {
       this.schedule(c, this.tick + gameSecondsToTicks(ARRIVALS.service.customs.redServiceSeconds));
     } else {
       this.toExit(g, c);
@@ -2001,7 +2001,7 @@ export class Cohorts {
     this.free(c);
   }
 
-  /** Rates an arrival cohort. Arrivals have no needs (T20 D3), so the levels are not brought up. */
+  /** Rates an arrival journey. Arrivals have no needs (T20 D3), so the levels are not brought up. */
   private rateArrival(c: number): void {
     this.needTick[c] = this.tick;
     this.rollUp(c, false);
@@ -2009,7 +2009,7 @@ export class Cohorts {
 
   private readonly isPremium = (c: number): boolean => this.profile[c] === PREMIUM;
 
-  /** True when a cohort joins its node through the priority lane: premium passengers at a gate desk of the priority level (T74). */
+  /** True when a journey joins its node through the priority lane: premium passengers at a gate desk of the priority level (T74). */
   private priorityJoin(g: number, c: number, queued: number): boolean {
     if (queued !== Stage.Gate || this.profile[c] !== PREMIUM) return false;
     const t = this.table(g);
@@ -2018,7 +2018,7 @@ export class Cohorts {
     return this.business.grids[g]!.fixtureLevel[t.cell[n]!]! >= LEVELS.priorityLevel;
   }
 
-  /** A due cohort joins the queue of its node, or walks to a node first when it has none. */
+  /** A due journey joins the queue of its node, or walks to a node first when it has none. */
   private join(g: number, c: number, kindA: number, kindB: number, queued: number): void {
     if (this.node[c] < 0) {
       const from = this.business.curbNode(g);
@@ -2087,7 +2087,7 @@ export class Cohorts {
     return -1;
   }
 
-  /** Walk node a cohort leaves from: its service node when it has one, otherwise the curb. */
+  /** Walk node a journey leaves from: its service node when it has one, otherwise the curb. */
   private originWalk(g: number, c: number): number {
     const t = this.node[c] >= 0 ? this.table(g) : null;
     if (t) return t.walkNode[this.node[c]];
@@ -2117,7 +2117,7 @@ export class Cohorts {
     return best;
   }
 
-  /** Sends a cohort to a node of its grid. It is due when the walk ends. */
+  /** Sends a journey to a node of its grid. It is due when the walk ends. */
   private walk(g: number, c: number, node: number, from: number, stage: number): void {
     const t = this.table(g);
     this.node[c] = node;
@@ -2130,7 +2130,7 @@ export class Cohorts {
     this.schedule(c, this.tick + Math.max(STEP, Math.ceil((dist / this.speed(c)) * TICKS_PER_SECOND)));
   }
 
-  /** Sends a cohort on a walk between two walk nodes, with no service node. It is due when the walk ends. */
+  /** Sends a journey on a walk between two walk nodes, with no service node. It is due when the walk ends. */
   private walkTo(g: number, c: number, fromWalk: number, toWalk: number, stage: number): void {
     this.node[c] = -1;
     this.stage[c] = stage;
@@ -2142,7 +2142,7 @@ export class Cohorts {
     this.schedule(c, this.tick + Math.max(STEP, ticks));
   }
 
-  /** Takes whole points off every live member of a cohort and counts them in day counter `slot`, per member. */
+  /** Takes whole points off every live member of a journey and counts them in day counter `slot`, per member. */
   private penalize(c: number, points: number, slot: number): void {
     const p = Math.round(points);
     if (p <= 0) return;
@@ -2167,9 +2167,9 @@ export class Cohorts {
   }
 
   /**
-   * Rates a cohort as it boards or misses its flight: each need still over its threshold costs points by the hours it
+   * Rates a journey as it boards or misses its flight: each need still over its threshold costs points by the hours it
    * has been over, a missed flight costs its penalty, and every member's satisfaction goes into the day counters.
-   * The one exit point for members, which arrival cohorts reuse.
+   * The one exit point for members, which arrival journeys reuse.
    */
   rollUp(c: number, missed: boolean): void {
     if (!this.spawned(c)) {
@@ -2215,7 +2215,7 @@ export class Cohorts {
   }
 
   /**
-   * A cohort that stands at a point it last walked to needs a walk node there. When the node it headed for is gone
+   * A journey that stands at a point it last walked to needs a walk node there. When the node it headed for is gone
    * (its fixture was removed) it goes back to the point it started that walk from.
    */
   private keepAnchor(c: number): void {
@@ -2225,7 +2225,7 @@ export class Cohorts {
     this.walkToY[c] = this.walkFromY[c]!;
   }
 
-  /** Walk node a cohort stands at: its service node, else the point it last walked to, else the curb. */
+  /** Walk node a journey stands at: its service node, else the point it last walked to, else the curb. */
   private hereNode(g: number, c: number): number {
     if (this.node[c]! < 0 && this.flags[c]! & FLAG_AT_VISIT) {
       const wg = this.business.walkGraphs[g];
@@ -2526,7 +2526,7 @@ export class Cohorts {
     return LAST_MIXED;
   }
 
-  /** Sets the wake tick, never earlier than the next wheel visit, and puts the cohort in its bucket. */
+  /** Sets the wake tick, never earlier than the next wheel visit, and puts the journey in its bucket. */
   private schedule(c: number, wake: number): void {
     this.timer[c] = Math.max(wake, this.tick + STEP);
     this.link(c);
@@ -2542,7 +2542,7 @@ export class Cohorts {
     this.wheelHead[b] = c;
   }
 
-  /** Takes a cohort out of its wheel bucket. It must be in the wheel. */
+  /** Takes a journey out of its wheel bucket. It must be in the wheel. */
   private unlink(c: number): void {
     const b = this.bucketOf(c);
     let prev = -1;
@@ -2567,7 +2567,7 @@ export class Cohorts {
     };
   }
 
-  saveState(): CohortsSave {
+  saveState(): JourneysSave {
     const arrays: Record<string, string> = {};
     const slots = this.slotArrays();
     for (const k of Object.keys(slots)) arrays[k] = packTyped(slots[k].subarray(0, this.hi));
@@ -2589,7 +2589,7 @@ export class Cohorts {
    * `update` last ran at, one before the saved tick, so commands and the business that run ahead of `update` in the next
    * tick see the same clock as in an uninterrupted run.
    */
-  loadState(s: CohortsSave | undefined, lastTick: number): void {
+  loadState(s: JourneysSave | undefined, lastTick: number): void {
     this.tick = lastTick;
     this.sampleCacheVersion = -1;
     this.crowdVersion = -1;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FLOOR } from '@shared/business';
 import { cellIndex } from '@shared/terminalOps';
 import { NAV, NAV_SUB, buildNavGrid, navCellOf, navIndex, type NavGrid } from '../src/sim/terminal/navGrid';
-import { fillNavField, navEnter, navStep } from '../src/sim/cohorts/paxMotion';
+import { fillNavField, navEnter, navStep } from '../src/sim/passengers/paxMotion';
 import type { TerminalGrid } from '@shared/business';
 import { AUD, stepAud } from '@shared/terminalZones';
 import { grid, put } from './zoningGrid';

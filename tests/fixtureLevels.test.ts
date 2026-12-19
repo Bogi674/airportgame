@@ -5,7 +5,7 @@ import { Sim } from '@sim/sim';
 import { migrate } from '@sim/save/migrations';
 import { packTyped, unpackTyped } from '@sim/save/pack';
 import { buildServiceNodes, serviceJoin, type ServiceNodes } from '@sim/terminal/serviceNodes';
-import { checkInPenalty } from '@sim/cohorts/cohorts';
+import { checkInPenalty } from '@sim/passengers/journeys';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { FIXTURE_KEYS, TICKS_PER_DAY, type TerminalGrid } from '@shared/business';
 import { LEVELED_KEYS, levelCost, upgradeCost } from '@shared/fixtureLevels';
@@ -195,7 +195,7 @@ describe('premium passengers (T74)', () => {
     expect(checkInPenalty(leisure, 1)).toBe(0);
   });
 
-  it('join a priority lane behind the priority cohorts already waiting', () => {
+  it('join a priority lane behind the priority journeys already waiting', () => {
     const sim = terminal();
     const sn = buildServiceNodes(grid(sim), sim.business.walkGraphs[0]!);
     const k = nodeAt(sn, DESK.x, DESK.y);
@@ -206,7 +206,7 @@ describe('premium passengers (T74)', () => {
     expect(serviceJoin(sn, k, 3, 1, ahead)).toBe(true);
     expect(serviceJoin(sn, k, 4, 1, ahead)).toBe(true);
     const order: number[] = [];
-    for (let q = 0; q < sn.qCount[k]!; q++) order.push(sn.qCohort[k * sn.slots + ((sn.qHead[k]! + q) % sn.slots)]!);
+    for (let q = 0; q < sn.qCount[k]!; q++) order.push(sn.qPax[k * sn.slots + ((sn.qHead[k]! + q) % sn.slots)]!);
     expect(order).toEqual([3, 4, 1, 2]);
     expect(sn.queueLen[k]).toBe(4);
   });
