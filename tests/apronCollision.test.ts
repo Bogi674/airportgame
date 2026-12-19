@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { AIRCRAFT } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { BUSINESS, GSE } from '@data/index';
 import { aircraftBoundary, apronCheck, footprintSpecSchema, type AircraftBoundary, type SceneAircraft, type SceneVehicle } from '@shared/aircraftFootprint';
 import { ACCEPT_COMMERCIAL, towerRect, type StandSize } from '@shared/airfield';
@@ -34,7 +35,7 @@ function buildScene(sim: Sim): void {
   if (errors.length > 0) throw new Error(`scene failed: ${errors.join(', ')}`);
 }
 
-const boundaries: AircraftBoundary[] = AIRCRAFT.map((a) => aircraftBoundary(footprintSpecSchema.parse(SPRITE_BASES[a.sprite.base])));
+const boundaries: AircraftBoundary[] = AIRCRAFT.map((a) => aircraftBoundary(footprintSpecSchema.parse(spriteOf(a))));
 
 function rectOf(x: number, y: number, h: number, lengthM: number, widthM: number) {
   const c = Math.cos(h);

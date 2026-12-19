@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { acr, AIRCRAFT, approachFromVref, codeFromSpan, SPRITE_BASES, wakeFromMtow, wakeSeparationSec } from '@data/aircraft';
+import { acr, AIRCRAFT, approachFromVref, codeFromSpan, wakeFromMtow, wakeSeparationSec } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 
 describe('aircraft data', () => {
-  it('loads the 10 MVP 1 types', () => {
-    expect(AIRCRAFT.map((a) => a.id).sort()).toEqual(['a320neo', 'atr72_600', 'b737_800', 'b777_300er', 'b787_9', 'c172s', 'c208b', 'crj900', 'dash8_q400', 'kingair_360']);
+  it('loads the 10 MVP 1 types in file order, the order of the saved type index', () => {
+    expect(AIRCRAFT.map((a) => a.id)).toEqual(['b737_800', 'a320neo', 'b777_300er', 'b787_9', 'atr72_600', 'crj900', 'dash8_q400', 'c172s', 'c208b', 'kingair_360']);
   });
 
   it('derived code, wake and approach category match the data file for every type', () => {
@@ -16,7 +17,7 @@ describe('aircraft data', () => {
 
   it('every type has a sprite base with matching length', () => {
     for (const a of AIRCRAFT) {
-      const base = SPRITE_BASES[a.sprite.base];
+      const base = spriteOf(a);
       expect(base, a.id).toBeDefined();
       expect(Math.abs(base.L - a.dimensions.lengthM) / a.dimensions.lengthM, a.id).toBeLessThan(0.05);
     }

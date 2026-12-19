@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { SPRITES } from '@data/index';
 import { LIVERY_SLOTS, SpriteCache, aircraftTier, liveryFor, sharpLevel, tierForZoom } from '@render/sprites/aircraftSprite';
 import { vehicleBakePpm } from '@render/sprites/vehicleSprite';
@@ -8,7 +9,7 @@ import { bounds, buildGeometry, extent, hw, leY, teY, windscreen } from '@render
 describe('aircraft sprite calibration', () => {
   for (const a of AIRCRAFT) {
     it(`${a.id} matches its data dimensions`, () => {
-      const g = buildGeometry(SPRITE_BASES[a.sprite.base]);
+      const g = buildGeometry(spriteOf(a));
       const e = extent(g);
       // Overall length within 2 percent and span within 3 percent of the real figures.
       expect(Math.abs(e.length - a.dimensions.lengthM) / a.dimensions.lengthM).toBeLessThan(0.02);
@@ -26,7 +27,7 @@ describe('aircraft sprite calibration', () => {
 
 describe('air2.py port helpers', () => {
   for (const a of AIRCRAFT) {
-    const s = SPRITE_BASES[a.sprite.base];
+    const s = spriteOf(a);
     it(`${a.id} wing edges, windscreen and bounds`, () => {
       const R = s.wing.root_y ?? s.fw / 2;
       expect(leY(s, s.wing, R)).toBeCloseTo(s.wing.x, 6);

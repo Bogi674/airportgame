@@ -1,4 +1,5 @@
-import { AIRCRAFT, SPRITE_BASES, standGeometry } from '@data/aircraft';
+import { AIRCRAFT, isGaType, standGeometry } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { BAGGAGE, GROUND, GSE, GSE_INDEX, type GseSpec } from '@data/index';
 import { STAND_UPGRADE } from '@shared/airfield';
 import { aircraftBoundary, footprintClash, footprintSpecSchema, type AircraftBoundary, type Poly } from '@shared/aircraftFootprint';
@@ -1520,7 +1521,7 @@ function crewOf(type: number): number {
   const spec = AIRCRAFT[type];
   const lengthM = spec.dimensions.lengthM;
   let crew = (1 << REFUELLER) | (1 << DISPENSER);
-  if (spec.role === 'ga') return crew;
+  if (isGaType(spec)) return crew;
   const seats = spec.capacity.seatsTypical;
   crew |= (1 << GPU) | kitBit(BELT, lengthM) | kitBit(TRACTOR, lengthM) | kitBit(CART, lengthM);
   if (seats >= 40) crew |= 1 << CATERING;
@@ -1541,7 +1542,7 @@ function prepareDockPaths(): void {
 /** Builds the drive path of every kind in the crew of one aircraft type. */
 function buildPaths(type: number): void {
   const spec = AIRCRAFT[type];
-  const fp = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+  const fp = footprintSpecSchema.parse(spriteOf(spec));
   const outline = aircraftBoundary(fp);
   const b: AircraftBoundary = { hard: outline.hard.map(convexHull), over: outline.over };
   const coupling = standGeometry(spec).fuelCouplingM;

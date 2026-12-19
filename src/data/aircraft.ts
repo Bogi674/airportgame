@@ -96,7 +96,7 @@ export function acr(a: AircraftSpec, surface: 'asphalt' | 'concrete' | 'gravel' 
 }
 
 const file = z.object({
-  aircraft: z.array(aircraftSchema).refine((l) => l.every((a) => a.release !== 'mvp1' || a.stand !== undefined), { message: 'every released type needs stand geometry' }),
+  aircraft: z.array(aircraftSchema).refine((l) => l.every((a) => a.stand !== undefined), { message: 'every type needs stand geometry' }),
 });
 
 /** Stand geometry of a released type. Every released type has it, the schema checks that. */
@@ -105,8 +105,23 @@ export function standGeometry(a: AircraftSpec): NonNullable<AircraftSpec['stand'
   return a.stand;
 }
 
-/** Aircraft released in MVP 1, validated once at load. Index in this array is the type index used by the sim. */
-export const AIRCRAFT: readonly AircraftSpec[] = file.parse(raw).aircraft.filter((a) => a.release === 'mvp1');
+const parsed = file.parse(raw).aircraft;
+
+/**
+ * Aircraft released in MVP 1, validated once at load. Index in this array is the type index used by the sim and
+ * stored in saves. When the MVP 2 types load (T105) they follow the MVP 1 types, so every saved index keeps its meaning.
+ */
+export const AIRCRAFT: readonly AircraftSpec[] = parsed.filter((a) => a.release === 'mvp1');
+
+/** General aviation types: light aircraft and business jets, which fly the GA traffic and its turnaround (T105). */
+export function isGaType(a: AircraftSpec): boolean {
+  return a.role === 'ga' || a.role === 'businessJet';
+}
+
+/** Freighters carry no passengers and stay out of every traffic generator until cargo (T53). */
+export function isFreighter(a: AircraftSpec): boolean {
+  return a.role === 'freighter';
+}
 
 export const SPRITE_BASES = (raw as { spriteBases: Record<string, SpriteBase> }).spriteBases;
 
@@ -178,6 +193,8 @@ export interface SpriteBase {
   upper?: { y0: number; y1: number; w: number; win: number[] };
   sponsons?: number[][];
   tail_color?: string;
+  gear?: { nose: number; wheelbase: number; track: number };
+  heights?: { wing: number; stab: number };
 }
 
 const wake = wakeJson as { order: string[]; minSeparationSec: number[][]; runwayOccupancySec: { landingRollout: number; lineUp: number; crossing: number } };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { AIRCRAFT } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { GSE, GSE_INDEX } from '@data/index';
 import { aircraftBoundary, footprintClash, footprintSpecSchema, toAircraftLocal, vehiclesTouch, type Poly } from '@shared/aircraftFootprint';
 import type { Pt } from '@shared/geom';
@@ -98,7 +99,7 @@ describe('ground vehicles clear the aircraft at every tick', () => {
     /** Refueller dock side per type: true when it sits under the wing. */
     const refuellerUnder = new Map<string, boolean>();
     AIRCRAFT.forEach((spec, typeIdx) => {
-      const footprint = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+      const footprint = footprintSpecSchema.parse(spriteOf(spec));
       const outline = aircraftBoundary(footprint);
       const hard = bufferedHard(outline.hard, GAP_M);
       const over = outline.over;
@@ -200,7 +201,7 @@ describe('ground vehicles clear the aircraft at every tick', () => {
     expect(problems).toEqual([]);
     // The refueller sits under the wing only where the wing clears it, and beyond the wingtip otherwise.
     for (const spec of AIRCRAFT) {
-      const footprint = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+      const footprint = footprintSpecSchema.parse(spriteOf(spec));
       const under = footprint.heights.wing > GSE[GSE_INDEX.refueller].heightM;
       expect(refuellerUnder.get(spec.id), spec.id).toBe(under);
     }

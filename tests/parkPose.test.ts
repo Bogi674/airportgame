@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES, standGeometry } from '@data/aircraft';
+import { AIRCRAFT, standGeometry } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { aircraftBoundary, footprintSpecSchema } from '@shared/aircraftFootprint';
 import { standRefusal } from '@shared/standSizes';
 import { parkedCentre, parkedOffsetM, standSlot, standTypes, stopBarIndex, stopBarOffset } from '@shared/standGeom';
@@ -82,7 +83,7 @@ describe('parked pose', () => {
         expect(Math.hypot(gx - wantX, gy - wantY), `${spec.id} on ${size}`).toBeLessThan(0.3);
         const pose = parkedCentre(stand, spec);
         expect(Math.hypot(pose.x - sim.traffic.x[ac], pose.y - sim.traffic.y[ac]), `${spec.id} centre`).toBeLessThan(0.3);
-        const outline = aircraftBoundary(footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]));
+        const outline = aircraftBoundary(footprintSpecSchema.parse(spriteOf(spec)));
         for (const poly of outline.hard) {
           for (const p of poly) {
             // Aircraft local to world: x to the right (s, -c), y aft from the nose.

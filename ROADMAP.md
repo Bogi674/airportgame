@@ -237,7 +237,7 @@ Planned on 2026-12-19 after MVP 1 closed (owner: "sweep the backlog and MVP 2").
 
 | Phase | Theme | Tasks | Status |
 | --- | --- | --- | --- |
-| 7 | Fleet and stand access | T105, T106, T107, T108 | todo |
+| 7 | Fleet and stand access | T105, T121, T106, T107, T108 | doing |
 | 8 | Multi floor terminals | T51, T109, T110, T46 | todo |
 | 9 | Landside | T111, T112, T113, T114, T115 | todo |
 | 10 | Hangars and cargo | T52, T53, T116 | todo |
@@ -252,7 +252,8 @@ Goal: all 42 Phase 1 aircraft fly, and contact stands board through jet bridges.
 
 | Id | Task | Replaces | Depends | Status |
 | --- | --- | --- | --- | --- |
-| T105 | The remaining 32 Phase 1 aircraft (`docs/AIRCRAFT_DATABASE.md` sections 1, 5 and 6): data check against the definition of ready with sources, sprite variants on the shared bases, calibration and the apron collision check for every type, stand fit, the release filter lifted, airline fleets and families using them, the save recording active phases. Freighters stay out of passenger fleets until T53 |  | MVP 1 | todo |
+| T105 | The remaining 32 Phase 1 aircraft (`docs/AIRCRAFT_DATABASE.md` sections 1, 5 and 6): data check against the definition of ready with sources, sprite variants on the shared bases, calibration and the apron collision check for every type, stand fit, the release filter lifted, airline fleets and families using them, the save recording active phases. Freighters stay out of passenger fleets until T53 |  | MVP 1 | doing (slice 1: sprite variants and stand data; loading the 32 types waits for T121, `handoff/work/T105.md`) |
+| T121 | Taxi faults found by the full fleet (T105): arrivals stacking on a runway exit whose connector holds a departure, and the in trail gap of an aircraft merging onto an edge behind a leader that joined it from another branch |  | T105 slice 1 | todo |
 | T106 | Stand access types and the jet bridge upgrade (`docs/DESIGN_REVISION_3.md` section 4): the five access types and three boarding modes as stand upgrades through works, bridge art and markings regenerated, ground floor only. Needs the open values of section 4.4 |  | T89 | todo |
 | T107 | MARS stands (`docs/DESIGN_REVISION_3.md` section 3): one widebody or two narrowbodies on lines 21, 21L and 21R, matching the sheet, with booking and the collision check |  | T106 | todo |
 | T108 | Stand upgrades left: preconditioned air and docking guidance through works, with their turnaround effect. **Needs design** for the effects and prices |  | T106 | todo |
