@@ -45,11 +45,11 @@ describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
         expect(grid.floor[c]!, at).toBeGreaterThan(0);
         expect(navStandAt(buildNavGrid(grid), s.gx[q]!, s.gy[q]!), at).toBe(true);
         for (const o of standing) {
-          if (o.g !== g || o.group === s.group[q]) continue;
+          if (o.g !== g || o.group === q) continue;
           const d = Math.hypot(s.x[o.q]! - s.x[q]!, s.y[o.q]! - s.y[q]!);
           expect(d, `${at} is ${d} m from passenger ${o.q} of another group`).toBeGreaterThanOrEqual(MIN_APART_M);
         }
-        standing.push({ q, g, group: s.group[q]! });
+        standing.push({ q, g, group: q });
       }
     }
     expect(dwellers).toBeGreaterThan(0);

@@ -148,18 +148,6 @@ describe('passenger needs and group sizes', () => {
     bad.needs.hunger.fixtures = ['pizzaHut'];
     expect(needsSchema.safeParse(bad).success).toBe(false);
   });
-
-  it('a groupSize with 5 weights fails when maxGroup is 6', () => {
-    const bad = structuredClone(profilesJson);
-    bad.profiles.business.groupSize = [1, 2, 3, 4, 5];
-    expect(profilesSchema.safeParse(bad).success).toBe(false);
-  });
-
-  it('a groupSize with all zero weights fails', () => {
-    const bad = structuredClone(profilesJson);
-    bad.profiles.crew.groupSize = [0, 0, 0, 0, 0, 0];
-    expect(profilesSchema.safeParse(bad).success).toBe(false);
-  });
 });
 
 describe('departure journey values (T79)', () => {

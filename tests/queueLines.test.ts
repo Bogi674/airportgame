@@ -268,7 +268,8 @@ describe('walk to a drawn line (PX9)', () => {
     buildTestAirport(sim);
     expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2 })).toEqual([]);
     const s = sim.cohorts.passengers;
-    const q = s.alloc(0, 0);
+    const q = 0;
+    s.claim(q);
     s.pgrid[q] = 0;
     s.shown[q] = 1;
     s.qline[q] = 0;

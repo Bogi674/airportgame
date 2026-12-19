@@ -11,7 +11,6 @@ export interface OverlayPeople {
   hi: number;
   stage: Uint8Array;
   node: Int32Array;
-  size: Uint8Array;
   building: Uint8Array;
   /** Tick the current walk began, -1 for none, and the logical cell the walk heads for. */
   walkStart: Int32Array;
@@ -154,7 +153,7 @@ export function buildOverlayData(
     } else {
       continue;
     }
-    if (cell >= 0 && cell < cells) out.density[cell] = Math.min(OVERLAY_MAX, out.density[cell]! + people.size[c]!);
+    if (cell >= 0 && cell < cells) out.density[cell] = Math.min(OVERLAY_MAX, out.density[cell]! + 1);
   }
   return out;
 }

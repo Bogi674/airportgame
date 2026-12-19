@@ -35,7 +35,7 @@ describe('prop effect data', () => {
     expect(P.wayfindingAreaM2).toBe(400);
     // T50 appended the incidents row after these two.
     expect(LEDGER_CATEGORIES.slice(-3)).toEqual(['vending', 'ads', 'incidents']);
-    expect(SAVE_VERSION).toBe(53);
+    expect(SAVE_VERSION).toBe(54);
   });
 });
 
@@ -57,10 +57,10 @@ describe('vending machines', () => {
     let c = -1;
     for (let t = 0; t < 6000 && c < 0; t++) {
       sim.step();
-      for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.size[i]! >= 1) c = i;
+      for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && 1 >= 1) c = i;
     }
     expect(c).toBeGreaterThanOrEqual(0);
-    for (let m = 0; m < co.size[c]!; m++) co.passengers.need[co.paxOf(c, m) * NEED_COUNT + HUNGER] = 5000;
+    for (let m = 0; m < 1; m++) co.passengers.need[c * NEED_COUNT + HUNGER] = 5000;
     for (let t = 0; t < 6000 && sim.business.vendingToday === 0; t++) sim.step();
     expect(sim.business.vendingToday).toBeGreaterThan(0);
     const share = sim.business.vendingToday;

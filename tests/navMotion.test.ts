@@ -32,7 +32,8 @@ function simulate(g: TerminalGrid, walkers: Walker[], each: (run: Run, tick: num
   const n = motion.nav(0)!;
   const ids: number[] = [];
   walkers.forEach((w, i) => {
-    const q = s.alloc(0, i);
+    const q = i;
+    s.claim(q);
     ids.push(q);
     s.mode[q] = PAX_MODE.Walking;
     s.x[q] = s.wx[q] = w.from[0];

@@ -107,8 +107,8 @@ describe('service queue join', () => {
   it('the ring of slots refuses a cohort past its size', () => {
     const sn = singleNodes('checkIn');
     let accepted = 0;
-    for (let i = 0; i < 40; i++) if (serviceJoin(sn, 0, i, 1)) accepted++;
-    expect(accepted).toBe(sn.slots);
+    for (let i = 0; i < sn.slots + 8; i++) if (serviceJoin(sn, 0, i, 1)) accepted++;
+    expect(accepted).toBe(Math.min(sn.slots, sn.queueCap[0]!));
     expect(sn.queueLen[0]).toBeLessThanOrEqual(sn.queueCap[0]!);
   });
 

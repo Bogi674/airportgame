@@ -27,7 +27,7 @@ function peopleInside(co: Cohorts): number {
     const st = co.stage[c];
     if (co.building[c] !== 0) continue;
     if (st === Stage.Free || st === Stage.Curb || st === Stage.Boarded || st === Stage.Missed) continue;
-    n += co.size[c]!;
+    n += 1;
   }
   return n;
 }

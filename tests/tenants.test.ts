@@ -324,11 +324,11 @@ describe("rent and sales", () => {
     for (let t = 0; t < 6000 && c < 0; t++) {
       sim.step();
       for (let i = 0; i < co.hi; i++)
-        if (co.stage[i] === Stage.Airside && co.size[i]! >= 1) c = i;
+        if (co.stage[i] === Stage.Airside && 1 >= 1) c = i;
     }
     expect(c).toBeGreaterThanOrEqual(0);
-    for (let m = 0; m < co.size[c]!; m++)
-      co.passengers.need[co.paxOf(c, m) * NEED_COUNT + HUNGER] = 5000;
+    for (let m = 0; m < 1; m++)
+      co.passengers.need[c * NEED_COUNT + HUNGER] = 5000;
     for (let t = 0; t < 6000 && unit.salesToday === 0; t++) sim.step();
     expect(unit.salesToday).toBeGreaterThan(0);
   });

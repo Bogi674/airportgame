@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
-import { PROFILES } from '@data/index';
 import { Sim } from '@sim/sim';
 import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { packTyped, unpackTyped } from '@sim/save/pack';
@@ -16,29 +15,32 @@ import { buildArrivalTerminal, buildTestAirport, buildTestControlRoom, buildTest
 type MigratedCohorts = { hi: number; arrays: Record<string, string>; passengers: { hi: number; arrays: Record<string, string> } };
 
 /**
- * Checks the passenger store a migration to version 49 built: one passenger per member of every group past the curb,
- * seeded from its group's recipe, at full satisfaction and listed in the group's member block. Returns how many.
+ * Checks the passenger store after the migrations to versions 49 and 54: every live passenger sits in the slot of a
+ * journey past the curb at full satisfaction, and the group columns are gone. Returns how many passengers are live.
  */
 function expectMigratedPassengers(co: MigratedCohorts): number {
   const ps = co.passengers;
-  const recipe = unpackTyped(co.arrays.recipeSeed!, Uint32Array);
   const stage = unpackTyped(co.arrays.stage!, Uint8Array);
-  const size = unpackTyped(co.arrays.size!, Uint8Array);
-  const pax = unpackTyped(co.arrays.pax!, Int32Array);
-  const seed = unpackTyped(ps.arrays.seed!, Uint32Array);
+  const mode = unpackTyped(ps.arrays.mode!, Uint8Array);
   const sat = unpackTyped(ps.arrays.sat!, Uint8Array);
-  const group = unpackTyped(ps.arrays.group!, Int32Array);
-  const member = unpackTyped(ps.arrays.member!, Uint8Array);
-  const m = PROFILES.maxGroup;
-  for (let q = 0; q < ps.hi; q++) {
-    expect(seed[q]).toBe(memberSeedOf(recipe[group[q]!]!, member[q]!));
+  let live = 0;
+  // The saved columns cover the slots the old store used; the loader leaves the rest free.
+  for (let q = 0; q < mode.length; q++) {
+    if (mode[q] === PAX_MODE.Free) continue;
+    live++;
+    expect(stage[q]).toBeGreaterThan(Stage.Curb);
     expect(sat[q]).toBe(100);
-    expect(pax[group[q]! * m + member[q]!]).toBe(q);
   }
-  let members = 0;
-  for (let c = 0; c < co.hi; c++) if (stage[c]! > Stage.Curb && stage[c]! !== Stage.Missed && stage[c]! !== Stage.Boarded) members += size[c]!;
-  expect(ps.hi).toBe(members);
-  return ps.hi;
+  expect(co.arrays.size).toBeUndefined();
+  expect(co.arrays.pax).toBeUndefined();
+  expect(ps.arrays.group).toBeUndefined();
+  expect(ps.arrays.member).toBeUndefined();
+  return live;
+}
+
+/** The size column a version 48 cohorts save carried: one person per cohort, as the current sim has no groups. */
+function withSizes(data: { cohorts: { hi: number; arrays: Record<string, string> } }): void {
+  data.cohorts.arrays.size = packTyped(new Uint8Array(data.cohorts.hi).fill(1));
 }
 
 
@@ -177,6 +179,7 @@ describe('saves', () => {
       cohorts: { hi: number; arrays: Record<string, string> };
     };
     data.version = 26;
+    withSizes(data);
     const securityId = FIXTURE_KEYS.indexOf('security') + 1;
     const lanes: { grid: number; cell: number }[] = [];
     data.business.grids.forEach((sg, k) => {
@@ -259,6 +262,7 @@ describe('saves', () => {
       cohorts: { hi: number; arrays: Record<string, string> };
     };
     data.version = 28;
+    withSizes(data);
     for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
     delete (data.cohorts as { passengers?: unknown }).passengers;
     const out = migrate(data) as unknown as { version: number; cohorts: MigratedCohorts };
@@ -278,6 +282,7 @@ describe('saves', () => {
       cohorts: { hi: number; arrays: Record<string, string> };
     };
     data.version = 28;
+    withSizes(data);
     delete data.cohorts.arrays.pax;
     delete (data.cohorts as { passengers?: unknown }).passengers;
     const traits = new Float64Array(TRAIT_COUNT);
@@ -312,7 +317,10 @@ describe('saves', () => {
 
   it('a version 52 save loads with every passenger off a queue lane', () => {
     const store = new PassengerStore();
-    for (let i = 0; i < 4; i++) store.mode[store.alloc(0, i)] = PAX_MODE.Queued;
+    for (let i = 0; i < 4; i++) {
+      store.claim(i);
+      store.mode[i] = PAX_MODE.Queued;
+    }
     store.qline[1] = 3;
     store.qs[1] = 2.5;
     const saved = store.saveState();

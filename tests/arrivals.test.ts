@@ -49,7 +49,7 @@ describe('arrival cohorts (T20 slice 5)', () => {
     expect(born - sim.tick).toBeGreaterThanOrEqual(gameSecondsToTicks(ARRIVALS.doorOpenS) - 2);
     const doors = Math.max(1, standGeometry(AIRCRAFT[A320]!).doorStationsM.length);
     const last = slots[slots.length - 1]!;
-    const ahead = co.arrGenerated - co.size[last]!;
+    const ahead = co.arrGenerated - 1;
     expect(Math.abs(co.timer[last]! - (born + gameSecondsToTicks((ahead * ARRIVALS.deboardSecondsPerPax) / doors)))).toBeLessThanOrEqual(1);
     const generatedBefore = co.generated;
     for (let t = 0; t < 20000 && co.arrActive > 0; t++) sim.step();
@@ -231,7 +231,7 @@ describe('immigration (T20 slice 6)', () => {
     const co = sim.cohorts;
     let expectedStranded = 0;
     for (const c of arrivalSlots(sim)) {
-      if (co.profile[c] === FAMILY || traitU(co.recipeSeed[c]!, COHORT_DRAW.Referral) < REFERRAL) expectedStranded += co.size[c]!;
+      if (co.profile[c] === FAMILY || traitU(co.recipeSeed[c]!, COHORT_DRAW.Referral) < REFERRAL) expectedStranded += 1;
     }
     expect(expectedStranded).toBeGreaterThan(0);
     expect(expectedStranded).toBeLessThan(co.arrGenerated);
@@ -365,7 +365,7 @@ describe('baggage claim (T20 slice 7)', () => {
     dockRoute(sim, false);
     const co = sim.cohorts;
     let withBags = 0;
-    for (const c of arrivalSlots(sim)) if (co.bags[c]! > 0) withBags += co.size[c]!;
+    for (const c of arrivalSlots(sim)) if (co.bags[c]! > 0) withBags += 1;
     expect(withBags).toBeGreaterThan(0);
     runJourney(sim);
     expect(co.arrExited).toBe(co.arrGenerated);
@@ -379,7 +379,7 @@ describe('baggage claim (T20 slice 7)', () => {
     const co = sim.cohorts;
     const slots = arrivalSlots(sim);
     let withBags = 0;
-    for (const c of slots) if (co.bags[c]! > 0) withBags += co.size[c]!;
+    for (const c of slots) if (co.bags[c]! > 0) withBags += 1;
     const born = co.born[slots[0]!]!;
     runJourney(sim);
     expect(sim.baggage.deliveredAt(sim.traffic.serialOf(0))).toBe(-1);
@@ -396,8 +396,8 @@ describe('baggage claim (T20 slice 7)', () => {
     const c = arrivalSlots(sim)[0]!;
     co.profile[c] = PROFILE_KEYS.indexOf('business');
     expect(co.spawn(c)).toBe(true);
-    const before = co.passengers.sat[co.paxOf(c, 0)]!;
-    const members = co.size[c]!;
+    const before = co.passengers.sat[c]!;
+    const members = 1;
     const wait = gameSecondsToTicks(900);
     const queueBefore = co.day[DAY.PenQueue]!;
     const waitBefore = co.day[DAY.ClaimWaitS]!;
@@ -406,7 +406,7 @@ describe('baggage claim (T20 slice 7)', () => {
     co.stage[c] = Stage.Claim;
     (co as unknown as { leaveClaim(c: number, missing: boolean): void }).leaveClaim(c, false);
     const points = Math.round(5 * NEEDS.satisfaction.queuePerMin);
-    expect(before - co.passengers.sat[co.paxOf(c, 0)]!).toBe(points);
+    expect(before - co.passengers.sat[c]!).toBe(points);
     expect(co.day[DAY.PenQueue]! - queueBefore).toBe(points * members);
     expect(co.day[DAY.ClaimWaitS]! - waitBefore).toBeCloseTo(900, -1);
     expect(co.day[DAY.ClaimCount]! - countBefore).toBe(1);

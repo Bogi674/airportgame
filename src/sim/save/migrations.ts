@@ -5,7 +5,7 @@ import { packTyped, unpackTyped } from './pack';
 import { ROT_STEP, cornerWorld, gridAxes } from '@shared/terminalOps';
 import { alignedOrigin } from '@shared/constructionGrid';
 import type { Runway, Taxiway } from '@shared/airfield';
-import { BAGGAGE, GROUND, NEEDS, PROFILES, STAND_SIZES } from '@data/index';
+import { BAGGAGE, GROUND, NEEDS, STAND_SIZES } from '@data/index';
 import { standSlot } from '@shared/standGeom';
 import { headingVec, hasRoadStrip } from '@shared/roadGraph';
 import { roundApronPt } from '@shared/apronPricing';
@@ -19,10 +19,13 @@ import type { BagNodeSpec } from '@shared/baggageNodes';
 import { LEGACY_SERVICE_COUNT, SERVICE_KEYS, V33_SERVICE_COUNT, type ServiceSave } from '../terminal/serviceNodes';
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../cohorts/traits';
 import { migratePassengers49 } from './paxMigration';
+import { migrateJourneys54 } from './journeyMigration';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 53;
+export const SAVE_VERSION = 54;
 
+/** Member block size of saves before version 54, frozen. */
+const OLD_MAX_GROUP = 6;
 /** Saves before version 15 counted 600 ticks per game minute, 12 times the 50 of today. */
 const OLD_CLOCK_RATIO = 12;
 /** AcState.Turnaround in ops/traffic.ts, the one aircraft state whose timer counts calendar time. */
@@ -297,7 +300,7 @@ export function migrate(raw: unknown): SaveData {
     const arrays = co?.arrays;
     if (arrays && typeof co.hi === 'number' && arrays.recipeSeed && arrays.size) {
       const hi = co.hi;
-      const m = PROFILES.maxGroup;
+      const m = OLD_MAX_GROUP;
       const recipe = unpackTyped(arrays.recipeSeed, Uint32Array);
       const size = unpackTyped(arrays.size, Uint8Array);
       const profile = arrays.profile ? unpackTyped(arrays.profile, Uint8Array) : new Uint8Array(hi);
@@ -558,6 +561,11 @@ export function migrate(raw: unknown): SaveData {
   // saves follow no line and queuers standing in a lane attach on the first tick. The cohort slots gain the dwell state
   // (dwellMask, dwellX, dwellY, dwellWalk); without it a group is placed again and walks on from its route.
   if (save.version < 53) save.version = 53;
+  // Version 53 to 54: PX10 one passenger per journey. Cohort groups, members and the free list of the passenger store go.
+  if (save.version < 54) {
+    migrateJourneys54(save);
+    save.version = 54;
+  }
   return save as SaveData;
 }
 

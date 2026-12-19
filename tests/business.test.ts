@@ -15,7 +15,7 @@ import { buildTestAirport, buildTestControlRoom, buildTestTerminal, OPTIONS, own
 
 describe('service node data', () => {
   it('terminal service queue settings match the business data', () => {
-    expect(BUSINESS.terminal.service).toEqual({ cv: 0.4, queueDensityPerM2: 1, queueReachCells: 4, queueSlots: 32 });
+    expect(BUSINESS.terminal.service).toEqual({ cv: 0.4, queueDensityPerM2: 1, queueReachCells: 4, queueSlots: 128 });
   });
 
   it('every queue fixture has at least one server and a positive service time', () => {

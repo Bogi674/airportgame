@@ -22,14 +22,15 @@ type PaxCtor = { new (buffer: ArrayBuffer): PaxArray; BYTES_PER_ELEMENT: number 
 
 export interface PassengersSave {
   hi: number;
-  freeHead: number;
+  /** Free list head of saves before version 54, ignored. */
+  freeHead?: number;
   live: number;
   arrays: Record<string, string>;
 }
 
 /**
- * Individual passengers (PX6): a struct of arrays allocated once, with a free list. The group id of a passenger is its
- * cohort slot, and `member` its index in that cohort. Visiting passengers sit in a timer wheel of their own.
+ * Individual passengers (PX6): a struct of arrays allocated once. A passenger slot is the slot of its journey in the
+ * cohorts (PX10), so there is no free list. Visiting passengers sit in a timer wheel of their own.
  * Positions are in metres in the frame of their grid's logical cells (cell corner 0, 0 at the origin).
  */
 export class PassengerStore {
@@ -38,8 +39,6 @@ export class PassengerStore {
   seed = new Uint32Array(this.cap);
   need = new Uint16Array(this.cap * NEED_COUNT);
   sat = new Uint8Array(this.cap);
-  group = new Int32Array(this.cap).fill(-1);
-  member = new Uint8Array(this.cap);
   mode = new Uint8Array(this.cap);
   heading = new Uint8Array(this.cap);
   x = new Float32Array(this.cap);
@@ -80,12 +79,11 @@ export class PassengerStore {
   qs = new Float32Array(this.cap);
   /** Walk speed in m/s, 0 until the cohorts work it out. Derived from the seed and the profile, never saved. */
   speed = new Float32Array(this.cap);
-  /** Free list link and wheel link. */
+  /** Wheel link. */
   next = new Int32Array(this.cap);
   readonly wheelHead = new Int32Array(PAX_WHEEL).fill(-1);
-  /** One past the highest slot ever used, the head of the free list and the slots in use. */
+  /** One past the highest slot ever used and the slots in use. */
   hi = 0;
-  freeHead = -1;
   live = 0;
   private readonly xBits = new Uint32Array(this.x.buffer);
   private readonly gxBits = new Uint32Array(this.gx.buffer);
@@ -100,17 +98,10 @@ export class PassengerStore {
     return this.cap - this.live;
   }
 
-  /** A free slot for a member of group g, reset to no visit, or -1 when the store is full. */
-  alloc(g: number, member: number): number {
-    let p: number;
-    if (this.freeHead >= 0) {
-      p = this.freeHead;
-      this.freeHead = this.next[p]!;
-    } else if (this.hi < this.cap) p = this.hi++;
-    else return -1;
+  /** Takes slot p for a new passenger, reset to no visit. */
+  claim(p: number): void {
+    if (p >= this.hi) this.hi = p + 1;
     this.live++;
-    this.group[p] = g;
-    this.member[p] = member;
     this.mode[p] = PAX_MODE.Dwelling;
     this.visit[p] = VISIT.None;
     this.visitNeed[p] = 0;
@@ -125,16 +116,12 @@ export class PassengerStore {
     this.qs[p] = 0;
     this.speed[p] = 0;
     this.next[p] = -1;
-    return p;
   }
 
-  /** Returns a slot to the free list. The caller has taken it out of the wheel. */
-  free(p: number): void {
+  /** Gives a slot back. The caller has taken it out of the wheel. */
+  release(p: number): void {
     this.mode[p] = PAX_MODE.Free;
     this.visit[p] = VISIT.None;
-    this.group[p] = -1;
-    this.next[p] = this.freeHead;
-    this.freeHead = p;
     this.live--;
   }
 
@@ -171,7 +158,7 @@ export class PassengerStore {
 
   private slotArrays(): Record<string, PaxArray> {
     return {
-      seed: this.seed, sat: this.sat, group: this.group, member: this.member, mode: this.mode, heading: this.heading, x: this.x, y: this.y,
+      seed: this.seed, sat: this.sat, mode: this.mode, heading: this.heading, x: this.x, y: this.y,
       visit: this.visit, visitNeed: this.visitNeed, node: this.node, target: this.target, timer: this.timer, waitStart: this.waitStart,
       fromX: this.fromX, fromY: this.fromY, toX: this.toX, toY: this.toY, walkStart: this.walkStart, next: this.next,
       gx: this.gx, gy: this.gy, gHead: this.gHead, wx: this.wx, wy: this.wy, pgrid: this.pgrid, shown: this.shown, seat: this.seat,
@@ -185,14 +172,13 @@ export class PassengerStore {
     for (const k of Object.keys(slots)) arrays[k] = packTyped(slots[k]!.subarray(0, this.hi));
     arrays.need = packTyped(this.need.subarray(0, this.hi * NEED_COUNT));
     arrays.wheelHead = packTyped(this.wheelHead);
-    return { hi: this.hi, freeHead: this.freeHead, live: this.live, arrays };
+    return { hi: this.hi, live: this.live, arrays };
   }
 
   /** Restores the store. `undefined` gives an empty store. */
   loadState(s: PassengersSave | undefined): void {
     this.mode.fill(PAX_MODE.Free);
     this.visit.fill(VISIT.None);
-    this.group.fill(-1);
     this.wheelHead.fill(-1);
     this.pgrid.fill(-1);
     this.shown.fill(0);
@@ -202,12 +188,10 @@ export class PassengerStore {
     this.speed.fill(0);
     if (!s) {
       this.hi = 0;
-      this.freeHead = -1;
       this.live = 0;
       return;
     }
     this.hi = s.hi;
-    this.freeHead = s.freeHead;
     this.live = s.live;
     const slots = this.slotArrays();
     for (const k of Object.keys(slots)) {
@@ -227,19 +211,16 @@ export class PassengerStore {
     }
   }
 
-  /** Folds the store into a running hash. Free slots add only their free list link. */
+  /** Folds the store into a running hash. Free slots add nothing. */
   hash(h: number): number {
     let acc = foldU32(h, this.hi);
-    acc = foldU32(acc, this.freeHead);
     acc = foldU32(acc, this.live);
     for (let p = 0; p < this.hi; p++) {
-      acc = foldU32(acc, this.next[p]!);
       if (this.mode[p] === PAX_MODE.Free) continue;
+      acc = foldU32(acc, this.next[p]!);
       acc = foldU32(acc, this.seed[p]!);
       for (let k = 0; k < NEED_COUNT; k++) acc = foldU32(acc, this.need[p * NEED_COUNT + k]!);
       acc = foldU32(acc, this.sat[p]!);
-      acc = foldU32(acc, this.group[p]!);
-      acc = foldU32(acc, this.member[p]!);
       acc = foldU32(acc, this.mode[p]!);
       acc = foldU32(acc, this.heading[p]!);
       acc = foldU32(acc, this.xBits[p]!);

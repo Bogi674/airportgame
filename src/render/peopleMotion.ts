@@ -22,8 +22,8 @@ const CREW_SPEED = PROFILES.profiles.crew.walkSpeed;
  */
 export class PeopleMotion {
   /** Cohort id to index in the previous snapshot. Valid only where stamp equals gen. */
-  private readonly slot = new Int32Array(PROFILES.capacity);
-  private readonly stamp = new Int32Array(PROFILES.capacity);
+  private readonly slot = new Int32Array(PROFILES.passengers.capacity);
+  private readonly stamp = new Int32Array(PROFILES.passengers.capacity);
   private gen = 0;
   private prev: SnapshotViews | null = null;
   private prevTick = -1;

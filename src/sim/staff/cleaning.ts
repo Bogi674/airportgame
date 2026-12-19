@@ -135,7 +135,7 @@ export class Cleaning {
       else if (p.walkStart[c]! >= 0) cell = cellIndex(g, p.walkToX[c]!, p.walkToY[c]!);
       const r = cell >= 0 ? rooms.label[cell]! : -1;
       if (r < 0) continue;
-      rooms.dirt[r] = Math.min(rooms.full[r]!, rooms.dirt[r]! + p.size[c]! * add);
+      rooms.dirt[r] = Math.min(rooms.full[r]!, rooms.dirt[r]! + add);
     }
     let clean = 0;
     let area = 0;

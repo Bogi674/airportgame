@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import { BUSINESS, PROFILES } from '@data/index';
 import { Sim } from '@sim/sim';
+import { packTyped } from '@sim/save/pack';
 import { Stage, type Cohorts } from '@sim/cohorts/cohorts';
 import { PAX_MODE } from '@sim/cohorts/passengers';
 import { memberSeedOf } from '@sim/cohorts/traits';
@@ -72,9 +73,7 @@ describe('cohort store', () => {
     let live = 0;
     for (let c = 0; c < co.hi; c++) {
       if (co.stage[c] === Stage.Free || co.flight[c] !== f) continue;
-      expect(co.size[c]).toBeGreaterThanOrEqual(1);
-      expect(co.size[c]).toBeLessThanOrEqual(PROFILES.maxGroup);
-      sum += co.size[c];
+      sum += 1;
       live++;
     }
     expect(live).toBeGreaterThan(0);
@@ -82,6 +81,24 @@ describe('cohort store', () => {
     expect(co.generated).toBe(pax);
     expect(co.generated).toBe(co.active);
     expect(co.flActive[f]).toBe(pax);
+  });
+
+  it('each passenger is its own journey', () => {
+    const sim = terminalSim();
+    const f = scheduleWide(sim);
+    const co = sim.cohorts;
+    const n = sim.business.paxFor(f);
+    expect(n).toBeGreaterThanOrEqual(50);
+    const profiles = new Set<number>();
+    let count = 0;
+    for (let c = 0; c < co.hi; c++) {
+      if (co.stage[c] === Stage.Free || co.flight[c] !== f) continue;
+      profiles.add(co.profile[c]!);
+      count++;
+    }
+    expect(count).toBe(n);
+    expect(co.generated).toBe(n);
+    expect(profiles.size).toBeGreaterThanOrEqual(2);
   });
 
   it('without a terminal nothing is generated', () => {
@@ -650,8 +667,8 @@ function onLineSpot(sim: Sim, q: number): boolean {
 }
 
 /** Cohort of the passenger that entry i of the people sample shows. */
-function groupOf(sim: Sim, views: SnapshotViews, i: number): number {
-  return sim.cohorts.passengers.group[views.peopleId[i]!]!;
+function groupOf(_sim: Sim, views: SnapshotViews, i: number): number {
+  return views.peopleId[i]!;
 }
 
 /** Heading step of the passenger store as a unit vector in the grid frame. */
@@ -665,8 +682,8 @@ function membersOf(sim: Sim, id: number): number[] {
   const co = sim.cohorts;
   if (id >= co.paxBase) return [id - co.paxBase];
   const out: number[] = [];
-  for (let m = 0; m < co.size[id]!; m++) {
-    const q = co.paxOf(id, m);
+  for (let m = 0; m < 1; m++) {
+    const q = id;
     if (q >= 0) out.push(q);
   }
   return out;
@@ -926,7 +943,7 @@ describe('snapshot sample of cohort positions', () => {
       for (let i = 0; i < cohortEntries(views); i++) {
         if (views.peopleMode[i] !== PEOPLE_MODE.Seated) continue;
         const q = views.peopleId[i]!;
-        expect(sim.cohorts.stage[store.group[q]!]).toBe(Stage.Airside);
+        expect(sim.cohorts.stage[q]).toBe(Stage.Airside);
         // Each seated passenger sits on its own seat and no seat holds two.
         const seat = store.seat[q]!;
         expect(seat).toBeGreaterThanOrEqual(0);
@@ -1065,26 +1082,19 @@ describe('snapshot sample of cohort positions', () => {
 });
 
 describe('cohort members', () => {
-  it('group sizes follow the profile weights and members are seeded from the recipe seed', () => {
+  it('every cohort holds one passenger and members are seeded from the recipe seed', () => {
     const sim = terminalSim();
     for (let i = 0; i < 6; i++) scheduleLong(sim);
     const co = sim.cohorts;
     expect(co.hi).toBeGreaterThan(20);
-    const M = PROFILES.maxGroup;
     for (let c = 0; c < co.hi; c++) {
-      const key = PROFILE_KEYS[co.profile[c]!]!;
-      const weights = PROFILES.profiles[key].groupSize;
-      expect(co.size[c]).toBeLessThanOrEqual(M);
-      const cap = weights.reduce((last, w, k) => (w > 0 ? k + 1 : last), 1);
-      expect(co.size[c]).toBeLessThanOrEqual(cap);
       expect(co.satisfaction[c]).toBe(100);
       // A group spawns its passengers when it reaches the curb.
       expect(co.spawned(c)).toBe(false);
       expect(co.spawn(c)).toBe(true);
-      for (let i = 0; i < co.size[c]!; i++) {
-        const q = co.paxOf(c, i);
-        expect(co.passengers.group[q]).toBe(c);
-        expect(co.passengers.member[q]).toBe(i);
+      for (let i = 0; i < 1; i++) {
+        const q = c;
+        expect(q).toBe(c);
         expect(co.passengers.seed[q]).toBe(memberSeedOf(co.recipeSeed[c]!, i));
         expect(co.passengers.sat[q]).toBe(100);
       }
@@ -1119,13 +1129,14 @@ describe('cohort save of members', () => {
     for (const k of ['needTick', 'waitStart', 'pax']) delete data.cohorts.arrays[k];
     delete data.cohorts.passengers;
     data.version = 27;
+    data.cohorts.arrays.size = packTyped(new Uint8Array(a.cohorts.hi).fill(1));
     const b = new Sim(a.seed, OPTIONS);
     b.restore(data);
     expect(b.cohorts.hi).toBe(a.cohorts.hi);
     for (let c = 0; c < b.cohorts.hi; c++) {
       if (!b.cohorts.spawned(c)) continue;
-      for (let i = 0; i < b.cohorts.size[c]!; i++) {
-        expect(b.cohorts.passengers.seed[b.cohorts.paxOf(c, i)]).toBe(memberSeedOf(b.cohorts.recipeSeed[c]!, i));
+      for (let i = 0; i < 1; i++) {
+        expect(b.cohorts.passengers.seed[c]).toBe(memberSeedOf(b.cohorts.recipeSeed[c]!, i));
       }
     }
     for (let t = 0; t < 2000; t++) b.step();

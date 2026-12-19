@@ -55,7 +55,8 @@ function rig(): Rig {
   const queuers: number[] = [];
   const walkers: number[] = [];
   const add = (from: [number, number], to: [number, number], mode: number, i: number): number => {
-    const q = s.alloc(0, i);
+    const q = i;
+    s.claim(q);
     s.mode[q] = mode;
     s.x[q] = s.wx[q] = from[0];
     s.y[q] = s.wy[q] = from[1];
