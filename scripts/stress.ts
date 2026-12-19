@@ -30,6 +30,8 @@ interface Scenario {
   /** Turnaround length scale, higher keeps aircraft on stands longer. */
   turnScale?: number;
   standCode?: 'A' | 'B' | 'C';
+  /** Runway length of the test airport. Its parallel taxiway is as long, and a stand past the taxiway end has no route in. */
+  runwayLengthM?: number;
   ticks?: number;
   /** Aircraft that must be on the airport at once at some point. */
   minPeak?: number;
@@ -55,7 +57,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'medium', seed: 'STRESS-MEDIUM', stands: 20, perHour: 120, budgetMsPerTick: 4, paxTerminal: true },
   { name: 'large', seed: 'STRESS-LARGE', stands: 30, perHour: 240, budgetMsPerTick: 8 },
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
-  { name: 'baggage40', seed: 'STRESS-BAGGAGE', stands: 40, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
+  { name: 'baggage50', seed: 'STRESS-BAGGAGE', stands: 50, standCode: 'C', runwayLengthM: 3200, perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
   { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minPeople: 40_000, arrivals: { type: 'b777_300er', count: 150, gapTicks: 30, turnTicks: 14_000 } },
 ];
@@ -220,7 +222,7 @@ function runScenario(s: Scenario): Record<string, Stat> {
   sim.parcelOwner.fill(1);
   // Plenty of cash: the benchmark builds a big airport and is not about money.
   sim.cash = 500_000_000;
-  buildTestAirport(sim, { standsPerRow: s.stands, standCode: s.standCode });
+  buildTestAirport(sim, { standsPerRow: s.stands, standCode: s.standCode, runwayLengthM: s.runwayLengthM });
   if (s.bigTerminal) {
     buildBigTerminal(sim);
     console.log(walkGraphReport(sim));
