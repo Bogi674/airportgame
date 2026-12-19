@@ -34,7 +34,20 @@ function graphFields(wg: WalkGraph): unknown[] {
     Array.from(wg.nodeKind), Array.from(wg.nodeRoom),
     Array.from(wg.edgeStart), Array.from(wg.edgeTo), Array.from(wg.edgeLen), Array.from(wg.edgeMask),
     Array.from(wg.access.h), Array.from(wg.access.v),
+    Array.from(wg.nodePX), Array.from(wg.nodePY), Array.from(wg.nodeSink),
+    Array.from(wg.edgePoly), Array.from(wg.polyXY),
+    ['solid', bytesHash(wg.solid)], ['subs', bytesHash(wg.subs)], ['open', bytesHash(wg.open)], ['shut', bytesHash(wg.shut)],
+    ['fixture', bytesHash(wg.cellFixture)], ['sums', bytesHash(wg.sumShut), bytesHash(wg.sumV), bytesHash(wg.sumH)],
+    ['nav', bytesHash(wg.nav.kind), bytesHash(wg.nav.owner), bytesHash(wg.nav.lane), bytesHash(wg.nav.pass), bytesHash(wg.nav.cut)],
   ];
+}
+
+/** FNV-1a over the bytes of a typed array, so large arrays compare quickly with a field name beside them. */
+function bytesHash(a: ArrayBufferView): number {
+  const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i]!, 0x01000193) >>> 0;
+  return h;
 }
 
 /** Lays a run of 1 to 4 walls or doors on a vertical or horizontal line. Returns the bounds of the cells it touches. */

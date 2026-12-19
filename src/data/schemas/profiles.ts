@@ -37,6 +37,8 @@ export const profilesSchema = z
       stillM: z.number().positive(),
       fieldCache: z.number().int().positive(),
       fieldRadiusSubs: z.number().int().positive(),
+      wideFieldCache: z.number().int().positive(),
+      pocketSubs: z.number().int().positive(),
       laneRightM: z.number().nonnegative(),
       pairGapM: z.number().positive(),
       pairSideM: z.number().nonnegative(),

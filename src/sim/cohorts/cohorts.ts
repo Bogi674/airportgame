@@ -260,12 +260,14 @@ export function unmetPoints(level: number, need: number, factor: number): number
 
 /**
  * Line cells a desk keeps free for the group it serves: 1 while a desk serves, since that group stands on the first
- * cell, 0 at a transition fixture, whose served group walks through the fixture itself. The head of a drawn line sits
+ * cell. A transition fixture's served group walks through the fixture itself, one behind another, so it keeps the
+ * first cell free only while it serves two or more, whose last stand back on that cell. The head of a drawn line sits
  * on a desk front of its bank (PX5), so a desk keeps it free whether it serves or not.
  */
 function lineSkip(t: ServiceNodes, k: number): number {
   const through = t.passX0[k] !== t.passX1[k] || t.passY0[k] !== t.passY1[k];
-  return !through && (t.serving[k]! >= 0 || t.qLineDrawn[k] === 1) ? 1 : 0;
+  if (through) return t.serving[k]! >= 0 && t.servingSize[k]! > 1 ? 1 : 0;
+  return t.serving[k]! >= 0 || t.qLineDrawn[k] === 1 ? 1 : 0;
 }
 
 /**
@@ -424,12 +426,13 @@ export class Cohorts {
   private paxTrailTo = new Int32Array(PROFILES.passengers.capacity).fill(-1);
   /**
    * Per slot: the anchor cell and the mask of members at home that dwellGroup last placed the group for, so a group
-   * that stands still is not placed again. A mask of 0xff means placed otherwise since. Derived, never saved or hashed.
+   * that stands still is not placed again. A mask of 0xff means placed otherwise since. Saved with the slots since
+   * version 53, so a restored group stands where it stood and keeps waiting at the end of a walk; not hashed.
    */
   private dwellMask = new Uint8Array(this.cap).fill(0xff);
   private dwellX = new Int32Array(this.cap);
   private dwellY = new Int32Array(this.cap);
-  /** Per slot: walkStart of the walk whose end the group was last seen standing at, so arrived walkers skip the route. Derived. */
+  /** Per slot: walkStart of the walk whose end the group was last seen standing at, so arrived walkers skip the route. Saved like dwellMask. */
   private dwellWalk = new Int32Array(this.cap).fill(-1);
   /** Scratch for lineFront and spareCell. */
   private readonly front = new Float32Array(2);
@@ -810,11 +813,13 @@ export class Cohorts {
     let stale = this.sampleCacheVersion !== this.business.walkVersion || this.sampleCaches.length !== wgs.length;
     for (let g = 0; !stale && g < wgs.length; g++) stale = this.sampleCaches[g]!.sourceRow.length !== wgs[g]!.nodeCount;
     if (!stale) return;
+    // A fresh store or a restore has no caches yet, and its spots and seats are the saved ones.
+    const edited = this.sampleCacheVersion !== -1;
     this.sampleCaches = wgs.map((wg) => newSampleCache(wg));
     this.sampleCacheVersion = this.business.walkVersion;
     this.paxTrail.fill(-1, 0, this.passengers.hi);
-    // Spots and seats may have moved, so every group is placed again.
-    this.dwellMask.fill(0xff, 0, this.hi);
+    // After an edit spots and seats may have moved, so every group is placed again.
+    if (edited) this.dwellMask.fill(0xff, 0, this.hi);
     this.seats = this.business.grids.map((grid) => seatSpots(grid));
     this.seatHead = this.business.grids.map((grid) => new Int32Array(grid.w * grid.h).fill(-1));
     this.seatNext = this.seats.map((sp) => new Int32Array(sp.count).fill(-1));
@@ -1305,11 +1310,10 @@ export class Cohorts {
   private routeAt(g: number, wg: WalkGraph, q: number, from: number, to: number, s: number): number {
     const cache = this.sampleCaches[g];
     if (!cache || from < 0 || to < 0) return -1;
-    const grid = this.business.grids[g]!;
     const resume = this.paxTrail[q]! >= 0 && this.paxTrailAt[q]! <= s && this.paxTrailTo[q] === to;
     const r = resume
-      ? routePoint(wg, cache, this.paxTrail[q]!, this.paxTrailAt[q]!, to, s, this.route, AUD.Pax, grid)
-      : routePoint(wg, cache, from, 0, to, s, this.route, AUD.Pax, grid);
+      ? routePoint(wg, cache, this.paxTrail[q]!, this.paxTrailAt[q]!, to, s, this.route, AUD.Pax)
+      : routePoint(wg, cache, from, 0, to, s, this.route, AUD.Pax);
     if (r === 1) {
       this.paxTrail[q] = this.route[4]!;
       this.paxTrailAt[q] = this.route[5]!;
@@ -1461,7 +1465,7 @@ export class Cohorts {
     if (len === 0) return false;
     // Two passengers to a cell, wrapping past the last one.
     const i = tab[row + 1 + (Math.floor(o / 2) % len)]!;
-    return this.crowdAt(nav, t, last, o, ex + CROWD_SPIRAL[i]!, ey + CROWD_SPIRAL[i + 1]!);
+    return this.crowdAt(nav, t, k, last, o, ex + CROWD_SPIRAL[i]!, ey + CROWD_SPIRAL[i + 1]!);
   }
 
   /**
@@ -1479,13 +1483,21 @@ export class Cohorts {
   private queuedCount: Int32Array[] = [];
   private queuedTick = -1;
 
-  /** Writes the crowd spot o on cell (x, y) behind the line ending at slot `last`, as crowdSpot leaves it. */
-  private crowdAt(nav: NavGrid | undefined, t: ServiceNodes, last: number, o: number, x: number, y: number): boolean {
+  /**
+   * Writes the crowd spot o on cell (x, y) behind the line of node k ending at slot `last`, as crowdSpot leaves it. The
+   * crowds of neighbouring lines can reach the same cell, so the crowd of an odd node stands in the cell's lower half
+   * and that of an even node in its upper half.
+   */
+  private crowdAt(nav: NavGrid | undefined, t: ServiceNodes, k: number, last: number, o: number, x: number, y: number): boolean {
     let off = ((o & 1) === 1 ? 1 : -1) * MOTION.dwellPairM;
-    // A pair spot a passenger may not stand on moves to the cell centre.
-    if (nav && !navStandAt(nav, (x + 0.5) * TERMINAL_CELL_M + off, (y + 0.5) * TERMINAL_CELL_M)) off = 0;
+    let row = ((k & 1) === 1 ? 1 : -1) * MOTION.dwellPairM;
+    const cx = (x + 0.5) * TERMINAL_CELL_M;
+    const cy = (y + 0.5) * TERMINAL_CELL_M;
+    // A spot a passenger may not stand on moves to the middle row, then to the cell centre.
+    if (nav && !navStandAt(nav, cx + off, cy + row)) row = 0;
+    if (nav && !navStandAt(nav, cx + off, cy + row)) off = 0;
     this.route[0] = x + 0.5 + off / TERMINAL_CELL_M;
-    this.route[1] = y + 0.5;
+    this.route[1] = y + 0.5 + row / TERMINAL_CELL_M;
     this.route[2] = t.qLineX[last]! - x;
     this.route[3] = t.qLineY[last]! - y;
     return true;
@@ -1502,7 +1514,7 @@ export class Cohorts {
     // Node ids go stale on the tick of an edit, so walkers are reset on every tick and no edit is pending at a tick boundary.
     if (this.business.serviceVersion !== this.seenVersion) this.resetWalkers();
     // The navigation grids are current before turn() or any placement picks a spot, so a restored sim picks the same spots as one that ran on.
-    this.motion.sync(this.business.walkVersion, this.business.grids);
+    this.motion.sync(this.business.walkVersion, this.business.grids, this.business.walkGraphs);
     if (tick % STEP === 0) this.turn(tick);
     // Placed after the moves of the tick, so a group that just joined a queue stands in it.
     this.placeRound(tick);
@@ -2695,6 +2707,7 @@ export class Cohorts {
       flags: this.flags, building: this.building, next: this.next,
       walkFromX: this.walkFromX, walkFromY: this.walkFromY, walkToX: this.walkToX, walkToY: this.walkToY, walkStart: this.walkStart,
       needTick: this.needTick, waitStart: this.waitStart, serial: this.serial, born: this.born,
+      dwellMask: this.dwellMask, dwellX: this.dwellX, dwellY: this.dwellY, dwellWalk: this.dwellWalk,
     };
   }
 
@@ -2730,6 +2743,9 @@ export class Cohorts {
     this.queuedTick = -1;
     this.paxTrail.fill(-1);
     this.dwellMask.fill(0xff);
+    this.dwellX.fill(0);
+    this.dwellY.fill(0);
+    this.dwellWalk.fill(-1);
     this.pax.fill(-1);
     this.away.fill(0);
     this.passengers.loadState(s?.passengers);

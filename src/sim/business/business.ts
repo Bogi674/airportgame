@@ -862,7 +862,7 @@ export class Business {
     if (plan.cost > this.host.getCash()) return `insufficientFunds|cost=${plan.cost}`;
     if (plan.cost > 0) this.host.book('construction', -plan.cost);
     g.queueLines.push({ pts: pts.slice(), cost: plan.cost });
-    this.refreshQueueLines(g);
+    this.refreshQueueLines(g, [pts]);
     return null;
   }
 
@@ -874,13 +874,40 @@ export class Business {
     if (i < 0) return 'nothingThere';
     const [line] = g.queueLines.splice(i, 1);
     this.host.book('construction', line!.cost);
-    this.refreshQueueLines(g);
+    // The lines after it move down one index, and their lanes carry the index, so their cells change too.
+    this.refreshQueueLines(g, [line!.pts, ...g.queueLines.slice(i).map((q) => q.pts)]);
     return null;
   }
 
-  /** Lines change only where queues stand, not the walking graph (PX5 decision 9): the service table is rebuilt. */
-  private refreshQueueLines(g: TerminalGrid): void {
+  /** Brings the walking graph of grid index gi up to date over the cells under the lines `lines`, in grid meters. */
+  private lineWalk(gi: number, g: TerminalGrid, lines: readonly (readonly number[])[]): void {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const pts of lines) {
+      for (let k = 0; k + 1 < pts.length; k += 2) {
+        x0 = Math.min(x0, pts[k]!);
+        x1 = Math.max(x1, pts[k]!);
+        y0 = Math.min(y0, pts[k + 1]!);
+        y1 = Math.max(y1, pts[k + 1]!);
+      }
+    }
+    // The lane reaches half its width past the line, so one cell beyond covers it.
+    if (x0 <= x1) {
+      const c = TERMINAL_CELL_M;
+      this.walkGraphs[gi] = updateWalkGraph(this.walkGraphs[gi]!, g, Math.floor(x0 / c) - 1, Math.floor(y0 / c) - 1, Math.floor(x1 / c) + 1, Math.floor(y1 / c) + 1);
+    }
+  }
+
+  /**
+   * A line's lane closes its cells to every walk but its own queue (PX9), so the walking graph is brought up to date over
+   * the cells under the lines `lines` (grid meters), or rebuilt whole without them, then the service table is rebuilt.
+   */
+  private refreshQueueLines(g: TerminalGrid, lines?: readonly (readonly number[])[]): void {
     const gi = this.grids.indexOf(g);
+    if (!lines) this.walkGraphs[gi] = buildWalkGraph(g);
+    else this.lineWalk(gi, g, lines);
     this.serviceNodes[gi] = rebuildServiceNodes(this.serviceNodes[gi]!, g, this.walkGraphs[gi]!, this.closedCells(g));
     this.bumpTerminals();
     this.onGridEdited?.(g.id);

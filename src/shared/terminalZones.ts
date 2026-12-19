@@ -133,19 +133,24 @@ export function zoneAccess(g: TerminalGrid, blockProps = true): ZoneAccess {
       openFlow(g, acc, eff, t, cx, cy, cx + fx, cy + fy);
     }
   }
-  if (blockProps && (g.props.length > 0 || hasTravelator(g))) {
-    const blocked = walkBlockMask(g);
-    for (let c = 0; c < blocked.length; c++) {
-      if (blocked[c] === 0) continue;
-      const x = c % W;
-      const y = (c - x) / W;
-      acc.v[y * (W + 1) + x] = 0;
-      acc.v[y * (W + 1) + x + 1] = 0;
-      acc.h[c] = 0;
-      acc.h[c + W] = 0;
-    }
-  }
+  if (blockProps) blockPropEdges(g, acc);
   return acc;
+}
+
+/** Closes every edge of the cells that props block or a travelator covers, in place: zoneAccess with blockProps. */
+export function blockPropEdges(g: TerminalGrid, acc: ZoneAccess): void {
+  if (g.props.length === 0 && !hasTravelator(g)) return;
+  const W = g.w;
+  const blocked = walkBlockMask(g);
+  for (let c = 0; c < blocked.length; c++) {
+    if (blocked[c] === 0) continue;
+    const x = c % W;
+    const y = (c - x) / W;
+    acc.v[y * (W + 1) + x] = 0;
+    acc.v[y * (W + 1) + x + 1] = 0;
+    acc.h[c] = 0;
+    acc.h[c + W] = 0;
+  }
 }
 
 /** Mask of an edge between two floored cells from its wall and their effective zones, before transitions. */

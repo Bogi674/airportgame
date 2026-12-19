@@ -227,13 +227,12 @@ describe('walking on the navigation grid', () => {
     for (const q of run.ids) expect(gap(run.s, q), `walker ${q}`).toBeLessThan(0.2);
   });
 
-  it('keeps a walker moving toward its goal when the only detour around a wall leaves the field window', () => {
+  it('walks round the end of a wall when the only detour leaves the span of the goal field', () => {
+    // The wall ends 60 m east of the walker, past the 32 m span around the goal, so only the field over the whole grid leads round it.
     const g = grid(60, 60);
     for (let x = 0; x < 55; x++) wall(g, true, x, 20, 1);
-    const start = 30.25;
-    const run = simulate(g, [{ from: [50.25, start], to: [50.25, 50.25] }], () => undefined, 600);
+    const run = simulate(g, [{ from: [50.25, 30.25], to: [50.25, 50.25] }], () => undefined, 2400);
     const q = run.ids[0]!;
-    expect(run.s.y[q]!).toBeGreaterThan(start + 5);
-    expect(run.s.y[q]!).toBeLessThan(40);
+    expect(Math.hypot(run.s.x[q]! - 50.25, run.s.y[q]! - 50.25)).toBeLessThan(1);
   });
 });

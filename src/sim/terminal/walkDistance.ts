@@ -123,7 +123,18 @@ function siftDown(cache: WalkCache, i: number, size: number): void {
  * Fills row from the Dijkstra distances out of source, over the edges of the CSR (start, to, len, mask) that the
  * audience may take. Over the forward edges the row is the distance from source, over the reverse edges the distance to it.
  */
-function fillRow(n: number, start: Int32Array, to: Int32Array, len: Float32Array, mask: Uint8Array, cache: WalkCache, aud: number, source: number, row: number): void {
+function fillRow(
+  n: number,
+  start: Int32Array,
+  to: Int32Array,
+  len: Float32Array,
+  mask: Uint8Array,
+  sink: Uint8Array,
+  cache: WalkCache,
+  aud: number,
+  source: number,
+  row: number,
+): void {
   const dist = cache.dist;
   const pos = cache.heapPos;
   dist.fill(Infinity);
@@ -140,6 +151,8 @@ function fillRow(n: number, start: Int32Array, to: Int32Array, len: Float32Array
       cache.heap[0] = cache.heap[size]!;
       siftDown(cache, 0, size);
     }
+    // A sink (a desk) ends or starts a walk but is never walked through.
+    if (u !== source && sink[u] === 1) continue;
     const du = dist[u]!;
     for (let e = start[u]!; e < start[u + 1]!; e++) {
       // Edges this audience may not take, such as a staff door for passengers or the wrong way through a transition, are not in the layer.
@@ -163,7 +176,17 @@ function fillRow(n: number, start: Int32Array, to: Int32Array, len: Float32Array
 }
 
 /** The row that holds the distances from source over the CSR arrays (start, to, len, mask), filling it first when it is not cached. */
-function rowFor(n: number, start: Int32Array, to: Int32Array, len: Float32Array, mask: Uint8Array, cache: WalkCache, aud: number, source: number): number {
+function rowFor(
+  n: number,
+  start: Int32Array,
+  to: Int32Array,
+  len: Float32Array,
+  mask: Uint8Array,
+  sink: Uint8Array,
+  cache: WalkCache,
+  aud: number,
+  source: number,
+): number {
   let row = cache.sourceRow[source]!;
   if (row < 0) {
     row = cache.rowSource.indexOf(-1);
@@ -176,7 +199,7 @@ function rowFor(n: number, start: Int32Array, to: Int32Array, len: Float32Array,
     }
     cache.rowSource[row] = source;
     cache.sourceRow[source] = row;
-    fillRow(n, start, to, len, mask, cache, aud, source, row);
+    fillRow(n, start, to, len, mask, sink, cache, aud, source, row);
   }
   cache.rowStamp[row] = ++cache.clock;
   return row;
@@ -189,7 +212,7 @@ function rowFor(n: number, start: Int32Array, to: Int32Array, len: Float32Array,
  */
 export function distanceRowIn(wg: WalkGraph, cache: SampleCache, target: number, aud: number = AUD.Pax): number {
   if (!Number.isInteger(target) || target < 0 || target >= wg.nodeCount) return -1;
-  return rowFor(wg.nodeCount, cache.revStart, cache.revFrom, cache.revLen, cache.revMask, cache, aud, target) * wg.nodeCount;
+  return rowFor(wg.nodeCount, cache.revStart, cache.revFrom, cache.revLen, cache.revMask, wg.nodeSink, cache, aud, target) * wg.nodeCount;
 }
 
 /**
@@ -202,8 +225,10 @@ export function nextEdge(wg: WalkGraph, rows: Float32Array, base: number, u: num
   let bestCost = Infinity;
   for (let e = wg.edgeStart[u]!; e < wg.edgeStart[u + 1]!; e++) {
     if ((wg.edgeMask[e]! & aud) === 0) continue;
-    const dv = rows[base + wg.edgeTo[e]!]!;
-    if (!(dv < du)) continue;
+    const v = wg.edgeTo[e]!;
+    const dv = rows[base + v]!;
+    // A sink is a step only as the target itself, at distance 0.
+    if (!(dv < du) || (dv > 0 && wg.nodeSink[v] === 1)) continue;
     const cost = wg.edgeLen[e]! + dv;
     if (cost < bestCost) {
       bestCost = cost;
@@ -224,18 +249,33 @@ export function walkDistance(wg: WalkGraph, from: number, to: number, aud: numbe
   if (from === to) return 0;
   // Any audience other than staff uses the passenger rows, so callers pass AUD.Pax or AUD.Staff only.
   const cache = aud === AUD.Staff ? wg.staffCache : wg.cache;
-  const row = rowFor(n, wg.edgeStart, wg.edgeTo, wg.edgeLen, wg.edgeMask, cache, aud, from);
+  const row = rowFor(n, wg.edgeStart, wg.edgeTo, wg.edgeLen, wg.edgeMask, wg.nodeSink, cache, aud, from);
   return cache.rows[row * n + to]!;
 }
 
+const NEAR_DX = Int8Array.of(-1, 1, 0, 0);
+const NEAR_DY = Int8Array.of(0, 0, -1, 1);
+
 /**
  * Walk node that a person in array cell cell walks from: the cell's own node, or the node of its lattice
- * group. -1 when the cell is outside the grid or has no floor.
+ * group, or for a solid cell the group of an open neighbour. -1 when the cell is outside the grid, has no floor or no such neighbour.
  */
 export function nearestNode(wg: WalkGraph, cell: number): number {
   if (!Number.isInteger(cell) || cell < 0 || cell >= wg.cellMain.length) return -1;
-  const main = wg.cellMain[cell]!;
-  if (main < 0) return -1;
   const own = wg.cellNode[cell]!;
-  return own >= 0 ? own : wg.cellNode[main]!;
+  if (own >= 0) return own;
+  const main = wg.cellMain[cell]!;
+  if (main >= 0) return wg.cellNode[main]!;
+  if (wg.solid[cell] !== 1) return -1;
+  // A solid cell (a seat, a lane, a desk's tail) walks from the group of its first open neighbour in -x, +x, -y, +y order.
+  const x = cell % wg.w;
+  const y = (cell - x) / wg.w;
+  for (let d = 0; d < 4; d++) {
+    const nx = x + NEAR_DX[d]!;
+    const ny = y + NEAR_DY[d]!;
+    if (nx < 0 || ny < 0 || nx >= wg.w || ny >= wg.h) continue;
+    const m = wg.cellMain[ny * wg.w + nx]!;
+    if (m >= 0) return wg.cellNode[m]!;
+  }
+  return -1;
 }

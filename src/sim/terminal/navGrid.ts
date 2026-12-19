@@ -1,5 +1,5 @@
 import { BUSINESS } from '@data/index';
-import { FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
+import { FIXTURE_FOOTPRINT, FIXTURE_KEYS, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { fixtureWalkRects } from '@shared/fixtureKit';
 import { DOOR_WALL, OPENING_WALL, openingClearM, openingSpan } from '@shared/openings';
 import { PROP_STEP_M, blocks, propRect } from '@shared/props';
@@ -62,8 +62,11 @@ function segDist2(x: number, y: number, ax: number, ay: number, bx: number, by: 
   return px * px + py * py;
 }
 
+/** Longest side of any fixture footprint, in cells: how far a fixture's cells reach from its anchor. */
+const FIXTURE_REACH = Math.max(...Object.values(FIXTURE_FOOTPRINT).flat(2));
+
 /** Builds the navigation grid of a terminal grid. Deterministic: fixtures, props and lines in list order. */
-export function buildNavGrid(g: TerminalGrid): NavGrid {
+export function buildNavGrid(g: TerminalGrid, access: ZoneAccess = zoneAccess(g, false)): NavGrid {
   const w = g.w * NAV_SUB;
   const h = g.h * NAV_SUB;
   const n: NavGrid = {
@@ -74,18 +77,44 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
     kind: new Uint8Array(w * h),
     owner: new Int32Array(w * h).fill(-1),
     lane: new Int16Array(w * h).fill(-1),
-    access: zoneAccess(g, false),
+    access,
     pass: new Uint8Array(w * h),
     cut: new Uint8Array(w * h),
   };
+  stampNav(n, g, 0, 0, g.w - 1, g.h - 1);
+  return n;
+}
+
+/**
+ * Brings n up to date after an edit of the grid's array cells from (cx0, cy0) to (cx1, cy1), inclusive, and any zone
+ * access change: the sub cells of those cells are stamped again and the access table is taken, the table zoneAccess
+ * builds without prop blocking. The result equals a fresh build. The grid must not have grown since n was built.
+ */
+export function updateNavGrid(n: NavGrid, g: TerminalGrid, cx0: number, cy0: number, cx1: number, cy1: number, access: ZoneAccess = zoneAccess(g, false)): void {
+  n.access = access;
+  stampNav(n, g, Math.max(0, cx0), Math.max(0, cy0), Math.min(g.w - 1, cx1), Math.min(g.h - 1, cy1));
+}
+
+/** Stamps the sub cells of array cells (cx0, cy0) to (cx1, cy1), inclusive, from the grid, then their steps. */
+function stampNav(n: NavGrid, g: TerminalGrid, cx0: number, cy0: number, cx1: number, cy1: number): void {
+  const { w, h } = n;
+  // The region in array sub cells, end exclusive.
+  const rx0 = cx0 * NAV_SUB;
+  const ry0 = cy0 * NAV_SUB;
+  const rx1 = (cx1 + 1) * NAV_SUB;
+  const ry1 = (cy1 + 1) * NAV_SUB;
+  for (let sy = ry0; sy < ry1; sy++) {
+    n.kind.fill(NAV.Open, sy * w + rx0, sy * w + rx1);
+    n.owner.fill(-1, sy * w + rx0, sy * w + rx1);
+    n.lane.fill(-1, sy * w + rx0, sy * w + rx1);
+    n.cut.fill(0, sy * w + rx0, sy * w + rx1);
+  }
 
   // (a) No floor is hard.
-  for (let c = 0; c < g.floor.length; c++) {
-    if (g.floor[c]! > 0) continue;
-    const cx = c % g.w;
-    const cy = (c - cx) / g.w;
-    for (let j = 0; j < NAV_SUB; j++) {
-      for (let i = 0; i < NAV_SUB; i++) n.kind[(cy * NAV_SUB + j) * w + cx * NAV_SUB + i] = NAV.Hard;
+  for (let cy = cy0; cy <= cy1; cy++) {
+    for (let cx = cx0; cx <= cx1; cx++) {
+      if (g.floor[cy * g.w + cx]! > 0) continue;
+      for (let j = 0; j < NAV_SUB; j++) n.kind.fill(NAV.Hard, (cy * NAV_SUB + j) * w + cx * NAV_SUB, (cy * NAV_SUB + j) * w + (cx + 1) * NAV_SUB);
     }
   }
 
@@ -95,8 +124,8 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
     if (!blocks(p)) continue;
     const r = propRect(p);
     if (!r) continue;
-    for (let sy = Math.max(r.sy0 - n.y0, 0); sy < Math.min(r.sy1 - n.y0, h); sy++) {
-      for (let sx = Math.max(r.sx0 - n.x0, 0); sx < Math.min(r.sx1 - n.x0, w); sx++) {
+    for (let sy = Math.max(r.sy0 - n.y0, ry0); sy < Math.min(r.sy1 - n.y0, ry1); sy++) {
+      for (let sx = Math.max(r.sx0 - n.x0, rx0); sx < Math.min(r.sx1 - n.x0, rx1); sx++) {
         const s = sy * w + sx;
         if (n.kind[s] !== NAV.Open) continue;
         n.kind[s] = NAV.Prop;
@@ -106,27 +135,32 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
   }
 
   // (c) Fixture bodies are hard, seats are goals, walk masks reopen their lanes. Fixtures win over props.
-  for (let a = 0; a < g.fixture.length; a++) {
-    if (g.fixture[a] === 0 || g.fixtureRot[a]! >= TAIL_ROT) continue;
-    const body = g.fixture[a] === SEATING_ID ? NAV.Prop : NAV.Hard;
-    const rects = fixtureWalkRects(g, a);
-    for (const c of fixtureCells(g, a)) {
-      const cx = c % g.w;
-      const cy = (c - cx) / g.w;
-      for (let j = 0; j < NAV_SUB; j++) {
-        for (let i = 0; i < NAV_SUB; i++) {
-          const sx = cx * NAV_SUB + i;
-          const sy = cy * NAV_SUB + j;
-          const s = sy * w + sx;
-          n.kind[s] = body;
-          n.owner[s] = body === NAV.Prop ? a : -1;
-          const mx = (sx + n.x0 + 0.5) * PROP_STEP_M;
-          const my = (sy + n.y0 + 0.5) * PROP_STEP_M;
-          for (const r of rects) {
-            if (mx > r.x0 && mx < r.x1 && my > r.y0 && my < r.y1) {
-              n.kind[s] = NAV.Open;
-              n.owner[s] = a;
-              break;
+  for (let ay = Math.max(0, cy0 - FIXTURE_REACH); ay <= Math.min(g.h - 1, cy1 + FIXTURE_REACH); ay++) {
+    for (let ax = Math.max(0, cx0 - FIXTURE_REACH); ax <= Math.min(g.w - 1, cx1 + FIXTURE_REACH); ax++) {
+      const a = ay * g.w + ax;
+      if (g.fixture[a] === 0 || g.fixtureRot[a]! >= TAIL_ROT) continue;
+      const body = g.fixture[a] === SEATING_ID ? NAV.Prop : NAV.Hard;
+      let rects: ReturnType<typeof fixtureWalkRects> | null = null;
+      for (const c of fixtureCells(g, a)) {
+        const cx = c % g.w;
+        const cy = (c - cx) / g.w;
+        if (cx < cx0 || cy < cy0 || cx > cx1 || cy > cy1) continue;
+        rects ??= fixtureWalkRects(g, a);
+        for (let j = 0; j < NAV_SUB; j++) {
+          for (let i = 0; i < NAV_SUB; i++) {
+            const sx = cx * NAV_SUB + i;
+            const sy = cy * NAV_SUB + j;
+            const s = sy * w + sx;
+            n.kind[s] = body;
+            n.owner[s] = body === NAV.Prop ? a : -1;
+            const mx = (sx + n.x0 + 0.5) * PROP_STEP_M;
+            const my = (sy + n.y0 + 0.5) * PROP_STEP_M;
+            for (const r of rects) {
+              if (mx > r.x0 && mx < r.x1 && my > r.y0 && my < r.y1) {
+                n.kind[s] = NAV.Open;
+                n.owner[s] = a;
+                break;
+              }
             }
           }
         }
@@ -142,10 +176,10 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
       const ay = pts[k - 1]!;
       const bx = pts[k]!;
       const by = pts[k + 1]!;
-      const sx0 = Math.max(Math.floor((Math.min(ax, bx) - LANE_HALF_M) / PROP_STEP_M) - n.x0, 0);
-      const sx1 = Math.min(Math.ceil((Math.max(ax, bx) + LANE_HALF_M) / PROP_STEP_M) - n.x0, w - 1);
-      const sy0 = Math.max(Math.floor((Math.min(ay, by) - LANE_HALF_M) / PROP_STEP_M) - n.y0, 0);
-      const sy1 = Math.min(Math.ceil((Math.max(ay, by) + LANE_HALF_M) / PROP_STEP_M) - n.y0, h - 1);
+      const sx0 = Math.max(Math.floor((Math.min(ax, bx) - LANE_HALF_M) / PROP_STEP_M) - n.x0, rx0);
+      const sx1 = Math.min(Math.ceil((Math.max(ax, bx) + LANE_HALF_M) / PROP_STEP_M) - n.x0, rx1 - 1);
+      const sy0 = Math.max(Math.floor((Math.min(ay, by) - LANE_HALF_M) / PROP_STEP_M) - n.y0, ry0);
+      const sy1 = Math.min(Math.ceil((Math.max(ay, by) + LANE_HALF_M) / PROP_STEP_M) - n.y0, ry1 - 1);
       for (let sy = sy0; sy <= sy1; sy++) {
         for (let sx = sx0; sx <= sx1; sx++) {
           const s = sy * w + sx;
@@ -157,6 +191,7 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
       }
     }
   }
+
   // (e) Door frames: only the sub cells whose centre lies within half the clear width of the opening's middle pass.
   for (const o of g.openings) {
     if (DOOR_WALL[OPENING_WALL[o.kind]!] !== 1) continue;
@@ -175,19 +210,22 @@ export function buildNavGrid(g: TerminalGrid): NavGrid {
       const ay = (o.h === 1 ? edge - 1 : a) - n.y0;
       const bx = (o.h === 1 ? a : edge) - n.x0;
       const by = (o.h === 1 ? edge : a) - n.y0;
-      if (ax >= 0 && ay >= 0 && ax < w && ay < h) n.cut[ay * w + ax] = n.cut[ay * w + ax]! | (1 << dPlus);
-      if (bx >= 0 && by >= 0 && bx < w && by < h) n.cut[by * w + bx] = n.cut[by * w + bx]! | (1 << (dPlus ^ 1));
+      if (ax >= rx0 && ay >= ry0 && ax < rx1 && ay < ry1) n.cut[ay * w + ax] = n.cut[ay * w + ax]! | (1 << dPlus);
+      if (bx >= rx0 && by >= ry0 && bx < rx1 && by < ry1) n.cut[by * w + bx] = n.cut[by * w + bx]! | (1 << (dPlus ^ 1));
     }
   }
-  rebuildNavPass(n, g);
-  return n;
+  // The steps of the region and of the sub cells beside it, which step into it.
+  rebuildNavPass(n, g, Math.max(0, rx0 - 1), Math.max(0, ry0 - 1), Math.min(w, rx1 + 1), Math.min(h, ry1 + 1));
 }
 
-/** Recomputes the pass table of n from its kind, lane and access arrays. Run after any edit of those arrays. */
-export function rebuildNavPass(n: NavGrid, g: TerminalGrid): void {
+/**
+ * Recomputes the pass table of n from its kind, lane, cut and access arrays, for array sub cells x0 to x1 - 1 and y0
+ * to y1 - 1, the whole grid by default. Run after any edit of those arrays.
+ */
+export function rebuildNavPass(n: NavGrid, g: TerminalGrid, x0 = 0, y0 = 0, x1 = n.w, y1 = n.h): void {
   const { w, h } = n;
-  for (let sy = 0; sy < h; sy++) {
-    for (let sx = 0; sx < w; sx++) {
+  for (let sy = y0; sy < y1; sy++) {
+    for (let sx = x0; sx < x1; sx++) {
       const cx = Math.floor(sx / NAV_SUB);
       const cy = Math.floor(sy / NAV_SUB);
       let bits = 0;

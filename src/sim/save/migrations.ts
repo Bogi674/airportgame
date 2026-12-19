@@ -555,7 +555,8 @@ export function migrate(raw: unknown): SaveData {
   // and a seat per passenger; PassengerStore.loadState takes the goal and the waypoint from the saved position.
   if (save.version < 52) save.version = 52;
   // Version 52 to 53: PX9 queue lane following. The store gains a lane index and an arc position per passenger; older
-  // saves follow no line and queuers standing in a lane attach on the first tick.
+  // saves follow no line and queuers standing in a lane attach on the first tick. The cohort slots gain the dwell state
+  // (dwellMask, dwellX, dwellY, dwellWalk); without it a group is placed again and walks on from its route.
   if (save.version < 53) save.version = 53;
   return save as SaveData;
 }
