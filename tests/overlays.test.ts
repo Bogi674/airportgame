@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import type { Sim } from '@sim/sim';
-import { Stage, type Cohorts } from '@sim/cohorts/cohorts';
+import { Stage, type Journeys } from '@sim/passengers/journeys';
 import { buildOverlayData, emptyOverlay, OVERLAY_MAX, type OverlayData } from '@sim/terminal/overlays';
 import { serviceWait } from '@sim/terminal/serviceNodes';
 import { FIXTURE_KEYS } from '@shared/business';
@@ -21,13 +21,13 @@ function terminalSim(seed?: string): Sim {
 }
 
 /** People of grid index 0 that are inside the terminal, every stage but curb, boarded and missed. */
-function peopleInside(co: Cohorts): number {
+function peopleInside(co: Journeys): number {
   let n = 0;
   for (let c = 0; c < co.hi; c++) {
     const st = co.stage[c];
     if (co.building[c] !== 0) continue;
     if (st === Stage.Free || st === Stage.Curb || st === Stage.Boarded || st === Stage.Missed) continue;
-    n += co.size[c]!;
+    n += 1;
   }
   return n;
 }
@@ -42,7 +42,7 @@ function densitySum(out: OverlayData): number {
 function stepToMidJourney(sim: Sim, maxTicks: number): boolean {
   for (let t = 0; t < maxTicks; t++) {
     sim.step();
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let queued = 0;
     let walking = 0;
     for (let c = 0; c < co.hi; c++) {
@@ -63,22 +63,22 @@ function freshOverlay(): OverlayData {
 }
 
 describe('terminal overlays', () => {
-  it('density sums to the people inside, with walking cohorts counted', () => {
+  it('density sums to the people inside, with walking journeys counted', () => {
     const sim = terminalSim('GOLDEN-0010');
     expect(stepToMidJourney(sim, 6000)).toBe(true);
     const out = freshOverlay();
     for (let round = 0; round < 3; round++) {
-      sim.business.overlayData(0, sim.tick, out, sim.cohorts);
-      expect(densitySum(out)).toBe(peopleInside(sim.cohorts));
+      sim.business.overlayData(0, sim.tick, out, sim.journeys);
+      expect(densitySum(out)).toBe(peopleInside(sim.journeys));
       for (let t = 0; t < 1500; t++) sim.step();
     }
-    expect(peopleInside(sim.cohorts)).toBeGreaterThan(0);
+    expect(peopleInside(sim.journeys)).toBeGreaterThan(0);
   });
 
   it('queue and wait per node equal queueLen and serviceWait', () => {
     const sim = terminalSim('GOLDEN-0010');
     expect(stepToMidJourney(sim, 6000)).toBe(true);
-    const out = sim.business.overlayData(0, sim.tick, freshOverlay(), sim.cohorts);
+    const out = sim.business.overlayData(0, sim.tick, freshOverlay(), sim.journeys);
     const sn = sim.business.serviceTable(sim.business.grids[0]!.id)!;
     expect(out.nodeQueue.length).toBe(sn.count);
     for (let k = 0; k < sn.count; k++) {
@@ -90,7 +90,7 @@ describe('terminal overlays', () => {
   it('gate distance equals the walking distance from the curb, and an unreachable gate gives the marker', () => {
     const sim = terminalSim('GOLDEN-0010');
     const grid = sim.business.grids[0]!;
-    const out = sim.business.overlayData(0, sim.tick, freshOverlay(), sim.cohorts);
+    const out = sim.business.overlayData(0, sim.tick, freshOverlay(), sim.journeys);
     const sn = sim.business.serviceTable(grid.id)!;
     const curb = sim.business.curbNode(0);
     let gi = 0;
@@ -108,7 +108,7 @@ describe('terminal overlays', () => {
       grid.id,
       grid,
       sn,
-      sim.cohorts,
+      sim.journeys,
       { curbNode: () => 0, nearestNode: () => 0, walkDistance: () => Infinity },
       sim.tick,
     );
@@ -122,7 +122,7 @@ describe('terminal overlays', () => {
     for (let t = 0; t < 2000; t++) {
       plain.step();
       read.step();
-      if (t % 600 === 0) read.business.overlayData(0, read.tick, out, read.cohorts);
+      if (t % 600 === 0) read.business.overlayData(0, read.tick, out, read.journeys);
     }
     expect(read.stateHash()).toBe(plain.stateHash());
   });

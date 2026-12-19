@@ -1,12 +1,15 @@
-import { PROFILES } from '@data/index';
 import { NEED_COUNT, NEED_KEYS } from '@data/schemas/needs';
-import { Stage } from '../cohorts/cohorts';
-import { PAX_MODE, PAX_STEP, PAX_WHEEL, VISIT, type PassengersSave } from '../cohorts/passengers';
-import { TRAIT_COUNT, needRatePerTick, writeTraits } from '../cohorts/traits';
-import type { ServiceSave } from '../terminal/serviceNodes';
+import { Stage } from '../passengers/journeys';
+import { PAX_MODE, PAX_STEP, PAX_WHEEL, VISIT, type PassengersSave } from '../passengers/passengers';
+import { TRAIT_COUNT, needRatePerTick, writeTraits } from '../passengers/traits';
+import type { LegacyServiceSave } from './legacyService';
 import { packTyped, unpackTyped } from './pack';
 
-const M = PROFILES.maxGroup;
+/** Member block size of saves before version 54, frozen. */
+const OLD_MAX_GROUP = 6;
+const M = OLD_MAX_GROUP;
+/** Cohort capacity of saves before version 54, frozen. */
+const OLD_COHORT_CAP = 200000;
 /** The flag bit of a sub cohort before version 49. */
 const OLD_FLAG_SUB = 1;
 const NEED_SHOP = NEED_KEYS.indexOf('shop');
@@ -268,8 +271,8 @@ function unlinkCohort(wheelHead: Int32Array, next: Int32Array, timer: Int32Array
  * slot or the evicted entry names that passenger, and a queued entry shrinks to one person.
  */
 function retargetQueues(business: unknown, taker: Map<number, number>): void {
-  const tables = (business as { service?: ServiceSave[] } | undefined)?.service ?? [];
-  const base = PROFILES.capacity;
+  const tables = (business as { service?: LegacyServiceSave[] } | undefined)?.service ?? [];
+  const base = OLD_COHORT_CAP;
   for (const sn of tables) {
     const qCohort = unpackTyped(sn.qCohort, Int32Array);
     const qSize = unpackTyped(sn.qSize, Int32Array);

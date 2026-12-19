@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import { ARRIVALS } from '@data/index';
 import { Sim } from '@sim/sim';
-import { Stage, arrivalStage } from '@sim/cohorts/cohorts';
+import { Stage, arrivalStage } from '@sim/passengers/journeys';
 import { buildServiceNodes } from '@sim/terminal/serviceNodes';
 import { FIXTURE_KEYS } from '@shared/business';
 import { buildArrivalTerminal, buildTestAirport, OPTIONS, ownedSim, run } from './helpers';
@@ -32,7 +32,7 @@ function dockRoute(sim: Sim, international: boolean): void {
 
 /** Stages each arrival slot passed through, in order, until no arrival is active. */
 function stageSequences(sim: Sim, ticks: number, each?: () => void): number[][] {
-  const co = sim.cohorts;
+  const co = sim.journeys;
   const seq: number[][] = Array.from({ length: co.cap }, () => []);
   for (let t = 0; t < ticks && co.arrActive > 0; t++) {
     sim.step();
@@ -70,7 +70,7 @@ describe('security exit queue (T80)', () => {
     }
     expect(domestic).toBeGreaterThan(0);
     expect(longest).toBeGreaterThan(0);
-    expect(sim.cohorts.arrExited).toBe(sim.cohorts.arrGenerated);
+    expect(sim.journeys.arrExited).toBe(sim.journeys.arrGenerated);
   }, 30000);
 
   it('international arrivals pass immigration and never the security exit', () => {
@@ -81,7 +81,7 @@ describe('security exit queue (T80)', () => {
       expect(list).not.toContain(Stage.SecExit);
       expect(list).not.toContain(Stage.ToSecExit);
     }
-    expect(sim.cohorts.arrExited).toBe(sim.cohorts.arrGenerated);
+    expect(sim.journeys.arrExited).toBe(sim.journeys.arrGenerated);
   }, 30000);
 
   it('takes the service time of the exit level from the data', () => {
@@ -107,7 +107,7 @@ describe('security exit queue (T80)', () => {
     const b = arrivalHall('EXIT-0001');
     dockRoute(a, false);
     dockRoute(b, false);
-    const co = a.cohorts;
+    const co = a.journeys;
     let queued = false;
     for (let t = 0; t < 20000 && !queued; t++) {
       a.step();
@@ -127,10 +127,10 @@ describe('security exit queue (T80)', () => {
     expect(r.stateHash()).toBe(a.stateHash());
   }, 60000);
 
-  it('sends a queued cohort back to ToSecExit when the exit is removed, and it still leaves the terminal', () => {
+  it('sends a queued journey back to ToSecExit when the exit is removed, and it still leaves the terminal', () => {
     const sim = arrivalHall();
     dockRoute(sim, false);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let c = -1;
     for (let t = 0; t < 20000 && c < 0; t++) {
       sim.step();

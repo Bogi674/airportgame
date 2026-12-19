@@ -9,7 +9,7 @@ export const SNAPSHOT_AIRCRAFT_CAPACITY = 256;
 export const SNAPSHOT_PEOPLE_CAPACITY = 20000;
 /** A people entry with a profile byte at or above this is one staff member of role profile minus the base (T68). Layout unchanged. */
 export const STAFF_PROFILE_BASE = 32;
-/** People ids of staff entries start here, above every cohort slot. */
+/** People ids of staff entries start here, above every journey slot. */
 export const STAFF_ID_BASE = 1 << 30;
 /** Heading steps in a full turn, for people groups and anything else that snaps to a heading byte. */
 export const HEADING_STEPS = 256;
@@ -48,11 +48,11 @@ export interface SnapshotViews {
   peopleY: Float32Array;
   peopleProfile: Uint8Array;
   peopleSize: Uint8Array;
-  /** Cohort recipe seed, picks the person's look so the same cohort always draws the same way. */
+  /** Journey recipe seed, picks the person's look so the same journey always draws the same way. */
   peopleSeed: Uint32Array;
   /** Rotation of the group in HEADING_STEPS per turn. 0 faces world minus y, increasing turns clockwise on screen. */
   peopleHeading: Uint8Array;
-  /** Cohort slot the sample belongs to, the key the renderer matches snapshots by. */
+  /** Journey slot the sample belongs to, the key the renderer matches snapshots by. */
   peopleId: Int32Array;
   /** A PEOPLE_MODE value. */
   peopleMode: Uint8Array;

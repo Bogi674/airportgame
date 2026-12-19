@@ -3,7 +3,7 @@ import { TERMINAL_CELL_M, ZONE, type TerminalGrid } from '@shared/business';
 import { cellIndex } from '@shared/terminalOps';
 import { labelRooms } from '@shared/terminalRooms';
 import type { Business } from '../business/business';
-import { Stage } from '../cohorts/cohorts';
+import { Stage } from '../passengers/journeys';
 import type { OverlayPeople } from '../terminal/overlays';
 import { foldInts, foldU32 } from '../hash';
 import { packTyped, unpackTyped } from '../save/pack';
@@ -135,7 +135,7 @@ export class Cleaning {
       else if (p.walkStart[c]! >= 0) cell = cellIndex(g, p.walkToX[c]!, p.walkToY[c]!);
       const r = cell >= 0 ? rooms.label[cell]! : -1;
       if (r < 0) continue;
-      rooms.dirt[r] = Math.min(rooms.full[r]!, rooms.dirt[r]! + p.size[c]! * add);
+      rooms.dirt[r] = Math.min(rooms.full[r]!, rooms.dirt[r]! + add);
     }
     let clean = 0;
     let area = 0;

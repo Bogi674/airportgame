@@ -458,7 +458,7 @@ export class Business {
     const out: string[] = [];
     if (this.terminals.length === 0) out.push('noTerminal');
     else {
-      // Passengers enter and leave through a door on public floor; without one no cohort is ever created (T67 backlog).
+      // Passengers enter and leave through a door on public floor; without one no journey is ever created (T67 backlog).
       let curb = false;
       for (let i = 0; i < this.grids.length && !curb; i++) curb = this.curbNode(i) >= 0;
       if (!curb) out.push('noCurbDoor');
@@ -738,7 +738,7 @@ export class Business {
 
   /**
    * Removes the one cell security lanes of a save from before version 35 and refunds their level 1 cost (T74, owner
-   * 2026-11-22). Cohorts queued at them are evicted and choose again. Returns the number of lanes removed.
+   * 2026-11-22). Journeys queued at them are evicted and choose again. Returns the number of lanes removed.
    */
   removeLegacyLanes(lanes: readonly (readonly number[])[]): number {
     let removed = 0;
@@ -1226,12 +1226,12 @@ export class Business {
   }
 
   /**
-   * Joins a cohort to a service node of a grid. False when no grid has that id or the node refuses the cohort.
+   * Joins a journey to a service node of a grid. False when no grid has that id or the node refuses the journey.
    * Node ids are stale after serviceVersion changes, so look them up again after an edit.
    */
-  serviceJoin(grid: number, node: number, cohort: number, size: number, ahead?: (cohort: number) => boolean): boolean {
+  serviceJoin(grid: number, node: number, journey: number, size: number, ahead?: (journey: number) => boolean): boolean {
     const i = this.gridIndex(grid);
-    return i >= 0 && serviceJoin(this.serviceNodes[i]!, node, cohort, size, ahead);
+    return i >= 0 && serviceJoin(this.serviceNodes[i]!, node, journey, size, ahead);
   }
 
   /** Seconds a person joining a node of a grid now would wait, Infinity when no grid or node has that id. Stale after serviceVersion changes. */
@@ -1316,7 +1316,7 @@ export class Business {
 
   /**
    * Read only overlay of one terminal building: people per cell, queue and wait per service node, walking distance
-   * per gate. The cohorts are passed in because they depend on the business. Changes no sim state, RNG or hash.
+   * per gate. The journeys are passed in because they depend on the business. Changes no sim state, RNG or hash.
    */
   overlayData(grid: number, tick: number, out: OverlayData, people: OverlayPeople): OverlayData {
     const g = this.grids[grid];
@@ -1546,20 +1546,20 @@ export class Business {
    * with a curb and, among its service nodes with queue room, a check in point, a security lane and a gate desk.
    * Returns -1 when no grid is eligible.
    */
-  cohortGrid(f: number): number {
+  paxGrid(f: number): number {
     let count = 0;
-    for (let i = 0; i < this.grids.length; i++) if (this.servesCohorts(i)) count++;
+    for (let i = 0; i < this.grids.length; i++) if (this.servesPax(i)) count++;
     if (count === 0) return -1;
     let want = f % count;
     for (let i = 0; i < this.grids.length; i++) {
-      if (!this.servesCohorts(i)) continue;
+      if (!this.servesPax(i)) continue;
       if (want === 0) return i;
       want--;
     }
     return -1;
   }
 
-  private servesCohorts(grid: number): boolean {
+  private servesPax(grid: number): boolean {
     if (this.curbNode(grid) < 0) return false;
     const t = this.serviceNodes[grid];
     if (!t) return false;
@@ -2065,7 +2065,7 @@ export class Business {
           // The ring in queue order, so the same people in a different order hash differently.
           for (let q = 0; q < sn.qCount[k]!; q++) {
             const slot = k * sn.slots + ((sn.qHead[k]! + q) % sn.slots);
-            acc = foldU32(foldU32(acc, sn.qCohort[slot]!), sn.qSize[slot]!);
+            acc = foldU32(foldU32(acc, sn.qPax[slot]!), sn.qSize[slot]!);
           }
         }
         acc = foldU32(acc, sn.evictedCount);

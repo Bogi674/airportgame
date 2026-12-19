@@ -1,8 +1,8 @@
 import { SNAPSHOT_PEOPLE_CAPACITY } from '@shared/snapshot';
 
 /**
- * Picks which cohorts to draw when the figure count is over the cap. Under the cap every cohort is
- * drawn in snapshot order. Over the cap the nearest cohorts to the camera win, so the figures that
+ * Picks which journeys to draw when the figure count is over the cap. Under the cap every journey is
+ * drawn in snapshot order. Over the cap the nearest journeys to the camera win, so the figures that
  * matter stay visible while the rest are dropped.
  */
 export class PeopleSelection {

@@ -35,11 +35,11 @@ function laneNodes(sn: ServiceNodes): number[] {
   return out;
 }
 
-/** True when cohort c is being served at a node of the table or waits in one of its queues. */
+/** True when journey c is being served at a node of the table or waits in one of its queues. */
 function holds(sn: ServiceNodes, c: number): boolean {
   for (let k = 0; k < sn.count; k++) {
     if (sn.serving[k] === c) return true;
-    for (let q = 0; q < sn.qCount[k]!; q++) if (sn.qCohort[k * sn.slots + ((sn.qHead[k]! + q) % sn.slots)] === c) return true;
+    for (let q = 0; q < sn.qCount[k]!; q++) if (sn.qPax[k * sn.slots + ((sn.qHead[k]! + q) % sn.slots)] === c) return true;
   }
   return false;
 }
@@ -99,7 +99,7 @@ describe('service tables follow the terminal', () => {
     expect(sim.business.serviceVersion).toBeGreaterThan(v1);
   });
 
-  it('a cohort queued at a lane survives an unrelated wall edit and a grid growing edit', () => {
+  it('a journey queued at a lane survives an unrelated wall edit and a grid growing edit', () => {
     const { sim, gid } = terminalSim();
     const lane = laneNode(sim.business.serviceTable(gid)!);
     const lx = sim.business.serviceTable(gid)!.lx[lane]!;
@@ -110,17 +110,17 @@ describe('service tables follow the terminal', () => {
     let k = findAt(sn, lx, ly, KEY('security'));
     expect(k).toBeGreaterThanOrEqual(0);
     expect(sn.queueLen[k]).toBe(3);
-    expect(sn.qCohort[k * sn.slots + sn.qHead[k]!]).toBe(42);
+    expect(sn.qPax[k * sn.slots + sn.qHead[k]!]).toBe(42);
     expect(terminalEdit(sim, gid, { op: 'foundation', x0: 100, y0: 40, x1: 140, y1: 52, variant: 0 })).toEqual([]);
     sn = sim.business.serviceTable(gid)!;
     k = findAt(sn, lx, ly, KEY('security'));
     expect(k).toBeGreaterThanOrEqual(0);
-    // The edit steps the sim, so the cohort may already be in service. Either way it is still here.
+    // The edit steps the sim, so the journey may already be in service. Either way it is still here.
     expect(sn.serving[k] === 42 || sn.queueLen[k] === 3).toBe(true);
     expect(sn.active).toBe(1);
   });
 
-  it('evictions accumulate in order across rebuilds, and a surviving node keeps its cohorts', () => {
+  it('evictions accumulate in order across rebuilds, and a surviving node keeps its journeys', () => {
     const { sim, gid } = terminalSim();
     const [a, b, c] = laneNodes(sim.business.serviceTable(gid)!);
     expect(c).toBeDefined();
@@ -147,7 +147,7 @@ describe('service tables follow the terminal', () => {
     expect(sn.active).toBe(4);
     let kB = findAt(sn, laneB.lx, laneB.ly, KEY('security'));
     expect(sn.serving[kB]).toBe(20);
-    expect(sn.qCohort[kB * sn.slots + sn.qHead[kB]!]).toBe(21);
+    expect(sn.qPax[kB * sn.slots + sn.qHead[kB]!]).toBe(21);
     expect(sn.queueLen[kB]).toBe(2);
 
     expect(terminalEdit(sim, gid, { op: 'erase', x0: laneC.lx, y0: laneC.ly, x1: laneC.lx + 1, y1: laneC.ly + 1, variant: 0 })).toEqual([]);
@@ -157,7 +157,7 @@ describe('service tables follow the terminal', () => {
     expect(sn.active).toBe(2);
     kB = findAt(sn, laneB.lx, laneB.ly, KEY('security'));
     expect(sn.serving[kB]).toBe(20);
-    expect(sn.qCohort[kB * sn.slots + sn.qHead[kB]!]).toBe(21);
+    expect(sn.qPax[kB * sn.slots + sn.qHead[kB]!]).toBe(21);
   });
 
   it('a queue in a second terminal survives edits to the first and the first being erased and demolished', () => {
@@ -233,7 +233,7 @@ describe('service queues in the sim', () => {
     expect(read.sim.stateHash()).not.toBe(plain.sim.stateHash());
   });
 
-  it('the same join script with different cohort ids hashes differently', () => {
+  it('the same join script with different journey ids hashes differently', () => {
     const hashWithIds = (base: number): number => {
       const { sim, gid } = terminalSim('ID-SEED');
       const lane = laneNode(sim.business.serviceTable(gid)!);

@@ -235,9 +235,9 @@ describe('service nodes', () => {
 
   it('keeps the queue ring sized by the slot count and the done list by the node count', () => {
     const { nodes } = nodesOf(fixtureRow());
-    expect(nodes.qCohort.length).toBe(nodes.count * nodes.slots);
+    expect(nodes.qPax.length).toBe(nodes.count * nodes.slots);
     expect(nodes.qSize.length).toBe(nodes.count * nodes.slots);
-    expect(nodes.doneCohort.length).toBe(nodes.count * 16);
+    expect(nodes.donePax.length).toBe(nodes.count * 16);
     expect(nodes.doneNode.length).toBe(nodes.count * 16);
   });
 });

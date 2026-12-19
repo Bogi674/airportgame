@@ -4,7 +4,7 @@ import { BUSINESS } from '@data/index';
 import { NEED_COUNT } from '@data/schemas/needs';
 import { LEDGER_CATEGORIES, TICKS_PER_DAY } from '@shared/business';
 import { VENDING_KIND, propTotals, vendingPoints } from '@shared/props';
-import { Stage } from '@sim/cohorts/cohorts';
+import { Stage } from '@sim/passengers/journeys';
 import { SAVE_VERSION } from '@sim/save/migrations';
 import { Sim } from '@sim/sim';
 import { buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run } from './helpers';
@@ -35,7 +35,7 @@ describe('prop effect data', () => {
     expect(P.wayfindingAreaM2).toBe(400);
     // T50 appended the incidents row after these two.
     expect(LEDGER_CATEGORIES.slice(-3)).toEqual(['vending', 'ads', 'incidents']);
-    expect(SAVE_VERSION).toBe(53);
+    expect(SAVE_VERSION).toBe(54);
   });
 });
 
@@ -53,14 +53,14 @@ describe('vending machines', () => {
     const sim = terminalSim();
     expect(place(sim, 'vending.snack', 180, 96)).toEqual([]);
     expect(sim.traffic.scheduleArrival(WIDE, sim.traffic.nowTick + 4100, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let c = -1;
     for (let t = 0; t < 6000 && c < 0; t++) {
       sim.step();
-      for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.size[i]! >= 1) c = i;
+      for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && 1 >= 1) c = i;
     }
     expect(c).toBeGreaterThanOrEqual(0);
-    for (let m = 0; m < co.size[c]!; m++) co.passengers.need[co.paxOf(c, m) * NEED_COUNT + HUNGER] = 5000;
+    for (let m = 0; m < 1; m++) co.passengers.need[c * NEED_COUNT + HUNGER] = 5000;
     for (let t = 0; t < 6000 && sim.business.vendingToday === 0; t++) sim.step();
     expect(sim.business.vendingToday).toBeGreaterThan(0);
     const share = sim.business.vendingToday;

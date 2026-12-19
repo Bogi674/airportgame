@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROFILES } from '@data/index';
 import type { TerminalGrid } from '@shared/business';
-import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { PaxMotion } from '@sim/cohorts/paxMotion';
+import { PAX_MODE, PassengerStore } from '@sim/passengers/passengers';
+import { PaxMotion } from '@sim/passengers/paxMotion';
 import { NAV, buildNavGrid, navIndex, type NavGrid } from '@sim/terminal/navGrid';
 import { cellIndex } from '@shared/terminalOps';
 import { grid, put, wall } from './zoningGrid';
@@ -32,7 +32,8 @@ function simulate(g: TerminalGrid, walkers: Walker[], each: (run: Run, tick: num
   const n = motion.nav(0)!;
   const ids: number[] = [];
   walkers.forEach((w, i) => {
-    const q = s.alloc(0, i);
+    const q = i;
+    s.claim(q);
     ids.push(q);
     s.mode[q] = PAX_MODE.Walking;
     s.x[q] = s.wx[q] = w.from[0];

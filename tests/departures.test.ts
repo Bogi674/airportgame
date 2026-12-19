@@ -3,8 +3,8 @@ import { AIRCRAFT } from '@data/aircraft';
 import { DEPARTURES } from '@data/index';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { Sim } from '@sim/sim';
-import { Stage } from '@sim/cohorts/cohorts';
-import { COHORT_DRAW, traitU } from '@sim/cohorts/traits';
+import { Stage } from '@sim/passengers/journeys';
+import { PAX_DRAW, traitU } from '@sim/passengers/traits';
 import { FIXTURE_KEYS, TICKS_PER_DAY } from '@shared/business';
 import { buildArrivalTerminal, buildTestAirport, OPTIONS, ownedSim, run } from './helpers';
 
@@ -51,9 +51,9 @@ function departRoute(sim: Sim, international: boolean): number {
   return f;
 }
 
-/** Steps until no departing cohort is active, recording per slot the stages seen in order of first sight. */
+/** Steps until no departing journey is active, recording per slot the stages seen in order of first sight. */
 function runDepartures(sim: Sim, maxTicks = 40000): number[][] {
-  const co = sim.cohorts;
+  const co = sim.journeys;
   const order: number[][] = Array.from({ length: co.cap }, () => []);
   for (let t = 0; t < maxTicks; t++) {
     sim.step();
@@ -81,7 +81,7 @@ describe('international departures (T79)', () => {
     const sim = intlHall();
     departRoute(sim, true);
     const order = runDepartures(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.generated).toBeGreaterThan(0);
     expect(co.boarded).toBeGreaterThan(0);
     let passed = 0;
@@ -99,17 +99,17 @@ describe('international departures (T79)', () => {
     const sim = intlHall();
     departRoute(sim, false);
     const order = runDepartures(sim);
-    expect(sim.cohorts.boarded).toBeGreaterThan(0);
+    expect(sim.journeys.boarded).toBeGreaterThan(0);
     for (const seen of order) {
       expect(seen.includes(Stage.Emigration)).toBe(false);
       expect(seen.includes(Stage.ToEmigration)).toBe(false);
     }
   });
 
-  it('families never use a departure eGate and referred cohorts go on to a booth', () => {
+  it('families never use a departure eGate and referred journeys go on to a booth', () => {
     const sim = intlHall({ departure: 'both' });
     departRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const nodes = (): ReturnType<typeof sim.business.serviceTable> => sim.business.serviceTable(sim.business.grids[0]!.id);
     const kinds: number[][] = Array.from({ length: co.cap }, () => []);
     for (let t = 0; t < 40000; t++) {
@@ -130,7 +130,7 @@ describe('international departures (T79)', () => {
       if (co.profile[c] === FAMILY) expect(seen).toEqual([PASSPORT]);
       if (seen[0] === EGATE) {
         viaGate++;
-        const referred = traitU(co.recipeSeed[c]!, COHORT_DRAW.Referral) < DEPARTURES.service.eGate.referralShare;
+        const referred = traitU(co.recipeSeed[c]!, PAX_DRAW.Referral) < DEPARTURES.service.eGate.referralShare;
         expect(seen).toEqual(referred ? [EGATE, PASSPORT] : [EGATE]);
       }
     }
@@ -150,7 +150,7 @@ describe('international departures (T79)', () => {
     expect(b.stateHash()).toBe(a.stateHash());
     for (let t = 0; t < 30000 && !queued; t++) {
       a.step();
-      for (let c = 0; c < a.cohorts.hi && !queued; c++) queued = a.cohorts.stage[c] === Stage.Emigration;
+      for (let c = 0; c < a.journeys.hi && !queued; c++) queued = a.journeys.stage[c] === Stage.Emigration;
     }
     expect(queued).toBe(true);
     const r = new Sim('GOLDEN-0001', OPTIONS);

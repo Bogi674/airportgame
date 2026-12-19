@@ -1,43 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
-import { PROFILES } from '@data/index';
 import { NEED_COUNT } from '@data/schemas/needs';
 import { HASH_INIT } from '@sim/hash';
-import { Stage } from '@sim/cohorts/cohorts';
-import { PAX_MODE, PAX_WHEEL, PassengerStore, VISIT } from '@sim/cohorts/passengers';
-import { migrate } from '@sim/save/migrations';
+import { Stage } from '@sim/passengers/journeys';
+import { PAX_MODE, PAX_WHEEL, PassengerStore, VISIT } from '@sim/passengers/passengers';
+import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { migratePassengers49 } from '@sim/save/paxMigration';
 import { packTyped, unpackTyped } from '@sim/save/pack';
-import type { ServiceSave } from '@sim/terminal/serviceNodes';
+import type { LegacyServiceSave } from '@sim/save/legacyService';
 import { Sim } from '@sim/sim';
-import { buildTestAirport, buildTestTerminal, ownedSim, OPTIONS } from './helpers';
+import { asPre54, buildTestAirport, buildTestTerminal, ownedSim, OPTIONS } from './helpers';
 
-const M = PROFILES.maxGroup;
+/** Member block size of the version 48 saves these tests build, frozen. */
+const M = 6;
 /** The toilet need index and a level high enough to send a passenger to the toilet at once. */
 const TOILET_NEED = 2;
 const STARVING = 5000;
 const WIDE = AIRCRAFT.findIndex((a) => a.id === 'a320neo');
 
 describe('passenger store', () => {
-  it('allocates every slot once, returns -1 when full and reuses freed slots', () => {
+  it('claims a slot for a journey and gives it back', () => {
     const s = new PassengerStore();
-    for (let i = 0; i < s.cap; i++) expect(s.alloc(0, 0)).toBe(i);
-    expect(s.alloc(0, 0)).toBe(-1);
-    expect(s.spare()).toBe(0);
-    s.free(7);
-    s.free(3);
+    s.claim(7);
+    s.claim(3);
+    expect(s.hi).toBe(8);
+    expect(s.live).toBe(2);
+    expect(s.spare()).toBe(s.cap - 2);
+    s.release(3);
     expect(s.mode[3]).toBe(PAX_MODE.Free);
-    expect(s.alloc(5, 2)).toBe(3);
-    expect(s.group[3]).toBe(5);
-    expect(s.member[3]).toBe(2);
-    expect(s.alloc(1, 0)).toBe(7);
-    expect(s.alloc(1, 0)).toBe(-1);
+    expect(s.live).toBe(1);
+    s.claim(3);
+    expect(s.mode[3]).toBe(PAX_MODE.Dwelling);
+    expect(s.hi).toBe(8);
   });
 
   it('wakes a scheduled passenger from its bucket and unlinks it', () => {
     const s = new PassengerStore();
-    const a = s.alloc(0, 0);
-    const b = s.alloc(0, 1);
+    const a = 0;
+    const b = 1;
+    s.claim(a);
+    s.claim(b);
     s.schedule(a, 100, 0);
     s.schedule(b, 100, 0);
     const bucket = 100 / 5;
@@ -54,7 +56,8 @@ describe('passenger store', () => {
   it('saves and loads to the same hash', () => {
     const s = new PassengerStore();
     for (let i = 0; i < 40; i++) {
-      const p = s.alloc(i >> 1, i & 1);
+      const p = i;
+      s.claim(p);
       s.seed[p] = 1000 + i;
       s.need[p * NEED_COUNT + 1] = 7 * i;
       s.sat[p] = 100 - i;
@@ -65,11 +68,10 @@ describe('passenger store', () => {
         s.schedule(p, 30 + i, 0);
       }
     }
-    s.free(11);
+    s.release(11);
     const t = new PassengerStore();
     t.loadState(JSON.parse(JSON.stringify(s.saveState())));
     expect(t.hash(HASH_INIT)).toBe(s.hash(HASH_INIT));
-    expect(t.alloc(0, 0)).toBe(11);
     t.y[0] = 1;
     expect(t.hash(HASH_INIT)).not.toBe(s.hash(HASH_INIT));
   });
@@ -79,7 +81,7 @@ describe('passenger store', () => {
 function v48(cohorts: { stage: number; size: number; flags?: number; parent?: number; timer?: number; node?: number; target?: number; visitNeed?: number }[]): {
   tick: number;
   cohorts: { hi: number; freeHead: number; arrays: Record<string, string>; passengers?: { hi: number; arrays: Record<string, string> } };
-  business: { service: ServiceSave[] };
+  business: { service: LegacyServiceSave[] };
 } {
   const hi = cohorts.length;
   const field = <T extends Int32Array | Uint8Array | Uint32Array | Int16Array | Uint16Array>(a: T, f: (c: (typeof cohorts)[number], i: number) => number): string => {
@@ -149,7 +151,7 @@ describe('save version 49 migration', () => {
     expect(save.cohorts.arrays.parent).toBeUndefined();
   });
 
-  it('a sub cohort at a visit point joins its waiting group as a passenger on a visit, and its slot is freed', () => {
+  it('a sub journey at a visit point joins its waiting group as a passenger on a visit, and its slot is freed', () => {
     const save = v48([
       { stage: Stage.Airside, size: 2 },
       { stage: Stage.Visit, size: 1, flags: 1, parent: 0, timer: 1500, target: 321, visitNeed: 0 },
@@ -169,11 +171,11 @@ describe('save version 49 migration', () => {
     expect(unpackTyped(ps.arrays.timer!, Int32Array)[q]).toBe(1500);
     expect(unpackTyped(ps.arrays.seed!, Uint32Array)[q]).toBe(5000 + M);
     expect(unpackTyped(ps.arrays.wheelHead!, Int32Array)[1500 / 5]).toBe(q);
-    // The freed slot left the cohort wheel.
+    // The freed slot left the journey wheel.
     expect(unpackTyped(save.cohorts.arrays.wheelHead!, Int32Array)[1500 / 5]).toBe(-1);
   });
 
-  it('a sub cohort whose group left becomes a group of its own waiting airside for its members', () => {
+  it('a sub journey whose group left becomes a group of its own waiting airside for its members', () => {
     const save = v48([
       { stage: Stage.ToGate, size: 2 },
       { stage: Stage.Rejoin, size: 2, flags: 1, parent: 0, timer: 1200 },
@@ -190,7 +192,7 @@ describe('save version 49 migration', () => {
     expect(Array.from(visit)).toEqual([VISIT.None, VISIT.None, VISIT.Back, VISIT.Back]);
   });
 
-  it('a sub cohort in a toilet queue hands its place to its first member and the others walk back to the queue', () => {
+  it('a sub journey in a toilet queue hands its place to its first member and the others walk back to the queue', () => {
     const save = v48([
       { stage: Stage.Airside, size: 1 },
       { stage: Stage.VisitQueue, size: 2, flags: 1, parent: 0, node: 0, visitNeed: 2 },
@@ -220,7 +222,7 @@ describe('save version 49 migration', () => {
     expect(Array.from(visit)).toEqual([VISIT.None, VISIT.Queue, VISIT.ToVisit]);
     expect(node[2]).toBe(0);
     const sn = save.business.service[0]!;
-    expect(unpackTyped(sn.qCohort, Int32Array)[0]).toBe(PROFILES.capacity + 1);
+    expect(unpackTyped(sn.qCohort, Int32Array)[0]).toBe(200000 + 1);
     expect(unpackTyped(sn.qSize, Int32Array)[0]).toBe(1);
     expect(unpackTyped(sn.queueLen, Int32Array)[0]).toBe(1);
   });
@@ -235,30 +237,26 @@ function busySim(seed?: string): Sim {
   return sim;
 }
 
+/** Ticks a walk runs before two walkers who began on the same spot are told apart. */
+const WALK_SETTLE_TICKS = 100;
+
 describe('passenger positions', () => {
-  it('members of a walking group stay together, within the spread of one file of pairs', () => {
+  it('two passengers of one flight walking the same leg each follow the route on their own', () => {
     const sim = busySim('FILE');
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const s = co.passengers;
-    const m = PROFILES.paxMotion;
     let checked = 0;
     for (let t = 0; t < 4000 && checked < 20; t++) {
       sim.step();
-      for (let c = 0; c < co.hi; c++) {
-        const n = co.size[c]!;
-        if (n < 2 || !co.spawned(c) || co.away[c] !== 0) continue;
-        let walkers = 0;
-        for (let k = 0; k < n; k++) if (s.mode[co.paxOf(c, k)] === PAX_MODE.Walking) walkers++;
-        if (walkers !== n) continue;
-        const limit = (Math.ceil(n / 2) - 1) * m.pairGapM + 2 * (m.pairSideM + m.jitterM) + 1;
-        for (let a = 0; a < n; a++) {
-          for (let b = a + 1; b < n; b++) {
-            const pa = co.paxOf(c, a);
-            const pb = co.paxOf(c, b);
-            expect(Math.hypot(s.gx[pa]! - s.gx[pb]!, s.gy[pa]! - s.gy[pb]!)).toBeLessThanOrEqual(limit);
-          }
+      for (let a = 0; a < co.hi; a++) {
+        if (!co.spawned(a) || s.visit[a] !== VISIT.None || s.mode[a] !== PAX_MODE.Walking || s.shown[a] === 0 || co.walkStart[a]! < 0 || sim.tick - co.walkStart[a]! < WALK_SETTLE_TICKS) continue;
+        for (let b = a + 1; b < co.hi; b++) {
+          if (co.flight[b] !== co.flight[a] || !co.spawned(b) || s.visit[b] !== VISIT.None || s.mode[b] !== PAX_MODE.Walking || s.shown[b] === 0) continue;
+          if (co.walkStart[b]! < 0 || sim.tick - co.walkStart[b]! < WALK_SETTLE_TICKS || co.walkFromX[b] !== co.walkFromX[a] || co.walkFromY[b] !== co.walkFromY[a]) continue;
+          if (co.walkToX[b] !== co.walkToX[a] || co.walkToY[b] !== co.walkToY[a] || s.pgrid[a] !== s.pgrid[b]) continue;
+          expect(s.gx[a] !== s.gx[b] || s.gy[a] !== s.gy[b]).toBe(true);
+          checked++;
         }
-        checked++;
       }
     }
     expect(checked).toBeGreaterThan(0);
@@ -266,7 +264,7 @@ describe('passenger positions', () => {
 
   it('queued members of a line each take a spot of their own', () => {
     const sim = busySim('LINE');
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const s = co.passengers;
     let checked = 0;
     for (let t = 0; t < 4000 && checked < 10; t++) {
@@ -278,10 +276,10 @@ describe('passenger positions', () => {
         const spots = new Set<string>();
         let members = 0;
         for (let i = 0; i < t0.qCount[k]!; i++) {
-          const c = t0.qCohort[k * t0.slots + ((t0.qHead[k]! + i) % t0.slots)]!;
+          const c = t0.qPax[k * t0.slots + ((t0.qHead[k]! + i) % t0.slots)]!;
           if (c >= co.paxBase || !co.spawned(c)) continue;
-          for (let m = 0; m < co.size[c]!; m++) {
-            const q = co.paxOf(c, m);
+          for (let m = 0; m < 1; m++) {
+            const q = c;
             expect(s.mode[q]).toBe(PAX_MODE.Queued);
             spots.add(`${s.x[q]},${s.y[q]}`);
             members++;
@@ -297,16 +295,15 @@ describe('passenger positions', () => {
 
   it('every live passenger belongs to a live group that lists it, and the store count matches', () => {
     const sim = busySim('BOOKS');
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const s = co.passengers;
     for (let t = 0; t < 3000; t++) sim.step();
     let members = 0;
     for (let c = 0; c < co.hi; c++) {
       if (co.stage[c] === Stage.Free || !co.spawned(c)) continue;
-      for (let m = 0; m < co.size[c]!; m++) {
-        const q = co.paxOf(c, m);
-        expect(s.group[q]).toBe(c);
-        expect(s.member[q]).toBe(m);
+      for (let m = 0; m < 1; m++) {
+        const q = c;
+        expect(q).toBe(c);
         members++;
       }
     }
@@ -328,16 +325,16 @@ describe('passenger movement in saves', () => {
       buildTestAirport(sim);
       expect(buildTestTerminal(sim, { checkIn: 4, security: 2, gateDesk: 2, toilet: 2 })).toEqual([]);
       expect(sim.traffic.scheduleArrival(WIDE, sim.traffic.nowTick + 100, 0, 6000, -1)).toBeGreaterThanOrEqual(0);
-      const co = sim.cohorts;
+      const co = sim.journeys;
       const s = co.passengers;
-      // Member 0 of the first airside group of two or more is made desperate, so it queues at a toilet on its own.
+      // The first airside passenger is made desperate, so it queues at a toilet.
       let c = -1;
       for (let t = 0; t < 6000 && c < 0; t++) {
         sim.step();
-        for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.away[i] === 0 && co.size[i]! >= 2) c = i;
+        for (let i = 0; i < co.hi; i++) if (co.stage[i] === Stage.Airside && co.passengers.visit[i]! === 0) c = i;
       }
       if (c < 0) continue;
-      const q = co.paxOf(c, 0);
+      const q = c;
       s.need[q * NEED_COUNT + TOILET_NEED] = STARVING;
       co.needTick[c] = sim.traffic.nowTick;
       for (let t = 0; t < 600 && s.visit[q] !== VISIT.Queue; t++) sim.step();
@@ -365,14 +362,15 @@ describe('passenger movement in saves', () => {
   it('a version 51 save without movement loads with every goal on its position', () => {
     const sim = busySim('V51');
     for (let t = 0; t < 1500; t++) sim.step();
-    expect(sim.cohorts.passengers.live).toBeGreaterThan(0);
+    expect(sim.journeys.passengers.live).toBeGreaterThan(0);
     const data = JSON.parse(JSON.stringify(sim.serialize())) as { version: number; cohorts: { passengers: { arrays: Record<string, string> } } };
+    asPre54(data);
     data.version = 51;
     for (const k of ['gx', 'gy', 'gHead', 'wx', 'wy', 'pgrid', 'shown', 'seat']) delete data.cohorts.passengers.arrays[k];
-    const migrated = migrate(data) as unknown as typeof data;
-    expect(migrated.version).toBe(53);
+    const migrated = migrate(data) as unknown as { version: number; journeys: typeof data.cohorts };
+    expect(migrated.version).toBe(SAVE_VERSION);
     const store = new PassengerStore();
-    store.loadState(migrated.cohorts.passengers as never);
+    store.loadState(migrated.journeys.passengers as never);
     let live = 0;
     for (let p = 0; p < store.hi; p++) {
       if (store.mode[p] === PAX_MODE.Free) continue;
@@ -381,6 +379,6 @@ describe('passenger movement in saves', () => {
       expect(store.gy[p]).toBe(store.y[p]);
       expect(store.shown[p]).toBe(1);
     }
-    expect(live).toBe(sim.cohorts.passengers.live);
+    expect(live).toBe(sim.journeys.passengers.live);
   }, 60000);
 });

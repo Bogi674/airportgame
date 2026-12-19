@@ -9,7 +9,7 @@ import type { Airfield } from '../airfield/airfield';
 import { HEADING_STEPS, PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_ID_BASE, STAFF_PROFILE_BASE, type SnapshotViews } from '@shared/snapshot';
 import { atan2Det, cosLut, sinLut, TWO_PI } from '@shared/trig';
 import { nearestNode, newSampleCache, walkDistance, type SampleCache } from '../terminal/walkDistance';
-import { ROUTE_OUT, cellAt, routePoint } from '../cohorts/walkSample';
+import { ROUTE_OUT, cellAt, routePoint } from '../passengers/walkSample';
 import type { Business } from '../business/business';
 import type { Baggage, BagNodeRec } from '../ops/baggage/baggage';
 import { foldU32 } from '../hash';
@@ -1172,7 +1172,7 @@ export class Staff {
   }
 
   /**
-   * Adds the staff to the people sample after the cohorts: members on duty stand behind their desk, away from the queue,
+   * Adds the staff to the people sample after the journeys: members on duty stand behind their desk, away from the queue,
    * and members walking between the curb and their station are placed on the staff route by the time walked. Reads only,
    * the sim state does not change, and only the derived caches and trails are written.
    */

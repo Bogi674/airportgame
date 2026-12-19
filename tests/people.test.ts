@@ -11,7 +11,7 @@ import { PeopleMotion } from '../src/render/peopleMotion';
 import { createSnapshotBuffer, createSnapshotViews, PEOPLE_MODE, SnapHeader, SNAPSHOT_PEOPLE_CAPACITY, STAFF_PROFILE_BASE, type SnapshotViews } from '../src/shared/snapshot';
 import { FIGURE_FRAME } from '../src/render/peoplePack';
 import { AIRCRAFT } from '@data/aircraft';
-import { Stage, arrivalStage } from '@sim/cohorts/cohorts';
+import { Stage, arrivalStage } from '@sim/passengers/journeys';
 import type { Sim } from '@sim/sim';
 import { ZONE } from '@shared/business';
 import { cellIndex, cornerWorld } from '@shared/terminalOps';
@@ -387,15 +387,16 @@ describe('arrival people sample (T20)', () => {
     t.fStand[f] = sim.airfield.data.stands[0]!.id;
     const g = sim.business.grids[0]!;
     const wg = sim.business.walkGraphs[0]!;
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const views = createSnapshotViews(createSnapshotBuffer());
     const again = createSnapshotViews(createSnapshotBuffer());
     let walkIntl = false;
     let walkPublic = false;
     let dwellClaim = false;
     let queuedPassport = false;
-    // Passengers standing (not walking, not seated) in the previous sample, by passenger slot.
+    // Passengers standing (not walking, not seated) in the previous two samples, by passenger slot.
     let stood = new Set<number>();
+    let stoodBefore = new Set<number>();
     let stands = new Set<number>();
     for (let tick = 0; tick < 12000; tick++) {
       sim.step();
@@ -406,18 +407,19 @@ describe('arrival people sample (T20)', () => {
         const { lx, ly } = logicalCell(sim, views.peopleX[i]!, views.peopleY[i]!);
         const cell = cellIndex(g, lx, ly);
         // Passengers that have stood since the last sample keep apart; seated ones sit side by side and walkers pass
-        // each other, and a passenger who just arrived may still be stepping clear of a neighbour.
+        // each other, and a passenger who just arrived (two samples or fewer) may still be stepping clear of a neighbour,
+        // as single passengers end a walk on the same spot without a group to space them.
         const standing = (k: number): boolean => views.peopleMode[k] !== PEOPLE_MODE.Walking && views.peopleMode[k] !== PEOPLE_MODE.Seated;
         if (standing(i)) stands.add(views.peopleId[i]!);
-        if (standing(i) && stood.has(views.peopleId[i]!)) {
+        if (standing(i) && stood.has(views.peopleId[i]!) && stoodBefore.has(views.peopleId[i]!)) {
           for (let j = 0; j < i; j++) {
-            if (!standing(j) || !stood.has(views.peopleId[j]!)) continue;
+            if (!standing(j) || !stood.has(views.peopleId[j]!) || !stoodBefore.has(views.peopleId[j]!)) continue;
             const d = Math.hypot(views.peopleX[i]! - views.peopleX[j]!, views.peopleY[i]! - views.peopleY[j]!);
             expect(d, `entries ${i} and ${j} at ${lx},${ly}`).toBeGreaterThanOrEqual(0.5);
           }
         }
         expect(views.peopleSize[i]).toBe(1);
-        const c = co.passengers.group[views.peopleId[i]!]!;
+        const c = views.peopleId[i]!;
         const st = co.stage[c]!;
         if (!arrivalStage(st)) continue;
         const zone = wg.effective[cell]!;
@@ -426,6 +428,7 @@ describe('arrival people sample (T20)', () => {
         if (views.peopleMode[i] === PEOPLE_MODE.Dwelling && st === Stage.Claim && Math.hypot(lx - 56, ly - 44) <= 8) dwellClaim = true;
         if (views.peopleMode[i] === PEOPLE_MODE.Queued && st === Stage.Immigration && Math.hypot(lx - 72, ly - 52) <= 6) queuedPassport = true;
       }
+      stoodBefore = stood;
       stood = stands;
       stands = new Set<number>();
       co.writeSample(again);

@@ -1,17 +1,16 @@
 import { FIXTURE_KEYS, type TerminalGrid } from '@shared/business';
 import { OVERLAY_MAX, type OverlayData } from '@shared/overlay';
 import { cellIndex } from '@shared/terminalOps';
-import { Stage, arrivalStage } from '../cohorts/cohorts';
+import { Stage, arrivalStage } from '../passengers/journeys';
 import { serviceWait, type ServiceNodes } from './serviceNodes';
 
 export { OVERLAY_MAX, type OverlayData };
 
-/** Cohort columns the overlay reads. Cohorts satisfy it without a copy. */
+/** Journey columns the overlay reads. Journeys satisfy it without a copy. */
 export interface OverlayPeople {
   hi: number;
   stage: Uint8Array;
   node: Int32Array;
-  size: Uint8Array;
   building: Uint8Array;
   /** Tick the current walk began, -1 for none, and the logical cell the walk heads for. */
   walkStart: Int32Array;
@@ -51,12 +50,12 @@ function firstOfKind(sn: ServiceNodes, kind: number): number {
   return -1;
 }
 
-/** Cell a queued or served cohort stands on: its queue cell by rank, or the node cell when it is being served or has no queue cell. */
+/** Cell a queued or served journey stands on: its queue cell by rank, or the node cell when it is being served or has no queue cell. */
 function queueCellOf(sn: ServiceNodes, node: number, c: number, nodeCell: number, grid: TerminalGrid): number {
   if (sn.serving[node] === c) return nodeCell;
   const slots = sn.slots;
   for (let i = 0; i < sn.qCount[node]!; i++) {
-    if (sn.qCohort[node * slots + ((sn.qHead[node]! + i) % slots)] !== c) continue;
+    if (sn.qPax[node * slots + ((sn.qHead[node]! + i) % slots)] !== c) continue;
     const len = sn.qCellLen[node]!;
     if (len === 0) return nodeCell;
     const cell = sn.qCellOffset[node]! + Math.min(i, len - 1);
@@ -80,10 +79,10 @@ export function emptyOverlay(out: OverlayData, index: number): OverlayData {
 }
 
 /**
- * Fills out for one building. Walking cohorts sit at their target node cell, since their origin and total walk
- * time are not stored. A walking cohort with no target (node -1) stands at the first node of the kind it walks
- * to: check in for ToCheckIn, security for ToSecurity, gate desk for ToGate. Airside cohorts with no target sit
- * at the first gate desk. Curb cohorts are outside the building and are not counted. Cohorts with no cell to
+ * Fills out for one building. Walking journeys sit at their target node cell, since their origin and total walk
+ * time are not stored. A walking journey with no target (node -1) stands at the first node of the kind it walks
+ * to: check in for ToCheckIn, security for ToSecurity, gate desk for ToGate. Airside journeys with no target sit
+ * at the first gate desk. Curb journeys are outside the building and are not counted. Journeys with no cell to
  * stand on are not counted.
  */
 export function buildOverlayData(
@@ -154,7 +153,7 @@ export function buildOverlayData(
     } else {
       continue;
     }
-    if (cell >= 0 && cell < cells) out.density[cell] = Math.min(OVERLAY_MAX, out.density[cell]! + people.size[c]!);
+    if (cell >= 0 && cell < cells) out.density[cell] = Math.min(OVERLAY_MAX, out.density[cell]! + 1);
   }
   return out;
 }

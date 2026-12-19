@@ -828,3 +828,15 @@ Context: after the PX9 report the owner asked to optimize further, fix every kno
 | Planned routes | Must avoid every fixture that cannot be crossed |
 | Stress baseline | Update it after the optimizations |
 | Merge | Merge the branch to main |
+
+## 2026-12-19 PX10 start
+
+Context: the owner asked to run PX10 with the crew, make sure everything passes and merge to main.
+
+| Question | Answer (owner, 2026-12-19) |
+| --- | --- |
+| Booking without cohorts | Per flight counters: the flight keeps its booked count, each passenger draws its own profile from the mix and its own curb time from the profile lead time; `groupSize` leaves `profiles.json` |
+| Finance and rating | Per passenger into the same daily accumulators when its journey ends; the daily finance tick and rating formula stay |
+| Scale | Budget rows count passengers: small 4 000, medium 40 000, large 100 000; store capacity 131 072; people20k keeps 40 000 individuals under the 4 ms medium budget; the owner approves the stress baseline update at the end |
+| Size | Finish it all in this session, then full verify, close and merge to main |
+| Stress baseline | Rewrite it after PX10 (owner, 2026-12-19) |

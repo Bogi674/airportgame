@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '@data/aircraft';
 import { FIXTURE_KEYS } from '@shared/business';
-import { PAX_MODE } from '@sim/cohorts/passengers';
-import { cellOf } from '@sim/cohorts/paxMotion';
+import { PAX_MODE } from '@sim/passengers/passengers';
+import { cellOf } from '@sim/passengers/paxMotion';
 import { buildNavGrid, navStandAt } from '@sim/terminal/navGrid';
 import type { Sim } from '@sim/sim';
 import { buildTestAirport, buildTestTerminal, ownedSim } from './helpers';
@@ -27,7 +27,7 @@ function busySecuritySim(seed = 'DWELL-0001'): Sim {
 describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
   it('keeps standing dwellers off fixture cells and apart from other groups', () => {
     const sim = busySecuritySim();
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let dwellers = 0;
     for (let t = 0; t < TICKS; t++) {
       sim.step();
@@ -45,11 +45,11 @@ describe('dwell and queue spots at a busy terminal (T67, T54)', () => {
         expect(grid.floor[c]!, at).toBeGreaterThan(0);
         expect(navStandAt(buildNavGrid(grid), s.gx[q]!, s.gy[q]!), at).toBe(true);
         for (const o of standing) {
-          if (o.g !== g || o.group === s.group[q]) continue;
+          if (o.g !== g || o.group === q) continue;
           const d = Math.hypot(s.x[o.q]! - s.x[q]!, s.y[o.q]! - s.y[q]!);
           expect(d, `${at} is ${d} m from passenger ${o.q} of another group`).toBeGreaterThanOrEqual(MIN_APART_M);
         }
-        standing.push({ q, g, group: s.group[q]! });
+        standing.push({ q, g, group: q });
       }
     }
     expect(dwellers).toBeGreaterThan(0);

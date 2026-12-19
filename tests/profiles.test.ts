@@ -11,7 +11,7 @@ function withLeisureMix(mix: number): unknown {
 
 describe('passenger profiles data', () => {
   it('parses', () => {
-    expect(PROFILES.capacity).toBe(200000);
+    expect(PROFILES.passengers.capacity).toBe(131072);
   });
 
   it('has six profiles in PROFILE_KEYS order', () => {

@@ -46,8 +46,8 @@ describe('arrival numbers in the business payload (T20)', () => {
     expect(sim.business.payload(sim.traffic.nowTick).arrDay).toEqual([]);
     const f = sim.traffic.scheduleArrival(A320, sim.traffic.nowTick + 100, 0, 600, -1);
     sim.traffic.fStand[f] = sim.airfield.data.stands[0]!.id;
-    for (let t = 0; t < 30000 && (sim.cohorts.arrGenerated === 0 || sim.cohorts.arrActive > 0); t++) sim.step();
-    expect(sim.cohorts.arrExited).toBeGreaterThan(0);
+    for (let t = 0; t < 30000 && (sim.journeys.arrGenerated === 0 || sim.journeys.arrActive > 0); t++) sim.step();
+    expect(sim.journeys.arrExited).toBeGreaterThan(0);
     (sim.business as unknown as { dailyClose(tick: number): void }).dailyClose(sim.tick + TICKS_PER_DAY);
     const day = sim.business.payload(sim.traffic.nowTick).arrDay;
     expect(day).toHaveLength(4);

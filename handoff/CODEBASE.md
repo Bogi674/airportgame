@@ -94,7 +94,9 @@ Problems and events travel as strings `code|key=value|...`. Build problems show 
 | `business/business.ts` | `Business`: terminals, airlines, contracts, ledger, rating, weather |
 | `market/tenants.ts` | `Tenants`: tenant units, generated brands, applications, campaigns, sales and rent (T32) |
 | `terminal/navGrid.ts` | `NavGrid` (PX9): the 0.5 m navigation grid under the 2 m terminal cells, sub cell kinds (open, hard, prop), fixture and prop owners, queue lane ids, precomputed step bits, `navStandAt` |
-| `cohorts/paxMotion.ts` | `PaxMotion` (PX9): bounded flow fields per goal on the nav grid with a whole grid fallback and a pocket check, sight lines, body radius slide, queue lane following by arc distance, mouth redirect |
+| `passengers/passengers.ts` | the passenger store: one slot per passenger in a struct of arrays of `passengers.capacity` slots, with a free list |
+| `passengers/journeys.ts` | `Journeys`: one journey per passenger at the same slot index, stages, visits and the timer wheel; `sim.journeys` |
+| `passengers/paxMotion.ts` | `PaxMotion` (PX9): bounded flow fields per goal on the nav grid with a whole grid fallback and a pocket check, sight lines, body radius slide, queue lane following by arc distance, mouth redirect |
 | `terminal/walkGraph.ts` | `WalkGraph`: lattice groups and edges built on the nav grid (PX9): solid cells, sink fixture anchors, route points, body clear sight edges, edge bends (`edgePoly`, `polyXY`), regional updates that restamp the nav grid |
 | `vehicles/gse.ts` | ground vehicles: depot to stand along the road net, stand paths to docks, cart trains, baggage trains between bay slots and stands (T78) |
 | `vehicles/roads.ts` | `RoadNet`: per stand lane routes from the depot, the catering unit and the stand's baggage bay, depot routes to every bay, junction and crossing holds, derived and never saved |
@@ -114,8 +116,8 @@ Problems and events travel as strings `code|key=value|...`. Build problems show 
 | `markings/roadPaint.ts` | service roads, crossing hold lines and depots |
 | `sprites/*` | aircraft and vehicle sprites from geometry |
 | `people.ts` | the render sample of people, drawn from the atlas |
-| `peopleSelect.ts` | nearest to camera first selection of sample groups under the cap |
-| `peoplePack.ts` | footprint packing of group members inside a 2 m cell |
+| `peopleSelect.ts` | nearest to camera first selection of sample passengers under the cap |
+| `peoplePack.ts` | footprint packing of passengers inside a 2 m cell |
 | `sprites/peopleRecipes.ts` | the 30 people recipes and the weighted pick per profile |
 | `sprites/peopleShapes.ts` | pure shape ops for people: body, head, hair, items, walk frames |
 | `sprites/peopleAtlas.ts` | the people atlas: rasterized tiers baked lazily and cached |

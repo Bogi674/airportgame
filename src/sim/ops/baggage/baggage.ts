@@ -84,7 +84,7 @@ export interface BagFlowSave {
 }
 
 /**
- * Batch store size. A batch holds the bags of one cohort, so even a busy terminal has far fewer in flight at once.
+ * Batch store size. A batch holds the bags of one journey, so even a busy terminal has far fewer in flight at once.
  * Bags beyond it count as missing at check in.
  */
 const BATCH_CAP = 4096;
@@ -191,7 +191,7 @@ export class Baggage {
   private readonly missSerial = new Int32Array(MISS_ROWS);
   private readonly missCount = new Int32Array(MISS_ROWS);
   private missNext = 0;
-  /** Ring of the flights whose first bags reached a carousel: serial and tick, the arrival cohorts' claim signal. Tick -1 for an empty row. */
+  /** Ring of the flights whose first bags reached a carousel: serial and tick, the arrival journeys' claim signal. Tick -1 for an empty row. */
   private readonly deliSerial = new Int32Array(MISS_ROWS);
   private readonly deliTick = new Int32Array(MISS_ROWS).fill(-1);
   private deliNext = 0;
@@ -287,7 +287,7 @@ export class Baggage {
   }
 
   /**
-   * A cohort finished at the check in or bag drop node whose anchor is array cell `cell` of grid `gridId`. Its bags become
+   * A journey finished at the check in or bag drop node whose anchor is array cell `cell` of grid `gridId`. Its bags become
    * one batch in that drop point's buffer. A drop point with no machine, or a full store, counts them missing at once.
    */
   checkIn(gridId: number, cell: number, serial: number, bags: number): void {

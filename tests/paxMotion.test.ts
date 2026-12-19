@@ -3,9 +3,9 @@ import { AIRCRAFT } from '@data/aircraft';
 import { PROFILES } from '@data/index';
 import { WALL, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
 import { cellIndex, ensureCells, newGrid } from '@shared/terminalOps';
-import { PAX_MODE, PassengerStore } from '@sim/cohorts/passengers';
-import { PaxMotion, cellOf, fillNavField, navSees, navSeesPoints, navStep } from '@sim/cohorts/paxMotion';
-import { Stage } from '@sim/cohorts/cohorts';
+import { PAX_MODE, PassengerStore } from '@sim/passengers/passengers';
+import { PaxMotion, cellOf, fillNavField, navSees, navSeesPoints, navStep } from '@sim/passengers/paxMotion';
+import { Stage } from '@sim/passengers/journeys';
 import type { ServiceNodes } from '@sim/terminal/serviceNodes';
 import { Sim } from '@sim/sim';
 import { NAV, buildNavGrid, navIndex, navPlain, navStandAt, rebuildNavPass, type NavGrid } from '@sim/terminal/navGrid';
@@ -85,7 +85,7 @@ function busySim(seed = 'MOTION'): Sim {
 describe('passenger motion in the sim', () => {
   it('moves each passenger at most its catch up reach a tick and one allowed sub cell step at a time', () => {
     const sim = busySim();
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     const cap = s.cap;
     const px = new Float32Array(cap);
     const py = new Float32Array(cap);
@@ -144,7 +144,7 @@ describe('passenger motion in the sim', () => {
       b.step();
       if (t === 999) saved = JSON.parse(JSON.stringify(a.serialize()));
     }
-    expect(a.cohorts.passengers.live).toBeGreaterThan(0);
+    expect(a.journeys.passengers.live).toBeGreaterThan(0);
     expect(b.stateHash()).toBe(a.stateHash());
     const c = new Sim(a.seed, OPTIONS);
     c.restore(saved);
@@ -174,12 +174,13 @@ describe('passenger store before the movement fields', () => {
   it('loads a save without goals with every goal and waypoint on the position and live slots shown', () => {
     const s = new PassengerStore();
     for (let i = 0; i < 6; i++) {
-      const p = s.alloc(0, i);
+      const p = i;
+      s.claim(p);
       s.x[p] = i * 1.5;
       s.y[p] = -i * 0.5;
       s.heading[p] = i;
     }
-    s.free(2);
+    s.release(2);
     const save = JSON.parse(JSON.stringify(s.saveState())) as { arrays: Record<string, string> };
     for (const k of ['gx', 'gy', 'gHead', 'wx', 'wy', 'pgrid', 'shown', 'seat']) delete save.arrays[k];
     const t = new PassengerStore();
@@ -196,7 +197,7 @@ describe('passenger store before the movement fields', () => {
   });
 });
 
-/** The private parts of the cohorts the tests below call, as the sim itself calls them. */
+/** The private parts of the journeys the tests below call, as the sim itself calls them. */
 interface CohortsInner {
   route: Float64Array;
   queueSpot(g: number, t: ServiceNodes, k: number, j: number): void;
@@ -209,7 +210,7 @@ interface CohortsInner {
 }
 
 function inner(sim: Sim): CohortsInner {
-  return sim.cohorts as unknown as CohortsInner;
+  return sim.journeys as unknown as CohortsInner;
 }
 
 describe('queue crowd and waiting places', () => {
@@ -251,7 +252,7 @@ describe('queue crowd and waiting places', () => {
 
   it('picks no dwell spot or crowd spot on a sub cell a passenger may not stand on, with desks and props in the hall', () => {
     const sim = busySim('MOTION-STAND');
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     const co = inner(sim);
     let dwellers = 0;
     for (let tick = 0; tick < 3000; tick++) {
@@ -277,25 +278,25 @@ describe('queue crowd and waiting places', () => {
     }
   }, 120000);
 
-  it('counts passengers, not cohorts, in the rank behind a queue', () => {
+  it('counts one passenger per queue entry in the rank behind a queue', () => {
     const sim = busySim();
     for (let tick = 0; tick < 1500; tick++) sim.step();
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let c = -1;
-    for (let i = 0; i < co.hi && c < 0; i++) if (co.stage[i] !== Stage.Free && co.size[i]! >= 2) c = i;
+    for (let i = 0; i < co.hi && c < 0; i++) if (co.stage[i] !== Stage.Free) c = i;
     expect(c).toBeGreaterThanOrEqual(0);
     const fake = {
       slots: 4,
       qCount: Int32Array.of(2),
       qHead: Int32Array.of(0),
-      qCohort: Int32Array.of(c, co.paxBase + 3, -1, -1),
+      qPax: Int32Array.of(c, co.paxBase + 3, -1, -1),
     } as unknown as ServiceNodes;
-    expect(inner(sim).queuedPassengers(fake, 0)).toBe(co.size[c]! + 1);
+    expect(inner(sim).queuedPassengers(fake, 0)).toBe(2);
   });
 
   it('frees the seat of a passenger it hides', () => {
     const sim = busySim();
-    const s = sim.cohorts.passengers;
+    const s = sim.journeys.passengers;
     let q = -1;
     for (let tick = 0; tick < 6000 && q < 0; tick++) {
       sim.step();
@@ -314,12 +315,12 @@ describe('queue crowd and waiting places', () => {
   it('starts groups of one anchor on different spots of its ring', () => {
     const sim = busySim();
     for (let tick = 0; tick < 1500; tick++) sim.step();
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const s = co.passengers;
     const spread = PROFILES.paxMotion.dwellSpreadSpots;
     const picked: number[] = [];
     for (let c = 0; c < co.hi && picked.length < 2; c++) {
-      if (co.stage[c] === Stage.Free || co.stage[c] === Stage.Airside || !co.spawned(c) || co.away[c] !== 0 || co.size[c] !== 1) continue;
+      if (co.stage[c] === Stage.Free || co.stage[c] === Stage.Airside || !co.spawned(c) || co.passengers.visit[c]! !== 0 || 1 !== 1) continue;
       if (picked.length === 1 && (c % spread) === (picked[0]! % spread)) continue;
       picked.push(c);
     }
@@ -329,7 +330,7 @@ describe('queue crowd and waiting places', () => {
     const wg = sim.business.walkGraphs[g]!;
     const goals: string[] = [];
     // An anchor on open floor of the first group's own walk.
-    const q0 = co.paxOf(picked[0]!, 0);
+    const q0 = picked[0]!;
     const a = cellOf(grid, s.x[q0]!, s.y[q0]!);
     expect(a).toBeGreaterThanOrEqual(0);
     expect(grid.floor[a]! > 0 && wg.blocked[a] === 0 && grid.fixture[a] === 0).toBe(true);
@@ -338,7 +339,7 @@ describe('queue crowd and waiting places', () => {
     for (const c of picked) {
       inner(sim).dwellMask[c] = 0xff;
       inner(sim).dwellGroup(c, g, ax, ay);
-      const q = co.paxOf(c, 0);
+      const q = c;
       goals.push(`${s.gx[q]},${s.gy[q]}`);
     }
     expect(goals[0]).not.toBe(goals[1]);
@@ -354,7 +355,8 @@ describe('walkers on one spot', () => {
     const spot = (2 * 3 + 1) * TERMINAL_CELL_M;
     const ids: number[] = [];
     for (let i = 0; i < 3; i++) {
-      const q = s.alloc(0, i);
+      const q = i;
+      s.claim(q);
       ids.push(q);
       s.mode[q] = PAX_MODE.Dwelling;
       s.x[q] = s.gx[q] = s.wx[q] = spot;

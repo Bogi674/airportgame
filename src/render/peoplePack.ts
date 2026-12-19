@@ -40,7 +40,7 @@ export function recipeFootprint(recipe: number, out: Float32Array): void {
 }
 
 /**
- * Lays out the figures of one cohort group in local block coordinates in meters, forward is minus y. Returns how
+ * Lays out the figures of one journey group in local block coordinates in meters, forward is minus y. Returns how
  * many members were placed. A single figure, and a staff member whatever the size, is centred on the origin. Larger groups are packed in rows from the
  * corner of the cell, and a member that would leave the cell is dropped with the rest of the group.
  */

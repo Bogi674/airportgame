@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NEEDS } from '@data/index';
 import { TICKS_PER_MINUTE } from '@shared/business';
-import { TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from '@sim/cohorts/traits';
+import { TRAIT, TRAIT_COUNT, memberSeedOf, needRatePerTick, traitU, writeTraits } from '@sim/passengers/traits';
 
 describe('member traits', () => {
   it('same seed and profile give identical traits', () => {

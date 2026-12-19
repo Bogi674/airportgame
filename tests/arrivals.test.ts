@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT, standGeometry } from '@data/aircraft';
 import { ARRIVALS, NEEDS } from '@data/index';
 import { Sim } from '@sim/sim';
-import { DAY, Stage, arrivalStage } from '@sim/cohorts/cohorts';
+import { DAY, Stage, arrivalStage } from '@sim/passengers/journeys';
 import { FIXTURE_KEYS, TICKS_PER_MINUTE } from '@shared/business';
 import { gameSecondsToTicks } from '@shared/time';
-import { COHORT_DRAW, traitU } from '@sim/cohorts/traits';
+import { PAX_DRAW, traitU } from '@sim/passengers/traits';
 import { PROFILE_KEYS } from '@data/schemas/profiles';
 import { buildArrivalTerminal, buildTestAirport, buildTestTerminal, OPTIONS, ownedSim, run, type TerminalOptions } from './helpers';
 
@@ -28,18 +28,18 @@ function dockFlight(sim: Sim): number {
   return f;
 }
 
-/** Arrival cohort slots in slot order. */
+/** Arrival journey slots in slot order. */
 function arrivalSlots(sim: Sim): number[] {
   const out: number[] = [];
-  for (let c = 0; c < sim.cohorts.hi; c++) if (arrivalStage(sim.cohorts.stage[c]!)) out.push(c);
+  for (let c = 0; c < sim.journeys.hi; c++) if (arrivalStage(sim.journeys.stage[c]!)) out.push(c);
   return out;
 }
 
-describe('arrival cohorts (T20 slice 5)', () => {
-  it('a domestic flight docks, its cohorts leave the aircraft in turn and every passenger exits at the curb', () => {
+describe('arrival journeys (T20 slice 5)', () => {
+  it('a domestic flight docks, its journeys leave the aircraft in turn and every passenger exits at the curb', () => {
     const sim = terminalSim();
     const f = dockFlight(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.arrGenerated).toBe(sim.business.flightPaxOf(f));
     const slots = arrivalSlots(sim);
     expect(slots.length).toBeGreaterThan(1);
@@ -49,7 +49,7 @@ describe('arrival cohorts (T20 slice 5)', () => {
     expect(born - sim.tick).toBeGreaterThanOrEqual(gameSecondsToTicks(ARRIVALS.doorOpenS) - 2);
     const doors = Math.max(1, standGeometry(AIRCRAFT[A320]!).doorStationsM.length);
     const last = slots[slots.length - 1]!;
-    const ahead = co.arrGenerated - co.size[last]!;
+    const ahead = co.arrGenerated - 1;
     expect(Math.abs(co.timer[last]! - (born + gameSecondsToTicks((ahead * ARRIVALS.deboardSecondsPerPax) / doors)))).toBeLessThanOrEqual(1);
     const generatedBefore = co.generated;
     for (let t = 0; t < 20000 && co.arrActive > 0; t++) sim.step();
@@ -62,10 +62,10 @@ describe('arrival cohorts (T20 slice 5)', () => {
     expect(arrivalSlots(sim)).toEqual([]);
   });
 
-  it('with the curb door removed the cohorts strand after the limit and take the stranded points', () => {
+  it('with the curb door removed the journeys strand after the limit and take the stranded points', () => {
     const sim = terminalSim();
     const f = dockFlight(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const g = sim.business.grids[0]!;
     expect(run(sim, { type: 'terminalBuild', building: g.id, ox: g.ox, oy: g.oy, headingDeg: 90, edit: { op: 'removeWall', x0: 70, y0: 52, x1: 72, y1: 52, variant: 0 } })).toEqual([]);
     expect(sim.business.curbNode(0)).toBe(-1);
@@ -83,7 +83,7 @@ describe('arrival cohorts (T20 slice 5)', () => {
   it('keeps arrGenerated equal to exited plus stranded plus active over 8000 ticks of traffic', () => {
     const sim = terminalSim();
     run(sim, { type: 'setTestTraffic', perHour: 20, turnScale: 0.1 });
-    const co = sim.cohorts;
+    const co = sim.journeys;
     for (let t = 0; t < 8000; t++) {
       sim.step();
       if (t % 50 === 0) {
@@ -94,10 +94,10 @@ describe('arrival cohorts (T20 slice 5)', () => {
     expect(co.arrGenerated).toBeGreaterThan(0);
   });
 
-  it('leaves the arrival cohorts alone when the flight pushes back', () => {
+  it('leaves the arrival journeys alone when the flight pushes back', () => {
     const sim = terminalSim();
     const f = dockFlight(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const before = arrivalSlots(sim);
     const active = co.arrActive;
     co.onPushback(f);
@@ -110,24 +110,24 @@ describe('arrival cohorts (T20 slice 5)', () => {
     const a = terminalSim();
     dockFlight(a);
     for (let t = 0; t < 20; t++) a.step();
-    expect(a.cohorts.arrActive).toBeGreaterThan(0);
+    expect(a.journeys.arrActive).toBeGreaterThan(0);
     const b = new Sim('GOLDEN-0001', OPTIONS);
     b.restore(JSON.parse(JSON.stringify(a.serialize())));
     expect(b.stateHash()).toBe(a.stateHash());
-    expect(b.cohorts.arrActive).toBe(a.cohorts.arrActive);
+    expect(b.journeys.arrActive).toBe(a.journeys.arrActive);
     for (let t = 0; t < 2000; t++) {
       a.step();
       b.step();
     }
     expect(b.stateHash()).toBe(a.stateHash());
-    expect(b.cohorts.arrExited).toBe(a.cohorts.arrExited);
+    expect(b.journeys.arrExited).toBe(a.journeys.arrExited);
   });
 
   it('demolishing the grid strands the arrivals still in it, mid deboard and mid walk', () => {
     const deboard = terminalSim();
     dockFlight(deboard);
     for (let t = 0; t < 20; t++) deboard.step();
-    const co = deboard.cohorts;
+    const co = deboard.journeys;
     const total = co.arrGenerated;
     expect(arrivalSlots(deboard).every((c) => co.stage[c] === Stage.Deboard)).toBe(true);
     expect(run(deboard, { type: 'demolishTerminal', id: deboard.business.grids[0]!.id })).toEqual([]);
@@ -139,7 +139,7 @@ describe('arrival cohorts (T20 slice 5)', () => {
 
     const walk = terminalSim();
     dockFlight(walk);
-    const w = walk.cohorts;
+    const w = walk.journeys;
     for (let t = 0; t < 20000 && !arrivalSlots(walk).some((c) => w.stage[c] === Stage.ToExit); t++) walk.step();
     expect(arrivalSlots(walk).some((c) => w.stage[c] === Stage.ToExit)).toBe(true);
     const inside = w.arrActive;
@@ -160,9 +160,9 @@ const FAMILY = PROFILE_KEYS.indexOf('family');
 const ADULT = PROFILE_KEYS.findIndex((k) => k !== 'family');
 const REFERRAL = ARRIVALS.service.eGate.referralShare;
 
-/** A seed whose cohort draw is below (referred) or above (never referred) the eGate referral share. */
+/** A seed whose journey draw is below (referred) or above (never referred) the eGate referral share. */
 function seedWithReferral(referred: boolean): number {
-  for (let seed = 1; ; seed++) if ((traitU(seed, COHORT_DRAW.Referral) < REFERRAL) === referred) return seed;
+  for (let seed = 1; ; seed++) if ((traitU(seed, PAX_DRAW.Referral) < REFERRAL) === referred) return seed;
 }
 
 function arrivalHall(o: Parameters<typeof buildArrivalTerminal>[1] = {}): Sim {
@@ -188,7 +188,7 @@ function dockRoute(sim: Sim, international: boolean): number {
 
 /** Steps until no arrival is active, recording per slot the stages seen and the immigration node kinds visited in order. */
 function runJourney(sim: Sim, maxTicks = 30000, each?: () => void): { stages: Uint32Array; kinds: number[][] } {
-  const co = sim.cohorts;
+  const co = sim.journeys;
   const stages = new Uint32Array(co.cap);
   const kinds: number[][] = Array.from({ length: co.cap }, () => []);
   for (let t = 0; t < maxTicks && co.arrActive > 0; t++) {
@@ -215,23 +215,23 @@ describe('immigration (T20 slice 6)', () => {
     dockRoute(intl, true);
     const slots = arrivalSlots(intl);
     const a = runJourney(intl);
-    expect(intl.cohorts.arrExited).toBe(intl.cohorts.arrGenerated);
+    expect(intl.journeys.arrExited).toBe(intl.journeys.arrGenerated);
     for (const c of slots) expect(a.stages[c]! & (1 << Stage.Immigration), `slot ${c}`).not.toBe(0);
 
     const home = arrivalHall();
     dockRoute(home, false);
     const b = runJourney(home);
-    expect(home.cohorts.arrExited).toBe(home.cohorts.arrGenerated);
-    for (let c = 0; c < home.cohorts.cap; c++) expect(b.stages[c]! & ((1 << Stage.Immigration) | (1 << Stage.ToImmigration))).toBe(0);
+    expect(home.journeys.arrExited).toBe(home.journeys.arrGenerated);
+    for (let c = 0; c < home.journeys.cap; c++) expect(b.stages[c]! & ((1 << Stage.Immigration) | (1 << Stage.ToImmigration))).toBe(0);
   });
 
-  it('with only eGates, families and referred cohorts strand and the others exit', () => {
+  it('with only eGates, families and referred journeys strand and the others exit', () => {
     const sim = arrivalHall({ passport: false });
     dockRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let expectedStranded = 0;
     for (const c of arrivalSlots(sim)) {
-      if (co.profile[c] === FAMILY || traitU(co.recipeSeed[c]!, COHORT_DRAW.Referral) < REFERRAL) expectedStranded += co.size[c]!;
+      if (co.profile[c] === FAMILY || traitU(co.recipeSeed[c]!, PAX_DRAW.Referral) < REFERRAL) expectedStranded += 1;
     }
     expect(expectedStranded).toBeGreaterThan(0);
     expect(expectedStranded).toBeLessThan(co.arrGenerated);
@@ -240,10 +240,10 @@ describe('immigration (T20 slice 6)', () => {
     expect(co.arrExited).toBe(co.arrGenerated - expectedStranded);
   });
 
-  it('sends a referred cohort from the eGate to a passport booth', () => {
+  it('sends a referred journey from the eGate to a passport booth', () => {
     const sim = arrivalHall();
     dockRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const slots = arrivalSlots(sim);
     for (const c of slots) {
       co.recipeSeed[c] = seedWithReferral(true);
@@ -262,7 +262,7 @@ describe('immigration (T20 slice 6)', () => {
     sim.business.grids[0]!.fixtureMode.fill(0);
     dockRoute(sim, true);
     const { stages } = runJourney(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     expect(co.arrStranded).toBe(co.arrGenerated);
     for (let c = 0; c < co.cap; c++) expect(stages[c]! & (1 << Stage.Immigration)).toBe(0);
   });
@@ -270,7 +270,7 @@ describe('immigration (T20 slice 6)', () => {
   it('sends a cohort back to ToImmigration when its booth is removed mid queue, and it still exits', () => {
     const sim = arrivalHall();
     dockRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const slots = arrivalSlots(sim);
     for (const c of slots) {
       co.recipeSeed[c] = seedWithReferral(false);
@@ -299,7 +299,7 @@ describe('immigration (T20 slice 6)', () => {
   it('charges the immigration queue wait through waitStart', () => {
     const sim = arrivalHall({ eGate: false });
     dockRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let waiting = 0;
     runJourney(sim, 30000, () => {
       for (let c = 0; c < co.hi; c++) {
@@ -313,7 +313,7 @@ describe('immigration (T20 slice 6)', () => {
     const home = arrivalHall({ eGate: false });
     dockRoute(home, false);
     runJourney(home);
-    expect(co.day[DAY.PenQueue]).toBeGreaterThan(home.cohorts.day[DAY.PenQueue]!);
+    expect(co.day[DAY.PenQueue]).toBeGreaterThan(home.journeys.day[DAY.PenQueue]!);
   });
 });
 
@@ -328,10 +328,10 @@ function dockAirlineFlight(sim: Sim): { f: number; serial: number } {
 }
 
 describe('baggage claim (T20 slice 7)', () => {
-  it('cohorts with bags wait in Claim until the bags are delivered and cohorts without bags never enter it', () => {
+  it('journeys with bags wait in Claim until the bags are delivered and journeys without bags never enter it', () => {
     const sim = arrivalHall({ carousel: true });
     const { serial } = dockAirlineFlight(sim);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const slots = arrivalSlots(sim);
     const hasBags = new Map(slots.map((c) => [c, co.bags[c]! > 0]));
     expect([...hasBags.values()].some((b) => b)).toBe(true);
@@ -360,12 +360,12 @@ describe('baggage claim (T20 slice 7)', () => {
     expect(co.day[DAY.NoBags] + co.lastDay[DAY.NoBags]).toBe(0);
   });
 
-  it('a stand with no bay gives every cohort with bags the missing bag points', () => {
+  it('a stand with no bay gives every journey with bags the missing bag points', () => {
     const sim = arrivalHall();
     dockRoute(sim, false);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     let withBags = 0;
-    for (const c of arrivalSlots(sim)) if (co.bags[c]! > 0) withBags += co.size[c]!;
+    for (const c of arrivalSlots(sim)) if (co.bags[c]! > 0) withBags += 1;
     expect(withBags).toBeGreaterThan(0);
     runJourney(sim);
     expect(co.arrExited).toBe(co.arrGenerated);
@@ -373,13 +373,13 @@ describe('baggage claim (T20 slice 7)', () => {
     expect(co.day[DAY.PenMissingBag]).toBe(ARRIVALS.satisfaction.missingBagPoints * withBags);
   });
 
-  it('a carousel that never gets the bags makes the cohorts give up at the limit with the missing bag points', () => {
+  it('a carousel that never gets the bags makes the journeys give up at the limit with the missing bag points', () => {
     const sim = arrivalHall({ carousel: true });
     dockRoute(sim, false);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const slots = arrivalSlots(sim);
     let withBags = 0;
-    for (const c of slots) if (co.bags[c]! > 0) withBags += co.size[c]!;
+    for (const c of slots) if (co.bags[c]! > 0) withBags += 1;
     const born = co.born[slots[0]!]!;
     runJourney(sim);
     expect(sim.baggage.deliveredAt(sim.traffic.serialOf(0))).toBe(-1);
@@ -392,12 +392,12 @@ describe('baggage claim (T20 slice 7)', () => {
   it('a claim wait of 15 game minutes with a patience of 600 seconds costs 5 queue minutes of points', () => {
     const sim = arrivalHall({ carousel: true });
     dockRoute(sim, false);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const c = arrivalSlots(sim)[0]!;
     co.profile[c] = PROFILE_KEYS.indexOf('business');
     expect(co.spawn(c)).toBe(true);
-    const before = co.passengers.sat[co.paxOf(c, 0)]!;
-    const members = co.size[c]!;
+    const before = co.passengers.sat[c]!;
+    const members = 1;
     const wait = gameSecondsToTicks(900);
     const queueBefore = co.day[DAY.PenQueue]!;
     const waitBefore = co.day[DAY.ClaimWaitS]!;
@@ -406,7 +406,7 @@ describe('baggage claim (T20 slice 7)', () => {
     co.stage[c] = Stage.Claim;
     (co as unknown as { leaveClaim(c: number, missing: boolean): void }).leaveClaim(c, false);
     const points = Math.round(5 * NEEDS.satisfaction.queuePerMin);
-    expect(before - co.passengers.sat[co.paxOf(c, 0)]!).toBe(points);
+    expect(before - co.passengers.sat[c]!).toBe(points);
     expect(co.day[DAY.PenQueue]! - queueBefore).toBe(points * members);
     expect(co.day[DAY.ClaimWaitS]! - waitBefore).toBeCloseTo(900, -1);
     expect(co.day[DAY.ClaimCount]! - countBefore).toBe(1);
@@ -436,7 +436,7 @@ const FLAG_PASSED = 64;
 function retryingClaim(): { sim: Sim; c: number } {
   const sim = arrivalHall({ carousel: true });
   dockRoute(sim, true);
-  const co = sim.cohorts;
+  const co = sim.journeys;
   const grid = sim.business.grids[0]!.id;
   for (const c of arrivalSlots(sim)) {
     co.bags[c] = 1;
@@ -463,13 +463,13 @@ function retryingClaim(): { sim: Sim; c: number } {
 describe('immigration retry is a wheel stage (T20 slice 7 review)', () => {
   it('leaves the queued stage and holds no node while it retries', () => {
     const { sim, c } = retryingClaim();
-    expect(sim.cohorts.node[c]).toBe(-1);
-    expect(sim.cohorts.stage[c]).toBe(Stage.ToImmigration);
+    expect(sim.journeys.node[c]).toBe(-1);
+    expect(sim.journeys.stage[c]).toBe(Stage.ToImmigration);
   });
 
-  it('demolishing the grid during the retry strands the cohort and leaves the free list intact', () => {
+  it('demolishing the grid during the retry strands the journey and leaves the free list intact', () => {
     const { sim } = retryingClaim();
-    const co = sim.cohorts;
+    const co = sim.journeys;
     run(sim, { type: 'demolishTerminal', id: sim.business.grids[0]!.id });
     expect(co.arrActive).toBe(0);
     expect(co.arrGenerated).toBe(co.arrExited + co.arrStranded);
@@ -483,9 +483,9 @@ describe('immigration retry is a wheel stage (T20 slice 7 review)', () => {
     expect(co.arrActive).toBe(0);
   });
 
-  it('renumbering the service table during the retry keeps the cohort node free and it strands at the limit', () => {
+  it('renumbering the service table during the retry keeps the journey node free and it strands at the limit', () => {
     const { sim, c } = retryingClaim();
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const grid = sim.business.grids[0]!;
     // The check in desk has the lowest cell, so erasing it renumbers every node after it.
     const nodes = sim.business.serviceNodes[0]!.count;
@@ -502,7 +502,7 @@ describe('immigration retry is a wheel stage (T20 slice 7 review)', () => {
 
 /** Stages each slot passed through, in order, while the journey runs. */
 function stageSequences(sim: Sim, ticks: number, each?: (t: number) => void): number[][] {
-  const co = sim.cohorts;
+  const co = sim.journeys;
   const seq: number[][] = Array.from({ length: co.cap }, () => []);
   for (let t = 0; t < ticks && co.arrActive > 0; t++) {
     sim.step();
@@ -532,11 +532,11 @@ function twoFlights(): Sim {
 
 /** A recipe seed whose red channel draw is below (red) or above the customs share. */
 function seedWithRed(red: boolean): number {
-  for (let seed = 1; ; seed++) if ((traitU(seed, COHORT_DRAW.Red) < ARRIVALS.service.customs.redShare) === red) return seed;
+  for (let seed = 1; ; seed++) if ((traitU(seed, PAX_DRAW.Red) < ARRIVALS.service.customs.redShare) === red) return seed;
 }
 
 describe('customs (T20 slice 8)', () => {
-  it('international cohorts queue at customs after the claim and domestic ones never do', () => {
+  it('international journeys queue at customs after the claim and domestic ones never do', () => {
     const sim = arrivalHall({ carousel: true, customs: true });
     dockRoute(sim, true);
     const slots = arrivalSlots(sim);
@@ -547,25 +547,25 @@ describe('customs (T20 slice 8)', () => {
       expect(list.indexOf(Stage.Customs), `slot ${c}`).toBeGreaterThan(list.indexOf(Stage.Immigration));
       if (list.includes(Stage.Claim)) expect(list.indexOf(Stage.Customs)).toBeGreaterThan(list.indexOf(Stage.Claim));
     }
-    expect(sim.cohorts.arrExited).toBe(sim.cohorts.arrGenerated);
+    expect(sim.journeys.arrExited).toBe(sim.journeys.arrGenerated);
 
     const home = arrivalHall({ carousel: true, customs: true });
     dockRoute(home, false);
     const homeSeq = stageSequences(home, 30000);
-    for (let c = 0; c < home.cohorts.cap; c++) {
+    for (let c = 0; c < home.journeys.cap; c++) {
       expect(homeSeq[c]).not.toContain(Stage.Customs);
       expect(homeSeq[c]).not.toContain(Stage.ToCustoms);
     }
   }, 30000);
 
-  it('draws the red channel for about 5 percent of 2000 seeds and a red cohort stands 120 game seconds', () => {
+  it('draws the red channel for about 5 percent of 2000 seeds and a red journey stands 120 game seconds', () => {
     let red = 0;
-    for (let i = 1; i <= 2000; i++) if (traitU(Math.imul(i, 2654435761) >>> 0, COHORT_DRAW.Red) < ARRIVALS.service.customs.redShare) red++;
+    for (let i = 1; i <= 2000; i++) if (traitU(Math.imul(i, 2654435761) >>> 0, PAX_DRAW.Red) < ARRIVALS.service.customs.redShare) red++;
     expect(Math.abs(red / 2000 - ARRIVALS.service.customs.redShare)).toBeLessThan(0.02);
 
     const sim = arrivalHall({ carousel: true, customs: true });
     dockRoute(sim, true);
-    const co = sim.cohorts;
+    const co = sim.journeys;
     const slots = arrivalSlots(sim);
     for (const c of slots) {
       co.recipeSeed[c] = seedWithRed(c === slots[0]);
@@ -584,7 +584,7 @@ describe('customs (T20 slice 8)', () => {
     expect(to - from).toBeLessThanOrEqual(stood + 10);
   }, 30000);
 
-  it('with no customs fixture the international cohorts exit straight after the claim', () => {
+  it('with no customs fixture the international journeys exit straight after the claim', () => {
     const sim = arrivalHall({ carousel: true });
     dockRoute(sim, true);
     const seq = stageSequences(sim, 30000);
@@ -592,7 +592,7 @@ describe('customs (T20 slice 8)', () => {
       expect(list).not.toContain(Stage.Customs);
       expect(list).not.toContain(Stage.ToCustoms);
     }
-    expect(sim.cohorts.arrExited).toBe(sim.cohorts.arrGenerated);
+    expect(sim.journeys.arrExited).toBe(sim.journeys.arrGenerated);
   }, 30000);
 
   it('two sims from one seed with both flights stay equal, pass immigration, claim and customs, and conserve over 8000 ticks', () => {
@@ -602,21 +602,21 @@ describe('customs (T20 slice 8)', () => {
     for (let t = 0; t < 8000; t++) {
       a.step();
       b.step();
-      for (let c = 0; c < a.cohorts.hi; c++) seen.add(a.cohorts.stage[c]!);
+      for (let c = 0; c < a.journeys.hi; c++) seen.add(a.journeys.stage[c]!);
       if (t % 50 === 0) {
-        const co = a.cohorts;
+        const co = a.journeys;
         expect(co.arrGenerated).toBe(co.arrExited + co.arrStranded + co.arrActive);
         expect(co.generated).toBe(co.boarded + co.missed + co.active);
       }
     }
     expect(b.stateHash()).toBe(a.stateHash());
     for (const st of [Stage.Immigration, Stage.Claim, Stage.Customs]) expect(seen.has(st), `stage ${st}`).toBe(true);
-    expect(a.cohorts.arrGenerated).toBeGreaterThan(0);
+    expect(a.journeys.arrGenerated).toBeGreaterThan(0);
   }, 30000);
 
   it('restores a save with a cohort queued at immigration and one waiting at claim to the same hash 2000 ticks later', () => {
     const a = twoFlights();
-    const co = a.cohorts;
+    const co = a.journeys;
     let found = false;
     for (let t = 0; t < 20000 && !found; t++) {
       a.step();
