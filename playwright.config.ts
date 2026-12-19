@@ -22,7 +22,9 @@ export default defineConfig({
     ...(process.env.E2E_ALL
       ? [
           { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-          { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+          // WebKit on the CI runner renders in software and runs the same steps about three times slower than
+          // Chromium, so its tests get more time; the steps and the checks stay the same.
+          { name: 'webkit', use: { ...devices['Desktop Safari'] }, timeout: 90_000, expect: { timeout: 15_000 } },
         ]
       : []),
   ],
