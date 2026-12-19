@@ -817,3 +817,14 @@ Context: the owner reported passengers walking through check in desks and queue 
 | Phasing | Two tasks in order: PX9 (navigation grid, fixture walk masks, queue lanes) this session, PX10 (per passenger sim replacing cohorts) next session |
 | Old saves with cohorts | Migrate: each cohort becomes its passengers with their stage and queue place |
 | antislop mode | During |
+
+## 2026-12-19 PX9 limits and close
+
+Context: after the PX9 report the owner asked to optimize further, fix every known limit, make sure planned routes avoid fixtures that cannot be crossed, update the stress baseline and merge to main.
+
+| Question | Answer (owner, 2026-12-19) |
+| --- | --- |
+| Known limits | Fix all: door frames at their clear width, the route lattice and walk distances on the navigation grid, a field over the whole grid for walkers outside the span |
+| Planned routes | Must avoid every fixture that cannot be crossed |
+| Stress baseline | Update it after the optimizations |
+| Merge | Merge the branch to main |

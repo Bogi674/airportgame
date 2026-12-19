@@ -94,7 +94,8 @@ Problems and events travel as strings `code|key=value|...`. Build problems show 
 | `business/business.ts` | `Business`: terminals, airlines, contracts, ledger, rating, weather |
 | `market/tenants.ts` | `Tenants`: tenant units, generated brands, applications, campaigns, sales and rent (T32) |
 | `terminal/navGrid.ts` | `NavGrid` (PX9): the 0.5 m navigation grid under the 2 m terminal cells, sub cell kinds (open, hard, prop), fixture and prop owners, queue lane ids, precomputed step bits, `navStandAt` |
-| `cohorts/paxMotion.ts` | `PaxMotion` (PX9): bounded flow fields per goal on the nav grid, sight lines, body radius slide, queue lane following by arc distance, mouth redirect |
+| `cohorts/paxMotion.ts` | `PaxMotion` (PX9): bounded flow fields per goal on the nav grid with a whole grid fallback and a pocket check, sight lines, body radius slide, queue lane following by arc distance, mouth redirect |
+| `terminal/walkGraph.ts` | `WalkGraph`: lattice groups and edges built on the nav grid (PX9): solid cells, sink fixture anchors, route points, body clear sight edges, edge bends (`edgePoly`, `polyXY`), regional updates that restamp the nav grid |
 | `vehicles/gse.ts` | ground vehicles: depot to stand along the road net, stand paths to docks, cart trains, baggage trains between bay slots and stands (T78) |
 | `vehicles/roads.ts` | `RoadNet`: per stand lane routes from the depot, the catering unit and the stand's baggage bay, depot routes to every bay, junction and crossing holds, derived and never saved |
 | `world/*` | site generation: terrain, corridor, parcels, wind, climate |
