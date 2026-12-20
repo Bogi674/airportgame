@@ -55,7 +55,7 @@ const SCENARIOS: Scenario[] = [
   { name: 'medium', seed: 'STRESS-MEDIUM', stands: 20, perHour: 120, budgetMsPerTick: 4, paxTerminal: true },
   { name: 'large', seed: 'STRESS-LARGE', stands: 30, perHour: 240, budgetMsPerTick: 8 },
   { name: 'busy50', seed: 'STRESS-BUSY', stands: 60, standCode: 'B', perHour: 720, budgetMsPerTick: 4, turnScale: 16, ticks: 60_000, minPeak: 50 },
-  { name: 'baggage40', seed: 'STRESS-BAGGAGE', stands: 40, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
+  { name: 'baggage50', seed: 'STRESS-BAGGAGE', stands: 50, standCode: 'C', perHour: 0, budgetMsPerTick: 4, ticks: 60_000, baggageFeed: 20 },
   { name: 'terminal640', seed: 'STRESS-TERMINAL', stands: 20, perHour: 120, budgetMsPerTick: 4, bigTerminal: true },
   { name: 'people20k', seed: 'STRESS-PEOPLE', stands: 30, perHour: 240, budgetMsPerTick: 4, peopleTerminal: true, minPeople: 40_000, arrivals: { type: 'b777_300er', count: 150, gapTicks: 30, turnTicks: 14_000 } },
 ];

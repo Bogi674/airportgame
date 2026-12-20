@@ -376,6 +376,38 @@ describe('walkers on one spot', () => {
   });
 });
 
+describe('walkers arriving on one spot', () => {
+  it('come apart from their arrival and never stand closer than the separation gap', () => {
+    const { grid } = wallRoom();
+    const s = new PassengerStore();
+    const motion = new PaxMotion(s.cap);
+    motion.sync(1, [grid]);
+    const spot = (2 * 3 + 1) * TERMINAL_CELL_M;
+    const starts = [spot - 3, spot - 4.2];
+    for (let q = 0; q < starts.length; q++) {
+      s.claim(q);
+      s.mode[q] = PAX_MODE.Walking;
+      s.x[q] = s.wx[q] = starts[q]!;
+      s.y[q] = s.wy[q] = spot;
+      s.gx[q] = spot;
+      s.gy[q] = spot;
+      s.pgrid[q] = 0;
+      s.shown[q] = 1;
+      s.speed[q] = 1.2;
+    }
+    let arrived = -1;
+    let least = Infinity;
+    for (let tick = 0; tick < 200; tick++) {
+      motion.step(tick, s, [grid]);
+      const both = [0, 1].every((q) => Math.hypot(s.gx[q]! - s.x[q]!, s.gy[q]! - s.y[q]!) <= MOTION.settleDwellM);
+      if (both && arrived < 0) arrived = tick;
+      if (arrived >= 0 && tick >= arrived + 10) least = Math.min(least, Math.hypot(s.x[0]! - s.x[1]!, s.y[0]! - s.y[1]!));
+    }
+    expect(arrived, 'nobody arrived').toBeGreaterThanOrEqual(0);
+    expect(least).toBeGreaterThanOrEqual(MOTION.separationM - 0.05);
+  });
+});
+
 describe('spots in sight', () => {
   it('needs a plain sub cell at the spot and a clear line to it', () => {
     const { grid } = wallRoom();

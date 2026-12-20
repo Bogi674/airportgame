@@ -5,6 +5,7 @@ import { dayIndex, type TerminalGrid } from '@shared/business';
 import type { AirportIdentity, GameMode, GameOptions, WalkGraphView } from '@shared/protocol';
 import type { Preset, SitePayload } from '@shared/site';
 import type { Speed } from '@shared/time';
+import { planFor } from '@render/markings/taxiPlan';
 import { SimClient } from '../worker/client';
 import { alertText, ALERT_CODES, parseEvent, severityOf } from './alerts';
 import { BuildMenu } from './BuildMenu';
@@ -52,6 +53,9 @@ interface Pending {
 /** Size of the map thumbnail on the save cards, in pixels. */
 const THUMB_W = 240;
 const THUMB_H = 150;
+
+/** Set once the first taxi plan of the session has been warmed (BUG2). */
+let taxiPlanWarm = false;
 
 function readAutosave(): boolean {
   try {
@@ -303,6 +307,12 @@ export function App() {
 
   useEffect(() => {
     renderer?.setAirfield(store.airfield);
+    if (!taxiPlanWarm && store.airfield.taxiways.length > 0) {
+      taxiPlanWarm = true;
+      // The first taxi plan build of a session runs cold, so it is done once after the first airfield arrives instead of on the first hover or tool use.
+      const payload = store.airfield;
+      setTimeout(() => planFor(payload), 0);
+    }
   }, [renderer, store.airfield]);
 
   useEffect(() => {

@@ -25,6 +25,8 @@ const HATCH_WIDTH_M = 0.22;
 const EDGE_WIDTH_M = 0.24;
 const BADGE_R_M = 0.9;
 const BADGE_STROKE_M = 0.22;
+/** How far past the front edge the badge center sits, so the whole badge clears the fixture. */
+const BADGE_OUT_M = BADGE_R_M + BADGE_STROKE_M;
 const BADGE_ARROW_WIDTH_M = 0.2;
 const BREACH_STROKE_M = 0.18;
 /** The pending ring grows by this many badge radii over one pulse. */
@@ -137,12 +139,20 @@ function edgeLine(ctx: Ctx, x: number, y: number, side: number): void {
   ctx.stroke();
 }
 
+/** Badge center in grid meters: pushed from the front edge point along the flow so the whole badge sits past the fixture. */
+function badgeCenter(b: TransitionBadge): [number, number] {
+  const n = Math.hypot(b.dx, b.dy);
+  if (n === 0) return [b.x, b.y];
+  return [b.x + (b.dx / n) * BADGE_OUT_M, b.y + (b.dy / n) * BADGE_OUT_M];
+}
+
 /** Transition badge: white circle with a one way arrow in the color of the zone it leads into, turned by the flow. */
 function drawTransitionBadge(ctx: Ctx, b: TransitionBadge, paint: ZonePaint): void {
   const r = BADGE_R_M;
   const col = paint.solid[b.to] ?? '';
+  const [cx, cy] = badgeCenter(b);
   ctx.save();
-  ctx.translate(b.x, b.y);
+  ctx.translate(cx, cy);
   ctx.rotate(Math.atan2(b.dy, b.dx));
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, 2 * Math.PI);
@@ -167,8 +177,9 @@ function drawTransitionBadge(ctx: Ctx, b: TransitionBadge, paint: ZonePaint): vo
 
 /** Pulsing ring around the badge of an exit whose zone is not carried on yet (T88). pulse runs from 0 to 1. */
 function drawPendingRing(ctx: Ctx, b: TransitionBadge, paint: ZonePaint, pulse: number): void {
+  const [cx, cy] = badgeCenter(b);
   ctx.beginPath();
-  ctx.arc(b.x, b.y, BADGE_R_M * (1.25 + PENDING_GROW * pulse), 0, 2 * Math.PI);
+  ctx.arc(cx, cy, BADGE_R_M * (1.25 + PENDING_GROW * pulse), 0, 2 * Math.PI);
   ctx.strokeStyle = withAlpha(paint.solid[b.to] ?? paint.badge, 0.9 * (1 - pulse));
   ctx.lineWidth = PENDING_STROKE_M;
   ctx.stroke();
