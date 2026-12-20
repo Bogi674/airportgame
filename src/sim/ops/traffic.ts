@@ -390,6 +390,9 @@ export class Traffic {
     const oldStart = this.movStart;
     const oldHead = this.movHead;
     const oldCount = this.movCount;
+    const oldRsvStart = this.rsvStart;
+    const oldRsvEnd = this.rsvEnd;
+    const oldRsvCat = this.rsvCat;
     this.af = { ...af, runways: af.runways, taxiways: af.taxiways, aprons: af.aprons, stands: af.stands, holding: af.holding, entries: af.entries };
     this.net = TaxiNetwork.build(af, af.version);
     const R = af.runways.length;
@@ -405,6 +408,25 @@ export class Traffic {
       this.movHead[r] = oldHead[old];
       this.movCount[r] = oldCount[old];
       for (let k = 0; k < MOVEMENT_RING; k++) this.movStart[r * MOVEMENT_RING + k] = oldStart[old * MOVEMENT_RING + k];
+      // An edit keeps the runway reservations of surviving runways, so a landing keeps its protection and a departure cannot line up over it.
+      for (let k = 0; k < SLOTS; k++) {
+        this.rsvStart[r * SLOTS + k] = oldRsvStart[old * SLOTS + k];
+        this.rsvEnd[r * SLOTS + k] = oldRsvEnd[old * SLOTS + k];
+        this.rsvCat[r * SLOTS + k] = oldRsvCat[old * SLOTS + k];
+      }
+    }
+    // Aircraft hold a runway row and a slot as indexes, so they move to the row of the same runway id. A runway that is gone leaves
+    // the row index out of range, which replan() already treats as a lost runway, and drops the slot.
+    for (let i = 0; i < MAX_AIRCRAFT; i++) {
+      if (this.active[i] !== 1) continue;
+      if (this.rwySlot[i] >= 0) {
+        const row = af.runways.findIndex((x) => x.id === oldIds[Math.floor(this.rwySlot[i] / SLOTS)]);
+        this.rwySlot[i] = row < 0 ? -1 : row * SLOTS + (this.rwySlot[i] % SLOTS);
+      }
+      if (this.rwyIdx[i] >= 0) {
+        const row = af.runways.findIndex((x) => x.id === oldIds[this.rwyIdx[i]]);
+        this.rwyIdx[i] = row < 0 ? R : row;
+      }
     }
     this.entryInbound = new Int32Array(af.entries.length);
     this.entryDeparting = new Int32Array(af.entries.length);

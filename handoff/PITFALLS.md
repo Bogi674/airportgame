@@ -4,7 +4,7 @@ Mistakes that already cost time on this project. Read before writing code.
 
 ## Architecture
 
-1. **Changing the airfield version rebuilds the taxi network and resets runway reservations.** `Airfield.refresh()` bumps `data.version`; the sim then calls `traffic.setAirfield`, which rebuilds `TaxiNetwork` and replans every aircraft. Derived data that does not change the network (obstacle results, overlays) must use its own version counter. Copy the pattern of `obstaclesVersion` in `src/sim/airfield/airfield.ts` and `updateObstacles` in `src/sim/sim.ts`.
+1. **Changing the airfield version rebuilds the taxi network and keeps the runway reservations of runways that survive.** `Airfield.refresh()` bumps `data.version`; the sim then calls `traffic.setAirfield`, which rebuilds `TaxiNetwork` and replans every aircraft. Derived data that does not change the network (obstacle results, overlays) must use its own version counter. Copy the pattern of `obstaclesVersion` in `src/sim/airfield/airfield.ts` and `updateObstacles` in `src/sim/sim.ts`.
 2. **Restored saves must behave exactly like an uninterrupted run.** Anything derived must be recomputed in `Sim.restore` before the first tick, and must not trigger a network rebuild that the uninterrupted run did not have. `tests/save.test.ts` checks the hash after a save and load.
 3. **Render and UI must not import `src/sim` internals**, except `type` imports and `@sim/commands`. Logic both need goes in `src/shared`.
 4. **The traffic keeps a shallow copy of the airfield payload** (`traffic.af`). Replacing an array on `airfield.data` after `setAirfield` is invisible to traffic. Mutate objects in place or hand the new value to traffic directly.
