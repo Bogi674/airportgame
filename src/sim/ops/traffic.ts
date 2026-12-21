@@ -51,6 +51,8 @@ const KT = 0.514444;
 const APPROACH_START_M = 4000;
 const TOUCHDOWN_M = 300;
 const TAXI_DECEL = 1.5;
+/** Clear gap behind the tail of an aircraft on a runway exit connector before the next arrival vacates onto it, on top of its braking distance (T121). */
+const CONNECTOR_CLEAR_M = 15;
 const TAXI_ACCEL = 1.0;
 const PUSHBACK_SPEED = 1.5;
 /** How far from its position a rebuild looks for an edge to keep a ground aircraft on, before it falls back to the nearest node. */
@@ -1586,7 +1588,8 @@ export class Traffic {
       if (j === self) continue;
       const s = this.state[j];
       if (s !== AcState.TaxiIn && s !== AcState.TaxiOut && s !== AcState.Pushback && s !== AcState.Holding && s !== AcState.LineUp && s !== AcState.TowBack) continue;
-      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) < 45) return true;
+      // The tail of a long aircraft still on the connector counts, not only its centre (T121).
+      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) - 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM < Math.max(45 - 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM, 0.5 * AIRCRAFT[this.type[self]].dimensions.lengthM + CONNECTOR_CLEAR_M + (this.speed[self] * this.speed[self]) / (2 * TAXI_DECEL))) return true;
     }
     return false;
   }
@@ -1753,7 +1756,8 @@ export class Traffic {
     // Keep a gap to the aircraft ahead.
     const gap = this.leaderLimit(i, e, dir, idx, last);
     if (gap < allowed) allowed = gap;
-    // Stopped by an aircraft coming the other way: name it, so the deadlock check sees the pair (T87).
+    // Stopped by an aircraft coming the other way (T87) or by the one ahead (T121): name it, so the deadlock
+    // check sees the pair, and a queue whose head waits on someone behind it is found as a cycle.
     if (this.oppBlocker >= 0 && allowed < 0.05) {
       if (this.waitingFor[i] < 0 || this.oppWait[i] === 1) {
         this.waitingFor[i] = this.oppBlocker;
@@ -2256,7 +2260,7 @@ export class Traffic {
       const v = Math.sqrt(vj * vj + 2 * TAXI_DECEL * Math.max(0, gap - need));
       if (v < limit) {
         limit = v;
-        this.oppBlocker = opposite ? j : -1;
+        this.oppBlocker = j;
       }
     }
     return limit;
