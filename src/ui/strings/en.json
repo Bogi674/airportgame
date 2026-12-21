@@ -327,6 +327,7 @@
   "notice.standSurface": "Jet stands need an asphalt or concrete apron.",
   "notice.standOverlap": "That stand overlaps another stand.",
   "notice.standSpan": "This aircraft is too wide for that stand.",
+  "notice.standLength": "This aircraft is too long for that stand.",
   "notice.standSurfaceType": "This aircraft cannot use that stand's surface.",
   "notice.standClosed": "That stand is closed.",
   "notice.standUsage": "That stand does not take this kind of flight.",

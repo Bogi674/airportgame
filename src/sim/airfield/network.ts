@@ -10,6 +10,11 @@ export const EdgeKind = { Taxiway: 0, Taxilane: 1, RapidExit: 2, Runway: 3, Stan
 export const isTaxiEdge = (k: number): boolean => k === EdgeKind.Taxiway || k === EdgeKind.Taxilane || k === EdgeKind.RapidExit;
 export const SAMPLE_M = 2;
 const MERGE_M = 3.5;
+/**
+ * Largest change of heading a route may make at a node, in radians (T121). An aircraft cannot turn back on
+ * itself at a junction, so a route that reaches a turn off by driving past it and doubling back is refused.
+ */
+const MAX_NODE_TURN_RAD = (135 * Math.PI) / 180;
 const SURFACE_INDEX: Record<Surface, number> = { dirt: 0, gravel: 1, grass: 2, asphalt: 3, concrete: 4 };
 export const surfaceIndex = (s: Surface): number => SURFACE_INDEX[s];
 
@@ -832,6 +837,7 @@ export class TaxiNetwork {
         if (((surfaceMask >> this.edgeSurface[e]) & 1) === 0) continue;
         const m = dir === 1 ? this.edgeTo[e] : this.edgeFrom[e];
         if (this.closed[m] === 1) continue;
+        if (n !== from && this.turnTooSharp(this.cameEdge[n], this.cameDir[n], e, dir)) continue;
         // Stand lead ins are dead ends: only the start or goal may sit on one.
         if (kind === EdgeKind.StandLeadIn && n !== from && m !== to) continue;
         // A pass through stand with a lead out is left forward, never by push back (T72).
@@ -877,6 +883,23 @@ export class TaxiNetwork {
       n = this.cameDir[n] === 1 ? this.edgeFrom[e] : this.edgeTo[e];
     }
     return count;
+  }
+
+  /**
+   * True when going from edge `a` (driven in `da`) onto edge `b` (driven in `db`) turns back more than an
+   * aircraft can at a node. Leaving a stand edge is exempt: a push back ends facing the other way by design.
+   */
+  private turnTooSharp(a: number, da: number, b: number, db: number): boolean {
+    const ka = this.edgeKind[a];
+    if (ka === EdgeKind.StandLeadIn || ka === EdgeKind.StandFork) return false;
+    const sa = this.edgeSampleStart[a];
+    const sb = this.edgeSampleStart[b];
+    const hIn = da === 1 ? this.sampleH[sa + this.edgeSampleCount[a] - 1] : this.sampleH[sa] + Math.PI;
+    const hOut = db === 1 ? this.sampleH[sb] : this.sampleH[sb + this.edgeSampleCount[b] - 1] + Math.PI;
+    let d = (hOut - hIn) % (2 * Math.PI);
+    if (d < 0) d += 2 * Math.PI;
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return d > MAX_NODE_TURN_RAD;
   }
 
   private heuristic(n: number, goal: number): number {

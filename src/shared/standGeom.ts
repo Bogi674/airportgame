@@ -1,7 +1,7 @@
 import { AIRCRAFT, standGeometry, type AircraftSpec } from '@data/aircraft';
 import { AIRFIELD, STAND_MARKINGS, STAND_SIZES } from '@data/index';
 import type { CodeLetter, Stand, StandSize } from './airfield';
-import { sizeForSpan } from './standSizes';
+import { sizeForType, standRefusal } from './standSizes';
 import { atan2Det, cosLut, PI, sinLut } from './trig';
 
 /**
@@ -10,19 +10,32 @@ import { atan2Det, cosLut, PI, sinLut } from './trig';
  * just ahead of the nose gear, and the slot runs back toward the taxilane by the size's depth.
  */
 
-/** Types drawn on a stand: those whose own size it is, else the largest that fit, longest first. */
+/**
+ * Types drawn on a stand: those whose own size it is, else the largest that fit, one per type code. With more
+ * codes than bars the bars spread over the length range, the longest first and the shortest last, so every
+ * type has a bar of a type at least as long as itself (T105).
+ */
 export function standTypes(size: StandSize): AircraftSpec[] {
-  const own = AIRCRAFT.filter((a) => sizeForSpan(a.dimensions.wingspanM) === size);
-  const pool = own.length > 0 ? own : AIRCRAFT.filter((a) => a.dimensions.wingspanM <= STAND_SIZES[size].maxSpanM);
+  const own = AIRCRAFT.filter((a) => sizeForType(a) === size);
+  const pool = own.length > 0 ? own : AIRCRAFT.filter((a) => fitsSize(size, a));
   const seen = new Set<string>();
-  const out: AircraftSpec[] = [];
+  const all: AircraftSpec[] = [];
   for (const a of pool.slice().sort((p, q) => q.dimensions.lengthM - p.dimensions.lengthM || q.dimensions.wingspanM - p.dimensions.wingspanM)) {
     if (seen.has(a.icaoType)) continue;
     seen.add(a.icaoType);
-    out.push(a);
-    if (out.length >= STAND_MARKINGS.maxStopBars) break;
+    all.push(a);
   }
+  const m = STAND_MARKINGS.maxStopBars;
+  if (all.length <= m) return all;
+  const out: AircraftSpec[] = [];
+  for (let k = 0; k < m; k++) out.push(all[Math.round((k * (all.length - 1)) / (m - 1))]);
   return out;
+}
+
+/** True when a type's span and length are within a size. */
+function fitsSize(size: StandSize, a: AircraftSpec): boolean {
+  const r = standRefusal({ size, surface: 'concrete' }, a);
+  return r !== 'span' && r !== 'length';
 }
 
 /** Along the heading from the stand point: the stop bar of the k-th type of a stand, nose gear on it. */
@@ -30,13 +43,17 @@ export function stopBarOffset(size: StandSize, k: number): number {
   return -k * STAND_SIZES[size].stopBarGapM;
 }
 
-/** Index of the stop bar a type stops on: its own bar, else the first bar of a type no longer than it, else the last. */
+/**
+ * Index of the stop bar a type stops on: its own bar, else the last bar of a type at least as long, so its tail stays
+ * inside that type's, else the first bar (T105).
+ */
 export function stopBarIndex(size: StandSize, type: AircraftSpec): number {
   const types = standTypes(size);
   const own = types.findIndex((a) => a.icaoType === type.icaoType);
   if (own >= 0) return own;
-  const shorter = types.findIndex((a) => a.dimensions.lengthM <= type.dimensions.lengthM);
-  return shorter >= 0 ? shorter : Math.max(0, types.length - 1);
+  let k = 0;
+  for (let i = 0; i < types.length; i++) if (types[i].dimensions.lengthM >= type.dimensions.lengthM) k = i;
+  return k;
 }
 
 /** Signed meters along the stand heading from the stand point to the centre of the type parked with its nose gear on its stop bar. */

@@ -650,7 +650,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 37.6, "v": 12.2 } },
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 43.5, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration"
@@ -706,7 +706,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 37.6, "v": 12.2 } },
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 43.5, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -763,7 +763,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 41.2, "v": 12.2 } },
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 47.2, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -831,7 +831,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 41.2, "v": 12.2 } },
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 47.2, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -1480,7 +1480,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 32.4, "v": 10.4 } },
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 35.2, "v": 10.4 } },
    "sprite": {
     "base": "a346",
     "calibration": "needs photo calibration",
@@ -1547,7 +1547,7 @@
     "asphalt",
     "concrete"
    ],
-   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 38.8, "v": 10.4 } },
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 42.3, "v": 10.4 } },
    "sprite": {
     "base": "a346",
     "calibration": "needs photo calibration"

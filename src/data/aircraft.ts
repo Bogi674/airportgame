@@ -111,7 +111,7 @@ const parsed = file.parse(raw).aircraft;
  * Aircraft released in MVP 1, validated once at load. Index in this array is the type index used by the sim and
  * stored in saves. When the MVP 2 types load (T105) they follow the MVP 1 types, so every saved index keeps its meaning.
  */
-export const AIRCRAFT: readonly AircraftSpec[] = parsed.filter((a) => a.release === 'mvp1');
+export const AIRCRAFT: readonly AircraftSpec[] = [...parsed.filter((a) => a.release === 'mvp1'), ...parsed.filter((a) => a.release === 'mvp2')];
 
 /** General aviation types: light aircraft and business jets, which fly the GA traffic and its turnaround (T105). */
 export function isGaType(a: AircraftSpec): boolean {

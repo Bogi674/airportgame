@@ -1575,12 +1575,18 @@ function buildPaths(type: number): void {
     // The clash buffer reaches the outline diagonally past the span, so the sweep reaches the gap beyond the span too.
     const sweep = reach + GAP_M;
     const widest = (poly: Poly): number => Math.max(extentAt(poly, y - sweep), extentAt(poly, y), extentAt(poly, y + sweep));
+    // Beyond the wingtip, the wing's corners inside the band count as well, so a swept tip between the three stations is not missed (T105).
+    const widestWing = (poly: Poly): number => {
+      let w = widest(poly);
+      for (const p of poly) if (Math.abs(p.y - y) <= sweep) w = Math.max(w, Math.abs(p.x));
+      return w;
+    };
     let inner = 0;
     for (const h of b.hard) inner = Math.max(inner, widest(h));
     let base: number;
     if (d.station === null && !(d.underWing && fp.heights.wing > g.heightM)) {
       // Beyond the wingtip, so clear of the wing as well as the hard parts.
-      base = Math.max(inner, widest(b.over[0].poly)) + GAP_M + across;
+      base = Math.max(inner, widestWing(b.over[0].poly)) + GAP_M + across;
     } else {
       // Under the wing when the wing clears the vehicle, outboard of the engines and fuselage at this station.
       base = inner + GAP_M + across;
