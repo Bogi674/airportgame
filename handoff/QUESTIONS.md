@@ -851,3 +851,15 @@ Context: the owner asked to fix every open backlog bug with the crew.
 | Feature gaps (R6-11, R6-09, R6-10, R6-07b, R6-13) | Stay logged until their systems are planned |
 | TIME1 and T81 | Removed from the backlog; their tests and shots guard them |
 | Merge | Full verify, then merge to main |
+
+## 2026-12-21 AUD: audit remediation plan
+
+Context: after the combined codebase audit, the owner approved the 12 session remediation plan (`AUD-01` to `AUD-12`, one task per session) and its recommended defaults.
+
+| Question | Answer (owner, 2026-12-21) |
+| --- | --- |
+| Plan and phasing | 12 tasks (`AUD-01` to `AUD-12`) in Phase 7 of `ROADMAP.md`, one task per fresh session, specs in `handoff/tasks/AUD-01.md` to `AUD-12.md` |
+| ATC movement window (D1) | Option A: align runtime `MOVEMENT_WINDOW_TICKS` in `src/sim/ops/traffic.ts` to 1 game hour (`3000` ticks), matching `src/data/business.json` and the weekly planner |
+| Bag drop flow (D2) | Option A: kiosk passengers with bags (`bags > 0`) route to `bagDrop` before security, falling back to `checkIn` when no `bagDrop` exists |
+| Save version bump (D3) | One sim save format bump (`v54` to `v55`) in `AUD-02` for GSE `fromUnit` (and dropping dead `Journeys.spendBudget` in the same migration) |
+
