@@ -24,13 +24,21 @@ export function TaskBar() {
       el.classList.remove('compact');
       el.classList.toggle('compact', el.scrollWidth > el.clientWidth + 1);
     };
+    // Measured in the next frame, not inside the observer callback: folding the labels resizes the bar, and a
+    // resize inside the callback makes the browser report a ResizeObserver loop.
+    let frame = 0;
+    const later = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
     fit();
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(later);
     ro.observe(el);
-    window.addEventListener('resize', fit);
+    window.addEventListener('resize', later);
     return () => {
+      cancelAnimationFrame(frame);
       ro.disconnect();
-      window.removeEventListener('resize', fit);
+      window.removeEventListener('resize', later);
     };
   }, []);
   const tool = useToolStore();
