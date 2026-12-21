@@ -225,7 +225,11 @@ describe('walking on the navigation grid', () => {
       { from: [40.25, 62.25], to: [30.25, 40.25] },
     ];
     const run = simulate(g, walkers, () => undefined, 4000);
-    for (const q of run.ids) expect(gap(run.s, q), `walker ${q}`).toBeLessThan(0.2);
+    // Walkers sharing a goal keep their separation, so only one stands on the spot.
+    run.ids.forEach((q, i) => {
+      const shared = walkers.some((w, j) => j !== i && w.to[0] === walkers[i]!.to[0] && w.to[1] === walkers[i]!.to[1]);
+      expect(gap(run.s, q), `walker ${q}`).toBeLessThan(shared ? MOTION.settleDwellM + 0.05 : 0.2);
+    });
   });
 
   it('walks round the end of a wall when the only detour leaves the span of the goal field', () => {

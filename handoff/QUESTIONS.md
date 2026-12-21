@@ -840,3 +840,14 @@ Context: the owner asked to run PX10 with the crew, make sure everything passes 
 | Scale | Budget rows count passengers: small 4 000, medium 40 000, large 100 000; store capacity 131 072; people20k keeps 40 000 individuals under the 4 ms medium budget; the owner approves the stress baseline update at the end |
 | Size | Finish it all in this session, then full verify, close and merge to main |
 | Stress baseline | Rewrite it after PX10 (owner, 2026-12-19) |
+
+## 2026-12-20 BUG2 backlog sweep
+
+Context: the owner asked to fix every open backlog bug with the crew.
+
+| Question | Answer (owner, 2026-12-20) |
+| --- | --- |
+| Scope | All eight entries that need no unbuilt feature: T91, T78, PX10, R6-12, T75, T73, T35, T92. T91 goes to the Sonnet coder |
+| Feature gaps (R6-11, R6-09, R6-10, R6-07b, R6-13) | Stay logged until their systems are planned |
+| TIME1 and T81 | Removed from the backlog; their tests and shots guard them |
+| Merge | Full verify, then merge to main |

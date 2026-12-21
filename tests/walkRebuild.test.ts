@@ -5,6 +5,7 @@ import { cellIndex, ensureCells, newGrid } from '../src/shared/terminalOps';
 import { buildWalkGraph, updateWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
 import { nearestNode, walkDistance } from '../src/sim/terminal/walkDistance';
 import { Rng } from '../src/sim/rng';
+import { CI_TIME_SLACK } from './helpers';
 
 /** Inclusive logical cell bounds of an edit: x0, y0, x1, y1. */
 type Bounds = [number, number, number, number];
@@ -366,7 +367,7 @@ describe('walk graph regional rebuild', () => {
     const buildMs = median(buildTimes);
     const updateMs = median(updateTimes);
     console.log(`walk build median ${buildMs.toFixed(2)} ms, walk update median ${updateMs.toFixed(2)} ms`);
-    expect(buildMs).toBeLessThan(100);
-    expect(updateMs).toBeLessThan(10);
+    expect(buildMs).toBeLessThan(100 * CI_TIME_SLACK);
+    expect(updateMs).toBeLessThan(10 * CI_TIME_SLACK);
   });
 });

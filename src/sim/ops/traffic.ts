@@ -24,6 +24,8 @@ import { checkLanding, checkTakeoff, requiredTakeoffM, takeoffWeight } from './p
 
 export const MAX_AIRCRAFT = 256;
 const MAX_ROUTE = 40;
+/** Ticks a rolled out arrival waits at its exit on a claim held the other way before it rolls on to the next exit. */
+const ROLLOUT_EXIT_PATIENCE_TICKS = 50;
 /**
  * Parked offset in meters along the stand heading, by stand size and aircraft type index (docs/DESIGN_REVISION_3.md
  * stop bars). Built once so the tick reads a number and allocates nothing.
@@ -388,6 +390,9 @@ export class Traffic {
     const oldStart = this.movStart;
     const oldHead = this.movHead;
     const oldCount = this.movCount;
+    const oldRsvStart = this.rsvStart;
+    const oldRsvEnd = this.rsvEnd;
+    const oldRsvCat = this.rsvCat;
     this.af = { ...af, runways: af.runways, taxiways: af.taxiways, aprons: af.aprons, stands: af.stands, holding: af.holding, entries: af.entries };
     this.net = TaxiNetwork.build(af, af.version);
     const R = af.runways.length;
@@ -403,6 +408,25 @@ export class Traffic {
       this.movHead[r] = oldHead[old];
       this.movCount[r] = oldCount[old];
       for (let k = 0; k < MOVEMENT_RING; k++) this.movStart[r * MOVEMENT_RING + k] = oldStart[old * MOVEMENT_RING + k];
+      // An edit keeps the runway reservations of surviving runways, so a landing keeps its protection and a departure cannot line up over it.
+      for (let k = 0; k < SLOTS; k++) {
+        this.rsvStart[r * SLOTS + k] = oldRsvStart[old * SLOTS + k];
+        this.rsvEnd[r * SLOTS + k] = oldRsvEnd[old * SLOTS + k];
+        this.rsvCat[r * SLOTS + k] = oldRsvCat[old * SLOTS + k];
+      }
+    }
+    // Aircraft hold a runway row and a slot as indexes, so they move to the row of the same runway id. A runway that is gone leaves
+    // the row index out of range, which replan() already treats as a lost runway, and drops the slot.
+    for (let i = 0; i < MAX_AIRCRAFT; i++) {
+      if (this.active[i] !== 1) continue;
+      if (this.rwySlot[i] >= 0) {
+        const row = af.runways.findIndex((x) => x.id === oldIds[Math.floor(this.rwySlot[i] / SLOTS)]);
+        this.rwySlot[i] = row < 0 ? -1 : row * SLOTS + (this.rwySlot[i] % SLOTS);
+      }
+      if (this.rwyIdx[i] >= 0) {
+        const row = af.runways.findIndex((x) => x.id === oldIds[this.rwyIdx[i]]);
+        this.rwyIdx[i] = row < 0 ? R : row;
+      }
     }
     this.entryInbound = new Int32Array(af.entries.length);
     this.entryDeparting = new Int32Array(af.entries.length);
@@ -1446,6 +1470,14 @@ export class Traffic {
         // further on, the arrival vacates onto the exit and holds short at its first junction.
         const opposed = this.claimBlocker(i, 0, this.sameBlockEnd(i, 0));
         if (opposed >= 0) this.waitingFor[i] = opposed;
+        // Held at the exit for long by a claim the other way: roll on to the next exit that reaches the stand.
+        if (opposed >= 0 && ++this.stuckTicks[i] > ROLLOUT_EXIT_PATIENCE_TICKS && this.replanExit(i)) {
+          this.stuckTicks[i] = 0;
+          this.waitingFor[i] = -1;
+          this.placeOnRunway(i);
+          return;
+        }
+        if (opposed < 0) this.stuckTicks[i] = 0;
         if (opposed >= 0 || this.connectorBusy(this.net.entryNode[this.entryIdx[i]], i)) {
           this.rwyS[i] = sExit;
           this.speed[i] = 0;
@@ -1457,6 +1489,53 @@ export class Traffic {
       }
     }
     this.placeOnRunway(i);
+  }
+
+  /**
+   * Moves the exit of a rolling arrival to the first exit beyond the current one, in its direction of travel,
+   * that is free and has a route to its stand. False when none has, so the arrival keeps waiting where it is.
+   */
+  private replanExit(i: number): boolean {
+    const af = this.af;
+    const rw = af.runways[this.rwyIdx[i]];
+    const sIdx = this.standIndexOf(this.standId[i]);
+    if (!rw || sIdx < 0 || this.net.standNode[sIdx] < 0) return false;
+    const t = this.type[i];
+    const dir = this.rwyDir[i];
+    let best = -1;
+    let bestS = Infinity;
+    for (let idx = 0; idx < af.entries.length; idx++) {
+      const e = af.entries[idx];
+      if (e.runwayId !== rw.id || this.net.entryNode[idx] < 0 || idx === this.entryIdx[i]) continue;
+      const along = Math.hypot(e.x - rw.x1, e.y - rw.y1);
+      const s = dir === 1 ? along : rw.lengthM - along;
+      if (s <= this.rwyExitS[i] + 1 || s >= bestS) continue;
+      if (this.exitQueued(idx) || this.entryDeparting[idx] > 0) continue;
+      if (this.net.route(this.net.entryNode[idx], this.net.standNode[sIdx], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE) < 0) continue;
+      best = idx;
+      bestS = s;
+    }
+    if (best < 0) return false;
+    // Routed again because the search loop leaves the last candidate's route in the buffers.
+    const n = this.net.route(this.net.entryNode[best], this.net.standNode[sIdx], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+    for (let k = 0; k < n; k++) {
+      this.routeEdge[i * MAX_ROUTE + k] = this.tmpEdge[k];
+      this.routeDir[i * MAX_ROUTE + k] = this.tmpDir[k];
+    }
+    this.routeLen[i] = n;
+    this.routeIdx[i] = 0;
+    if (this.entryCounted[i] === 1) {
+      const old = this.entryIdx[i];
+      if (old >= 0 && this.entryInbound[old] > 0) this.entryInbound[old]--;
+      this.entryInbound[best]++;
+    }
+    const vExit = CODES_OF[t] === 'A' || CODES_OF[t] === 'B' ? 8 : 15;
+    // The longer roll keeps the runway slot, so it ends after the roll to the new exit, as the landing window does.
+    const slot = this.rwySlot[i];
+    if (slot >= 0) this.rsvEnd[slot] = Math.max(this.rsvEnd[slot], this.tick + Math.ceil(((bestS - this.rwyS[i]) / vExit) * 10) + RUNWAY_OCCUPANCY.landingRollout);
+    this.entryIdx[i] = best;
+    this.rwyExitS[i] = bestS;
+    return true;
   }
 
   private connectorBusy(node: number, self: number): boolean {

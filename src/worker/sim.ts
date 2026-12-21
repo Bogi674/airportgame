@@ -19,8 +19,8 @@ const scope = self as unknown as WorkerScope<ToSimMessage, FromSimMessage>;
 
 /** Wall clock slice per loop pass, so the worker stays responsive to messages. */
 const MAX_SLICE_MS = 8;
-/** Longer slice while skipping to the morning (T92): the frame rate matters less than the skip, messages still get through. */
-const SKIP_SLICE_MS = 30;
+/** Longer slice while skipping to the morning (T92): the frame rate matters less than the skip, messages still get through. A longer slice keeps more of the worker on ticks during the skip; cancel still answers within one slice. */
+const SKIP_SLICE_MS = 60;
 /** Ticks per real second while skipping: one game day in the configured real seconds. */
 const SKIP_TICKS_PER_SECOND = TICKS_PER_DAY / BUSINESS.skipDay.realSeconds;
 const PERF_INTERVAL_MS = 500;
@@ -162,11 +162,11 @@ function loop(): void {
     while (tickAccumulator >= 1 && sim.tick < skipUntil && performance.now() - start < SKIP_SLICE_MS) {
       const t0 = performance.now();
       sim.step();
-      postOverlayIfDue();
       msAccumulator += performance.now() - t0;
       ticksMeasured++;
       tickAccumulator -= 1;
     }
+    postOverlayIfDue();
     if (tickAccumulator > SKIP_TICKS_PER_SECOND / 4) tickAccumulator = SKIP_TICKS_PER_SECOND / 4;
     backlog = 0;
     if (sim.tick >= skipUntil) {

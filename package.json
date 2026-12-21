@@ -16,8 +16,7 @@
     "verify": "bash scripts/verify.sh",
     "rules": "node scripts/rules-check.mjs",
     "shot": "node scripts/shot.mjs",
-    "shot:rev6": "node scripts/shotRev6.mjs",
-    "shot:kit": "node scripts/kitSheet.mjs"
+    "shot:rev6": "node scripts/shotRev6.mjs"
   },
   "dependencies": {
     "polygon-clipping": "0.15.7",

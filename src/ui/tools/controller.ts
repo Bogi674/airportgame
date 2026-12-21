@@ -33,6 +33,7 @@ import { ROT_STEP, cellAtWorld, cellIndex, fixtureAnchor, fixtureCells, floorBou
 import { bagNodeAt } from '../standInspector';
 import { checkPolygon, checkStrip, estimateStripCost, polygonArea, unownedParcelsUnder, type BuildContext, type Problem } from '@shared/validate';
 import type { Command } from '@sim/commands';
+import { planFor } from '@render/markings/taxiPlan';
 import { alignSegmentHit, findSnap, TAXI_TOOL, taxiNodes, type SnapHit, type TaxiNode } from '@shared/pavement/snap';
 import { envelopeType, standBox, standTaxiwayClash, taxiClashes } from '@shared/clearance';
 import { standSlot } from '@shared/standGeom';
@@ -197,10 +198,8 @@ export class ToolController {
     }
     if (kind === 'taxiway') {
       const t = af.taxiways.find((x) => x.id === id);
-      // The smoothed centerline, so the outline follows the pavement that is actually drawn. It is the
-      // same curve the render plan stores, rounded here for this one taxiway: the whole plan is built in
-      // the bake worker, and building it on the main thread stalled the first selection after a load (R6-12).
-      return t ? [{ k: 'strip', pts: roundCorners(t.points, taxiBendRadius(t.code, t.widthM), TAXI_BEND_STEP_M), w: t.widthM }] : [];
+      // The smoothed centerline, so the outline follows the pavement that is actually drawn.
+      return t ? [{ k: 'strip', pts: planFor(af).smooth.get(t.id) ?? t.points, w: t.widthM }] : [];
     }
     if (kind === 'apron') {
       const a = af.aprons.find((x) => x.id === id);
