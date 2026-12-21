@@ -376,13 +376,21 @@ export class PaxMotion {
     const free = mode === WALKING || mode === DWELLING;
     let mx = 0;
     let my = 0;
+    // A walker near its spot checks its neighbours on every tick: a crowded one settles in the ring like a waiting passenger
+    // instead of snapping onto a spot another stands on.
+    let pushed = false;
+    let crowded = false;
+    if (mode === WALKING && dg2 <= SETTLE_DWELL2) {
+      crowded = this.push(s, q, grid, g, x, y) > 0 || this.held;
+      pushed = true;
+    }
     if (dg2 <= (mode === DWELLING ? SETTLE_DWELL2 : ARRIVE2)) {
-      if (mode !== DWELLING) {
+      if (mode !== DWELLING && !crowded) {
         s.x[q] = this.ax;
         s.y[q] = this.ay;
       }
       s.heading[q] = s.gHead[q]!;
-      if (mode !== DWELLING) return;
+      if (mode !== DWELLING && !crowded) return;
     } else {
       const tx = s.wx[q]! - x;
       const ty = s.wy[q]! - y;
@@ -392,15 +400,17 @@ export class PaxMotion {
       const dg = Math.sqrt(dg2);
       const catchUp = Math.min(MOTION.catchUpMax, 1 + Math.max(0, dg - MOTION.catchUpDistM) / MOTION.catchUpDistM);
       const reach = s.speed[q]! * catchUp * TICK_SECONDS;
-      // A waiting passenger is drawn back only into its settle ring, so it never fights a neighbour on the same spot.
-      const len = mode === DWELLING ? Math.min(dw, reach, dg - SETTLE_DWELL_IN) : Math.min(dw, reach);
+      // A waiting or crowded passenger is drawn back only into its settle ring, so it never fights a neighbour on the same spot.
+      const ring = Math.min(dw, reach, dg - SETTLE_DWELL_IN);
+      // A crowded walker backs out of the ring no faster than it walks.
+      const len = mode === DWELLING ? ring : crowded ? Math.max(-reach, ring) : Math.min(dw, reach);
       mx = (tx / dw) * len;
       my = (ty / dw) * len;
       if (dw <= reach && (s.wx[q] !== this.ax || s.wy[q] !== this.ay)) this.plan(s, q, g, grid, n);
     }
     // Walkers keep their distance every sepEvery ticks, waiting passengers on every tick they move.
-    if (free && (mode === DWELLING || sepTurn)) {
-      const sep = this.push(s, q, grid, g, x, y);
+    if (free && (mode === DWELLING || sepTurn || pushed)) {
+      const sep = pushed ? (crowded ? 1 : 0) : this.push(s, q, grid, g, x, y);
       if (mode === DWELLING && sep === 0 && mx === 0 && my === 0) return;
       mx += this.px;
       my += this.py;
@@ -414,11 +424,14 @@ export class PaxMotion {
 
   private px = 0;
   private py = 0;
+  /** Set by push: another passenger stands within separationM of the aim of q, so q may not step onto it. */
+  private held = false;
 
   /** Sums the push of the neighbours closer than separationM into px and py, capped. Returns how many pushed. */
   private push(s: PassengerStore, q: number, grid: TerminalGrid, g: number, x: number, y: number): number {
     this.px = 0;
     this.py = 0;
+    this.held = false;
     const W = grid.w;
     const cx = Math.floor(x / CELL) - grid.x0;
     const cy = Math.floor(y / CELL) - grid.y0;
@@ -439,6 +452,9 @@ export class PaxMotion {
           const dx = x - s.x[j]!;
           const dy = y - s.y[j]!;
           const d2 = dx * dx + dy * dy;
+          const ax = s.x[j]! - this.ax;
+          const ay = s.y[j]! - this.ay;
+          if (ax * ax + ay * ay < SEP2) this.held = true;
           if (d2 >= SEP2) continue;
           count++;
           if (d2 < near2) {

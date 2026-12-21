@@ -76,6 +76,28 @@ export interface SaveData {
   convertShops?: boolean;
 }
 
+/**
+ * Version 42 renumbering: moves each series from the shared old airline id to the one airline of that group whose fleet
+ * alone holds its aircraft type. Anything else keeps the first airline of the group, whose index equals the old id.
+ * Call it after the airlines took their index as id.
+ */
+export function remapSeriesAirlines42(
+  oldIds: number[],
+  airlines: { fleet?: number[] }[],
+  series: { airline: number; typeIdx: number }[] | undefined,
+): void {
+  if (!series) return;
+  for (const s of series) {
+    const candidates: number[] = [];
+    oldIds.forEach((id, i) => {
+      if (id === s.airline) candidates.push(i);
+    });
+    if (candidates.length === 0) continue;
+    const matches = candidates.filter((i) => airlines[i]?.fleet?.includes(s.typeIdx));
+    s.airline = matches.length === 1 ? matches[0]! : candidates[0]!;
+  }
+}
+
 /** Brings any older save up to the current shape. Newer saves are refused with a clear message. */
 export function migrate(raw: unknown): SaveData {
   const save = raw as { version?: number };
@@ -443,10 +465,16 @@ export function migrate(raw: unknown): SaveData {
   // Version 41 to 42: game options gain the mode and the airport identity (T35). Older saves have neither and load as
   // a career; the UI names their airport from the seed. The opening airlines of older saves were all made before the
   // first was added, so their ids repeated (0, 0, 0, 3, 3, 3, 6); every airline takes its index as id, which is how the
-  // commands and the flights already address them.
+  // commands and the flights already address them. Series of the repeated ids move to the airline whose fleet alone
+  // flies their aircraft type; ambiguous ones stay with the first airline of the group.
   if (save.version < 42) {
-    const airlines = (save as { business?: { airlines?: { id: number }[] } }).business?.airlines;
-    if (airlines) airlines.forEach((a, i) => (a.id = i));
+    const business = (save as { business?: { airlines?: { id: number; fleet?: number[] }[]; market?: { series?: { airline: number; typeIdx: number }[] } } }).business;
+    const airlines = business?.airlines;
+    if (airlines) {
+      const oldIds = airlines.map((a) => a.id);
+      airlines.forEach((a, i) => (a.id = i));
+      remapSeriesAirlines42(oldIds, airlines, business?.market?.series);
+    }
     save.version = 42;
   }
   if (save.version < 43) {
