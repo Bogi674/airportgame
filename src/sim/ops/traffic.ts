@@ -1790,9 +1790,13 @@ export class Traffic {
     }
     if (st === AcState.Pushback) {
       // Pushback needs the junction and its surroundings clear.
-      if (this.dist[i] < this.pushStartLimit(i, e, len) && !this.pushbackClear(i)) {
-        this.speed[i] = 0;
-        return;
+      if (this.dist[i] < this.pushStartLimit(i, e, len)) {
+        if (!this.pushbackClear(i)) {
+          this.speed[i] = 0;
+          return;
+        }
+        // Cleared to push: whoever it waited on before no longer holds it, so the deadlock check must not see a stale pair (T121).
+        if (this.oppWait[i] === 0) this.waitingFor[i] = -1;
       }
     }
     // Brake for the goal.
@@ -2271,8 +2275,9 @@ export class Traffic {
       if (along <= 0) continue;
       if (along < PUSHBACK_EXTENSION_M && lateral < halfSpan + AIRCRAFT[this.type[j]].dimensions.wingspanM / 2) return j;
       // The pushed tail reaches half a length past the node, and the other aircraft, taken as a circle round its
-      // longer side, may not come within the wingtip clearance of it (T121).
-      if (i < 0) continue;
+      // longer side, may not come within the wingtip clearance of it (T121). Once the node is held, traffic holds
+      // short clear of the tail instead, so the check would only deadlock the pair.
+      if (i < 0 || this.nodeOwner[node] === i) continue;
       const dj = AIRCRAFT[this.type[j]].dimensions;
       const r = 0.5 * Math.max(dj.lengthM, dj.wingspanM);
       if (along - r < 0.5 * AIRCRAFT[this.type[i]].dimensions.lengthM + WINGTIP_CLEAR_M && lateral - r < halfSpan + WINGTIP_CLEAR_M) return j;
