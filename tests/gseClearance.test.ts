@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { AIRCRAFT, isGaType } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { GSE, GSE_INDEX } from '@data/index';
 import { aircraftBoundary, footprintClash, footprintSpecSchema, toAircraftLocal, vehiclesTouch, type Poly } from '@shared/aircraftFootprint';
 import type { Pt } from '@shared/geom';
@@ -18,20 +19,22 @@ const TURN_TICKS = 6000;
 
 /** Wingspan above which a type needs a code E runway and stand, as the test airport is code C. */
 const CODE_C_MAX_SPAN_M = 36;
+/** Wingspan above which a type needs a code F runway and stand. */
+const CODE_E_MAX_SPAN_M = 65;
 
 /**
  * A code E runway with a parallel taxiway, an apron and one code E stand, for the wide bodies that
- * buildTestAirport cannot land. Throws if any command is refused.
+ * buildTestAirport cannot land, or code F at the top asphalt tier for the types wider than code E (T105). Throws if any command is refused.
  */
-function buildCodeEAirport(sim: Sim): void {
+function buildCodeEAirport(sim: Sim, code: 'E' | 'F' = 'E'): void {
   const errors: string[] = [];
   const go = (cmd: Command): void => {
     errors.push(...run(sim, cmd));
   };
-  go({ type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 3300, code: 'E', approach: 'precision', surface: 'asphalt', tier: 2 });
-  go({ type: 'buildParallelTaxiway', runwayId: 1, side: 'right', offsetM: 200, code: 'E', connectors: 4, surface: 'asphalt', tier: 2 });
+  go({ type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 3300, code, approach: 'precision', surface: 'asphalt', tier: code === 'F' ? 3 : 2 });
+  go({ type: 'buildParallelTaxiway', runwayId: 1, side: 'right', offsetM: 200, code, connectors: 4, surface: 'asphalt', tier: code === 'F' ? 3 : 2 });
   go({ type: 'buildApron', polygon: [{ x: 3800, y: 5270 }, { x: 4900, y: 5270 }, { x: 4900, y: 5460 }, { x: 3800, y: 5460 }], surface: 'concrete', tier: 2 });
-  go({ type: 'buildStands', x: 4850, y: 5340, headingDeg: 180, count: 1, spacingM: 80, standType: 'remote', size: sizeForCode('E') });
+  go({ type: 'buildStands', x: 4850, y: 5340, headingDeg: 180, count: 1, spacingM: code === 'F' ? 95 : 80, standType: 'remote', size: sizeForCode(code) });
   if (errors.length > 0) throw new Error(`code E test airport failed: ${errors.join(', ')}`);
 }
 
@@ -98,7 +101,7 @@ describe('ground vehicles clear the aircraft at every tick', () => {
     /** Refueller dock side per type: true when it sits under the wing. */
     const refuellerUnder = new Map<string, boolean>();
     AIRCRAFT.forEach((spec, typeIdx) => {
-      const footprint = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+      const footprint = footprintSpecSchema.parse(spriteOf(spec));
       const outline = aircraftBoundary(footprint);
       const hard = bufferedHard(outline.hard, GAP_M);
       const over = outline.over;
@@ -109,7 +112,8 @@ describe('ground vehicles clear the aircraft at every tick', () => {
       const lastPose = new Map<number, string>();
       const before = problems.length;
       let turnedHere = false;
-      if (spec.dimensions.wingspanM > CODE_C_MAX_SPAN_M) buildCodeEAirport(sim);
+      if (spec.dimensions.wingspanM > CODE_E_MAX_SPAN_M) buildCodeEAirport(sim, 'F');
+      else if (spec.dimensions.wingspanM > CODE_C_MAX_SPAN_M) buildCodeEAirport(sim);
       else buildTestAirport(sim, { standsPerRow: 4 });
       run(sim, { type: 'testArrival', typeIdx, inTicks: 0, turnTicks: TURN_TICKS });
       for (let t = 0; t < 20000 && sim.traffic.completedFlights === 0; t++) {
@@ -192,17 +196,19 @@ describe('ground vehicles clear the aircraft at every tick', () => {
       const kinds = kindsSeen.get(spec.id) ?? new Set<number>();
       // Belt loader, tractor and cart only come to aircraft of at least their minimum length.
       const kit = spec.dimensions.lengthM >= 20 ? [GSE_INDEX.beltloader, GSE_INDEX.tractor, GSE_INDEX.cart] : [];
-      const expected = spec.role === 'ga' ? [GSE_INDEX.refueller] : [GSE_INDEX.refueller, GSE_INDEX.gpu, ...kit];
+      // Business jets fly as general aviation and get its kit (T105).
+      const ga = isGaType(spec);
+      const expected = ga ? [GSE_INDEX.refueller] : [GSE_INDEX.refueller, GSE_INDEX.gpu, ...kit];
       for (const k of expected) expect(kinds.has(k), `${spec.id} ${GSE[k].id}`).toBe(true);
-      if (spec.role === 'ga') expect([...kinds], spec.id).toEqual([GSE_INDEX.refueller]);
-      if (spec.role !== 'ga') expect(kinds.has(GSE_INDEX.beltloader), spec.id).toBe(spec.dimensions.lengthM >= 20);
+      if (ga) expect([...kinds], spec.id).toEqual([GSE_INDEX.refueller]);
+      if (!ga) expect(kinds.has(GSE_INDEX.beltloader), spec.id).toBe(spec.dimensions.lengthM >= 20);
     }
     expect(problems).toEqual([]);
     // The refueller sits under the wing only where the wing clears it, and beyond the wingtip otherwise.
     for (const spec of AIRCRAFT) {
-      const footprint = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+      const footprint = footprintSpecSchema.parse(spriteOf(spec));
       const under = footprint.heights.wing > GSE[GSE_INDEX.refueller].heightM;
       expect(refuellerUnder.get(spec.id), spec.id).toBe(under);
     }
-  }, 60_000);
+  }, 300_000);
 });

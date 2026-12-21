@@ -47,6 +47,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.4, "doorStationsM": [4.0], "fuelCouplingM": { "u": 15.6, "v": 8.9 } },
    "sprite": {
     "base": "b738",
     "calibration": "dimension checked",
@@ -158,6 +159,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.4, "doorStationsM": [4.0], "fuelCouplingM": { "u": 20.2, "v": 8.9 } },
    "sprite": {
     "base": "b738",
     "calibration": "dimension checked",
@@ -214,6 +216,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.4, "doorStationsM": [4.0], "fuelCouplingM": { "u": 18.7, "v": 8.9 } },
    "sprite": {
     "base": "b738",
     "calibration": "dimension checked",
@@ -277,6 +280,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.4, "doorStationsM": [4.0], "fuelCouplingM": { "u": 20.2, "v": 8.9 } },
    "sprite": {
     "base": "b738",
     "calibration": "dimension checked",
@@ -341,6 +345,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.1, "doorStationsM": [6.5], "fuelCouplingM": { "u": 17.1, "v": 9.0 } },
    "sprite": {
     "base": "a320neo",
     "calibration": "dimension checked",
@@ -405,6 +410,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.1, "doorStationsM": [6.5], "fuelCouplingM": { "u": 19.2, "v": 9.0 } },
    "sprite": {
     "base": "a320neo",
     "calibration": "dimension checked",
@@ -467,6 +473,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.1, "doorStationsM": [6.5], "fuelCouplingM": { "u": 23.5, "v": 9.0 } },
    "sprite": {
     "base": "a320neo",
     "calibration": "dimension checked",
@@ -586,6 +593,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.1, "doorStationsM": [6.5], "fuelCouplingM": { "u": 23.5, "v": 9.0 } },
    "sprite": {
     "base": "a320neo",
     "calibration": "dimension checked",
@@ -642,6 +650,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 43.5, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration"
@@ -697,6 +706,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 43.5, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -753,6 +763,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 47.2, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -820,6 +831,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.2, "doorStationsM": [7.5, 15.9], "fuelCouplingM": { "u": 47.2, "v": 12.2 } },
    "sprite": {
     "base": "b744",
     "calibration": "needs photo calibration",
@@ -887,6 +899,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 8.0, "doorStationsM": [7.5, 20.0], "fuelCouplingM": { "u": 31.7, "v": 10.1 } },
    "sprite": {
     "base": "b77w",
     "calibration": "photo calibrated",
@@ -1005,6 +1018,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 8.0, "doorStationsM": [7.5, 20.0], "fuelCouplingM": { "u": 31.7, "v": 10.1 } },
    "sprite": {
     "base": "b77w",
     "calibration": "photo calibrated",
@@ -1062,6 +1076,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.2, "doorStationsM": [7.0, 18.0], "fuelCouplingM": { "u": 30.0, "v": 9.9 } },
    "sprite": {
     "base": "b789",
     "calibration": "dimension checked",
@@ -1173,6 +1188,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.2, "doorStationsM": [7.0, 18.0], "fuelCouplingM": { "u": 36.0, "v": 9.9 } },
    "sprite": {
     "base": "b789",
     "calibration": "dimension checked",
@@ -1229,6 +1245,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 18.7], "fuelCouplingM": { "u": 29.3, "v": 9.7 } },
    "sprite": {
     "base": "a333",
     "calibration": "needs photo calibration",
@@ -1285,6 +1302,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 18.7], "fuelCouplingM": { "u": 31.5, "v": 9.7 } },
    "sprite": {
     "base": "a333",
     "calibration": "needs photo calibration"
@@ -1339,6 +1357,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 18.7], "fuelCouplingM": { "u": 31.5, "v": 9.7 } },
    "sprite": {
     "base": "a333",
     "calibration": "needs photo calibration",
@@ -1403,6 +1422,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 18.7], "fuelCouplingM": { "u": 29.3, "v": 9.7 } },
    "sprite": {
     "base": "a333",
     "calibration": "needs photo calibration",
@@ -1460,6 +1480,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 35.2, "v": 10.4 } },
    "sprite": {
     "base": "a346",
     "calibration": "needs photo calibration",
@@ -1526,6 +1547,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 4.8, "doorStationsM": [7.1, 21.9], "fuelCouplingM": { "u": 42.3, "v": 10.4 } },
    "sprite": {
     "base": "a346",
     "calibration": "needs photo calibration"
@@ -1580,6 +1602,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.0, "doorStationsM": [7.1, 19.5], "fuelCouplingM": { "u": 35.3, "v": 10.6 } },
    "sprite": {
     "base": "a359",
     "calibration": "needs photo calibration"
@@ -1634,6 +1657,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 5.0, "doorStationsM": [7.1, 19.5], "fuelCouplingM": { "u": 39.5, "v": 10.6 } },
    "sprite": {
     "base": "a359",
     "calibration": "needs photo calibration",
@@ -1694,6 +1718,7 @@
     "concrete",
     "gravel"
    ],
+   "stand": { "noseGearM": 2.5, "doorStationsM": [3.5], "fuelCouplingM": { "u": 10.4, "v": 5.4 } },
    "sprite": {
     "base": "at76",
     "calibration": "needs photo calibration",
@@ -1807,6 +1832,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 3.2, "doorStationsM": [3.2], "fuelCouplingM": { "u": 12.5, "v": 6.3 } },
    "sprite": {
     "base": "crj9",
     "calibration": "needs photo calibration",
@@ -1873,6 +1899,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 3.2, "doorStationsM": [3.2], "fuelCouplingM": { "u": 15.5, "v": 6.3 } },
    "sprite": {
     "base": "crj9",
     "calibration": "needs photo calibration",
@@ -1985,6 +2012,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 3.2, "doorStationsM": [3.2], "fuelCouplingM": { "u": 19.1, "v": 6.3 } },
    "sprite": {
     "base": "crj9",
     "calibration": "needs photo calibration",
@@ -2213,6 +2241,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 2.1, "doorStationsM": [], "fuelCouplingM": { "u": 8.9, "v": 3.1 } },
    "sprite": {
     "base": "cj4",
     "calibration": "needs photo calibration"
@@ -2267,6 +2296,7 @@
     "asphalt",
     "concrete"
    ],
+   "stand": { "noseGearM": 2.1, "doorStationsM": [], "fuelCouplingM": { "u": 10.7, "v": 4.4 } },
    "sprite": {
     "base": "latitude",
     "calibration": "needs photo calibration"
@@ -2323,6 +2353,7 @@
     "gravel",
     "grass"
    ],
+   "stand": { "noseGearM": 2.5, "doorStationsM": [], "fuelCouplingM": { "u": 5.0, "v": 3.2 } },
    "sprite": {
     "base": "b360",
     "calibration": "needs photo calibration",
@@ -2387,6 +2418,7 @@
     "gravel",
     "grass"
    ],
+   "stand": { "noseGearM": 2.5, "doorStationsM": [], "fuelCouplingM": { "u": 5.7, "v": 3.2 } },
    "sprite": {
     "base": "b360",
     "calibration": "needs photo calibration",
@@ -3606,6 +3638,8 @@
    "windows": null
   },
   "cj4": {
+   "gear": { "nose": 2.12, "wheelbase": 6.4, "track": 3.4 },
+   "heights": { "wing": 0.9, "stab": 4.0 },
    "name": "Cessna Citation CJ4",
    "L": 16.26,
    "span": 15.49,
@@ -3666,6 +3700,8 @@
    "win_r": 0.11
   },
   "latitude": {
+   "gear": { "nose": 2.11, "wheelbase": 8.1, "track": 3.8 },
+   "heights": { "wing": 1.0, "stab": 3.5 },
    "name": "Cessna Citation Latitude",
    "L": 18.97,
    "span": 22.05,
@@ -3686,7 +3722,7 @@
     "aileron": 0.7
    },
    "hstab": {
-    "x": 16.9,
+    "x": 16.1,
     "c": 1.5,
     "sweep": 28,
     "span": 7.6,

@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import raw from '@data/aircraft/aircraft.mvp.json';
 import { AIRCRAFT } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { aircraftBoundary, footprintClash, footprintSpecSchema, toAircraftLocal, vehiclesTouch, type FootprintSpec, type Poly } from '../src/shared/aircraftFootprint';
 import { pointInPolygon, type Pt } from '../src/shared/geom';
-
-const bases = raw.spriteBases as Record<string, unknown>;
 
 function specOf(id: string): FootprintSpec {
   const a = AIRCRAFT.find((t) => t.id === id);
   if (!a) throw new Error(`no aircraft ${id}`);
-  return footprintSpecSchema.parse(bases[a.sprite.base]);
+  return footprintSpecSchema.parse(spriteOf(a));
 }
 
 function rect(x0: number, y0: number, x1: number, y1: number): Poly {
@@ -41,7 +39,7 @@ describe('aircraft hard footprint', () => {
   });
 
   it('twin jets have fuselage, nose gear, two main gear and two engine boxes', () => {
-    const twinJets = AIRCRAFT.filter((a) => a.engines.type === 'turbofan');
+    const twinJets = AIRCRAFT.filter((a) => a.engines.type === 'turbofan' && a.engines.count === 2);
     expect(twinJets.length).toBeGreaterThan(0);
     for (const a of twinJets) {
       expect(aircraftBoundary(specOf(a.id)).hard.length, a.id).toBe(6);

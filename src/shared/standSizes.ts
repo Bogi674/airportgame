@@ -13,9 +13,18 @@ export const sizeCode = (size: StandSize): CodeLetter => {
   return codes[codes.length - 1];
 };
 
-/** The smallest size whose span range covers a wingspan, or null when even the largest is too small. */
-export function sizeForSpan(spanM: number): StandSize | null {
-  for (const s of STAND_SIZES_ORDER) if (spanM <= STAND_SIZES[s].maxSpanM) return s;
+/**
+ * Longest type a size takes: its depth less the nose clearance, or the wingtip clearance where it has no nose
+ * marking (owner, 2026-12-21: stands are sized by length as well as span).
+ */
+export function maxLengthM(size: StandSize): number {
+  const z = STAND_SIZES[size];
+  return z.depthM - (z.noseClearanceM ?? z.wingtipClearanceM);
+}
+
+/** The smallest size that covers both the wingspan and the length of a type, or null when even the largest is too small. */
+export function sizeForType(a: AircraftSpec): StandSize | null {
+  for (const s of STAND_SIZES_ORDER) if (a.dimensions.wingspanM <= STAND_SIZES[s].maxSpanM && a.dimensions.lengthM <= maxLengthM(s)) return s;
   return null;
 }
 
@@ -26,8 +35,9 @@ export function sizeForCode(code: CodeLetter): StandSize {
 }
 
 /** Why a type cannot use a stand, or null when it can. */
-export function standRefusal(stand: Pick<Stand, 'size' | 'surface'>, a: AircraftSpec): 'span' | 'surface' | null {
+export function standRefusal(stand: Pick<Stand, 'size' | 'surface'>, a: AircraftSpec): 'span' | 'length' | 'surface' | null {
   if (a.dimensions.wingspanM > STAND_SIZES[stand.size].maxSpanM) return 'span';
+  if (a.dimensions.lengthM > maxLengthM(stand.size)) return 'length';
   if (!a.surfaces.includes(stand.surface)) return 'surface';
   return null;
 }
@@ -44,6 +54,6 @@ export function defaultAccepts(size: StandSize): number {
  * its own size, 1 on the next larger (user, 2026-11-17). A type too large for every size counts from the largest.
  */
 export function sizeGap(size: StandSize, a: AircraftSpec): number {
-  const own = sizeForSpan(a.dimensions.wingspanM) ?? STAND_SIZES_ORDER[STAND_SIZES_ORDER.length - 1];
+  const own = sizeForType(a) ?? STAND_SIZES_ORDER[STAND_SIZES_ORDER.length - 1];
   return STAND_SIZES_ORDER.indexOf(size) - STAND_SIZES_ORDER.indexOf(own);
 }

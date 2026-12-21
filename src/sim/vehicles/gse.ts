@@ -1,4 +1,5 @@
-import { AIRCRAFT, SPRITE_BASES, standGeometry } from '@data/aircraft';
+import { AIRCRAFT, isGaType, standGeometry } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { BAGGAGE, GROUND, GSE, GSE_INDEX, type GseSpec } from '@data/index';
 import { STAND_UPGRADE } from '@shared/airfield';
 import { aircraftBoundary, footprintClash, footprintSpecSchema, type AircraftBoundary, type Poly } from '@shared/aircraftFootprint';
@@ -1520,7 +1521,7 @@ function crewOf(type: number): number {
   const spec = AIRCRAFT[type];
   const lengthM = spec.dimensions.lengthM;
   let crew = (1 << REFUELLER) | (1 << DISPENSER);
-  if (spec.role === 'ga') return crew;
+  if (isGaType(spec)) return crew;
   const seats = spec.capacity.seatsTypical;
   crew |= (1 << GPU) | kitBit(BELT, lengthM) | kitBit(TRACTOR, lengthM) | kitBit(CART, lengthM);
   if (seats >= 40) crew |= 1 << CATERING;
@@ -1541,7 +1542,7 @@ function prepareDockPaths(): void {
 /** Builds the drive path of every kind in the crew of one aircraft type. */
 function buildPaths(type: number): void {
   const spec = AIRCRAFT[type];
-  const fp = footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]);
+  const fp = footprintSpecSchema.parse(spriteOf(spec));
   const outline = aircraftBoundary(fp);
   const b: AircraftBoundary = { hard: outline.hard.map(convexHull), over: outline.over };
   const coupling = standGeometry(spec).fuelCouplingM;
@@ -1574,12 +1575,18 @@ function buildPaths(type: number): void {
     // The clash buffer reaches the outline diagonally past the span, so the sweep reaches the gap beyond the span too.
     const sweep = reach + GAP_M;
     const widest = (poly: Poly): number => Math.max(extentAt(poly, y - sweep), extentAt(poly, y), extentAt(poly, y + sweep));
+    // Beyond the wingtip, the wing's corners inside the band count as well, so a swept tip between the three stations is not missed (T105).
+    const widestWing = (poly: Poly): number => {
+      let w = widest(poly);
+      for (const p of poly) if (Math.abs(p.y - y) <= sweep) w = Math.max(w, Math.abs(p.x));
+      return w;
+    };
     let inner = 0;
     for (const h of b.hard) inner = Math.max(inner, widest(h));
     let base: number;
     if (d.station === null && !(d.underWing && fp.heights.wing > g.heightM)) {
       // Beyond the wingtip, so clear of the wing as well as the hard parts.
-      base = Math.max(inner, widest(b.over[0].poly)) + GAP_M + across;
+      base = Math.max(inner, widestWing(b.over[0].poly)) + GAP_M + across;
     } else {
       // Under the wing when the wing clears the vehicle, outboard of the engines and fuselage at this station.
       base = inner + GAP_M + across;

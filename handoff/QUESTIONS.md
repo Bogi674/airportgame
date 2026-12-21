@@ -851,3 +851,20 @@ Context: the owner asked to fix every open backlog bug with the crew.
 | Feature gaps (R6-11, R6-09, R6-10, R6-07b, R6-13) | Stay logged until their systems are planned |
 | TIME1 and T81 | Removed from the backlog; their tests and shots guard them |
 | Merge | Full verify, then merge to main |
+
+## 2026-12-19 MVP 2 start
+
+Context: the owner closed MVP 1 and asked to plan and work through MVP 2. The questions went out in one batch; until answered, the recommended options are used.
+
+| Question | Answer |
+| --- | --- |
+| Ops depth phase in MVP 2 | Included as phase 11 (recommended, unanswered) |
+| Old saves and the new types | New offers and new airlines use them; signed series keep their type (recommended, unanswered) |
+| Freighters | Stay out of passenger fleets and test traffic until T53 (recommended, unanswered) |
+| Calibration level | Types ship at dimension checked with the 1 percent size test (recommended, unanswered) |
+| Jet bridge cost and works | 60 000 and 5 days for types 1, 2 and 4, 110 000 and 8 days for type 3; back to bus 5 000 and 1 day (recommended, unanswered) |
+| Bridge reach | 25 m (recommended, unanswered) |
+| Stairs walking limit | 150 m (recommended, unanswered) |
+| Bridge types 3 and 4 | Medium, large and extra large stands (recommended, unanswered) |
+| Taxi spacing bugs exposed by the 42 types | Keep fixing the taxi logic until all 42 types pass every stress test, then ship them together (owner, 2026-12-21) |
+| CRJ200 and CRJ700 are longer than the 24 m small stand | Stands are sized by length as well as span: a type longer than a size's depth less its nose clearance moves up a size, so both CRJs use medium stands (owner, 2026-12-21) |

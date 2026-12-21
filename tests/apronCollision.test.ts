@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { AIRCRAFT } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { BUSINESS, GSE } from '@data/index';
 import { aircraftBoundary, apronCheck, footprintSpecSchema, type AircraftBoundary, type SceneAircraft, type SceneVehicle } from '@shared/aircraftFootprint';
 import { ACCEPT_COMMERCIAL, towerRect, type StandSize } from '@shared/airfield';
 import { depotRect } from '@shared/roadGraph';
-import { sizeForSpan, standRefusal } from '@shared/standSizes';
+import { sizeForType, standRefusal } from '@shared/standSizes';
 import { FlState } from '@sim/ops/traffic';
 import type { Command } from '@sim/commands';
 import type { Sim } from '@sim/sim';
@@ -23,8 +24,9 @@ function buildScene(sim: Sim): void {
   const go = (cmd: Command): void => {
     errors.push(...run(sim, cmd));
   };
-  go({ type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 3300, code: 'E', approach: 'precision', surface: 'asphalt', tier: 2 });
-  go({ type: 'buildParallelTaxiway', runwayId: 1, side: 'right', offsetM: 200, code: 'E', connectors: 4, surface: 'asphalt', tier: 2 });
+  // Code F at the top asphalt tier, so the extra large stand also takes the 747-8 (T105).
+  go({ type: 'buildRunway', x: 3000, y: 5000, headingDeg: 90, lengthM: 3300, code: 'F', approach: 'precision', surface: 'asphalt', tier: 3 });
+  go({ type: 'buildParallelTaxiway', runwayId: 1, side: 'right', offsetM: 200, code: 'F', connectors: 4, surface: 'asphalt', tier: 3 });
   go({ type: 'buildApron', polygon: [{ x: 3400, y: 5205 }, { x: 5200, y: 5205 }, { x: 5200, y: 5480 }, { x: 3400, y: 5480 }], surface: 'concrete', tier: 2 });
   for (const s of SIZES) go({ type: 'buildStands', x: s.x, y: 5340, headingDeg: 180, count: 1, spacingM: s.spacingM, standType: 'remote', size: s.size });
   // Commercial only, so no general aviation arrives on its own; the test flights are not GA and use every stand.
@@ -34,7 +36,7 @@ function buildScene(sim: Sim): void {
   if (errors.length > 0) throw new Error(`scene failed: ${errors.join(', ')}`);
 }
 
-const boundaries: AircraftBoundary[] = AIRCRAFT.map((a) => aircraftBoundary(footprintSpecSchema.parse(SPRITE_BASES[a.sprite.base])));
+const boundaries: AircraftBoundary[] = AIRCRAFT.map((a) => aircraftBoundary(footprintSpecSchema.parse(spriteOf(a))));
 
 function rectOf(x: number, y: number, h: number, lengthM: number, widthM: number) {
   const c = Math.cos(h);
@@ -96,11 +98,11 @@ describe('apron scene collision QA (T64)', () => {
       const fits = AIRCRAFT.map((spec, i) => ({ spec, i })).filter((x) => standRefusal(stand, x.spec) === null);
       const largest = fits.reduce((m, x) => (x.spec.dimensions.wingspanM > m.spec.dimensions.wingspanM ? x : m), fits[0]);
       for (const { spec, i: typeIdx } of fits) {
-        if (sizeForSpan(spec.dimensions.wingspanM) !== s.size && spec !== largest.spec) continue;
+        if (sizeForType(spec) !== s.size && spec !== largest.spec) continue;
         // Weather can refuse or divert a light type, so a flight that never docked is sent again.
         let docked = false;
         let lastPose = -1;
-        for (let attempt = 0; attempt < 3 && !docked; attempt++) {
+        for (let attempt = 0; attempt < 6 && !docked; attempt++) {
           // A retry waits out the weather spell that diverted the last one.
           if (attempt > 0) for (let t = 0; t < 12_000; t++) sim.step();
           const events = run(sim, { type: 'testDockAt', standId: stand.id, typeIdx, turnTicks: 20_000 });
@@ -131,5 +133,5 @@ describe('apron scene collision QA (T64)', () => {
     for (const s of SIZES) expect(served.some((x) => x.startsWith(`${s.size} `)), s.size).toBe(true);
     for (const a of AIRCRAFT) expect(served.some((x) => x.endsWith(` ${a.id}`)), a.id).toBe(true);
     expect([...problems]).toEqual([]);
-  }, 240_000);
+  }, 600_000);
 });

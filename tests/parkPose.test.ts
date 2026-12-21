@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT, SPRITE_BASES, standGeometry } from '@data/aircraft';
+import { AIRCRAFT, standGeometry } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { aircraftBoundary, footprintSpecSchema } from '@shared/aircraftFootprint';
 import { standRefusal } from '@shared/standSizes';
 import { parkedCentre, parkedOffsetM, standSlot, standTypes, stopBarIndex, stopBarOffset } from '@shared/standGeom';
@@ -82,7 +83,7 @@ describe('parked pose', () => {
         expect(Math.hypot(gx - wantX, gy - wantY), `${spec.id} on ${size}`).toBeLessThan(0.3);
         const pose = parkedCentre(stand, spec);
         expect(Math.hypot(pose.x - sim.traffic.x[ac], pose.y - sim.traffic.y[ac]), `${spec.id} centre`).toBeLessThan(0.3);
-        const outline = aircraftBoundary(footprintSpecSchema.parse(SPRITE_BASES[spec.sprite.base]));
+        const outline = aircraftBoundary(footprintSpecSchema.parse(spriteOf(spec)));
         for (const poly of outline.hard) {
           for (const p of poly) {
             // Aircraft local to world: x to the right (s, -c), y aft from the nose.
@@ -182,12 +183,14 @@ describe('stop bar rule', () => {
     expect(stopBarIndex('large', spec('b777_300er'))).toBe(0);
   });
 
-  it('gives an unlisted type the first bar of a type no longer than it, else the last bar', () => {
+  it('gives an unlisted type the last bar of a type at least as long, else the first bar (T105)', () => {
     const base = spec('a320neo');
     const longer = (lengthM: number) => ({ ...base, icaoType: 'ZZZZ', dimensions: { ...base.dimensions, lengthM } });
-    expect(stopBarIndex('large', longer(100))).toBe(0);
-    expect(stopBarIndex('large', longer(65))).toBe(1);
-    expect(stopBarIndex('large', longer(20))).toBe(standTypes('large').length - 1);
+    const bars = standTypes('large').map((a) => a.dimensions.lengthM);
+    expect(stopBarIndex('large', longer(bars[0] + 10))).toBe(0);
+    expect(stopBarIndex('large', longer(bars[1] + 0.5))).toBe(0);
+    expect(stopBarIndex('large', longer(bars[1] - 0.5))).toBe(1);
+    expect(stopBarIndex('large', longer(20))).toBe(bars.length - 1);
   });
 
   it('is refused by the fit rule when a type is longer than the longest type the stand is drawn for', () => {

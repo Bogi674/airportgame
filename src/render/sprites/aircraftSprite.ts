@@ -1,4 +1,5 @@
-import { AIRCRAFT, SPRITE_BASES } from '@data/aircraft';
+import { AIRCRAFT } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import type { SpriteEngine } from '@data/aircraft';
 import { SPRITES } from '@data/index';
 import type { LiveryData } from '@data/schemas';
@@ -57,7 +58,7 @@ const geometryCache = new Map<number, AircraftGeometry>();
 function geometryFor(typeIdx: number): AircraftGeometry {
   let g = geometryCache.get(typeIdx);
   if (!g) {
-    g = buildGeometry(SPRITE_BASES[AIRCRAFT[typeIdx].sprite.base]);
+    g = buildGeometry(spriteOf(AIRCRAFT[typeIdx]));
     geometryCache.set(typeIdx, g);
   }
   return g;

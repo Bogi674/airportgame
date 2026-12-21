@@ -1,4 +1,4 @@
-import { AIRCRAFT, RUNWAY_OCCUPANCY, wakeSeparationSec, WAKE_ORDER, type AircraftSpec } from '@data/aircraft';
+import { AIRCRAFT, isFreighter, isGaType, RUNWAY_OCCUPANCY, wakeSeparationSec, WAKE_ORDER, type AircraftSpec } from '@data/aircraft';
 import { ACCEPT_GA, CODES, compassVector, STAND_SIZES_ORDER, type AirfieldPayload, type CodeLetter, type FlightCategory, type Runway, type Stand } from '@shared/airfield';
 import { SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import { SEASONS, WIND_BINS, windBand, type Climate } from '@shared/site';
@@ -51,6 +51,20 @@ const KT = 0.514444;
 const APPROACH_START_M = 4000;
 const TOUCHDOWN_M = 300;
 const TAXI_DECEL = 1.5;
+/** Clear gap behind the tail of an aircraft on a runway exit connector before the next arrival vacates onto it, on top of its braking distance (T121). */
+const CONNECTOR_CLEAR_M = 15;
+/** Distance from a junction within which an aircraft off the conflicting edges is still checked against the next edge, in metres (T121). */
+const NEARBY_M = 80;
+/** Gap between two arrivals on the runway, nose to tail, when the second stops behind the first, in metres (T121). */
+const ROLLOUT_GAP_M = 30;
+/** How far ahead along its route an aircraft looks for the one it follows, in metres (T121). */
+const LEADER_REACH_M = 120;
+/** How far before the end of its edge a leader's next turn already widens the gap behind it, in metres (T121). */
+const TURN_LOOKAHEAD_M = 60;
+/** Sine of the heading change from which a leader counts as turning, about 15 degrees (T121). */
+const TURN_SWING_SIN = 0.25;
+/** Wingtip clearance between taxiing aircraft: the code C taxiway separation less its span (T121). */
+const WINGTIP_CLEAR_M = AIRFIELD.codes.C.taxiSepM - AIRFIELD.codes.C.spanM;
 const TAXI_ACCEL = 1.0;
 const PUSHBACK_SPEED = 1.5;
 /** How far from its position a rebuild looks for an edge to keep a ground aircraft on, before it falls back to the nearest node. */
@@ -95,7 +109,7 @@ const TEST_TURN_SCALE_MAX = 24;
 const WIND_UPDATE_TICKS = 12 * 60 * TICKS_PER_MINUTE;
 
 /** Turnaround length per aircraft role in game minutes. */
-const ROLE_TURNAROUND_MIN: Record<string, number> = { ga: 45, commuter: 60, regionalTurboprop: 75, regionalJet: 90, narrowbody: 120, widebody: 180 };
+const ROLE_TURNAROUND_MIN: Record<string, number> = { ga: 45, businessJet: 45, commuter: 60, regionalTurboprop: 75, regionalJet: 90, narrowbody: 120, widebody: 180 };
 
 const SURFACE_BIT: Record<string, number> = { dirt: 1, gravel: 2, grass: 4, asphalt: 8, concrete: 16 };
 const surfaceMask = (a: AircraftSpec): number => a.surfaces.reduce((m, s) => m | SURFACE_BIT[s], 0);
@@ -107,7 +121,7 @@ const TURN_BACK_COS = cosLut((170 * PI) / 180);
 /** The tangent distance of the sharpest curved turn, 170 degrees, in turn radii: a quick bound before the curve is built. */
 const MAX_TAN_HALF = sinLut((85 * PI) / 180) / cosLut((85 * PI) / 180);
 /** Flight category of traffic without a flight record, such as test traffic: GA types count as GA. */
-const CAT_OF: FlightCategory[] = AIRCRAFT.map((a) => (a.role === 'ga' ? 'ga' : 'commercial'));
+const CAT_OF: FlightCategory[] = AIRCRAFT.map((a) => (isGaType(a) ? 'ga' : 'commercial'));
 const WAKE_OF = AIRCRAFT.map((a) => WAKE_ORDER.indexOf(a.derivedForReading.wake));
 const ACR_OF = AIRCRAFT.map((a) => {
   const gear = a.weights.mtowKg < 7000 ? 1 : a.weights.mtowKg < 100000 ? 0.8 : a.weights.mtowKg < 280000 ? 0.65 : 0.55;
@@ -354,7 +368,7 @@ export class Traffic {
   diversionTypes(out: number[]): void {
     out.length = 0;
     for (let t = 0; t < AIRCRAFT.length; t++) {
-      if (AIRCRAFT[t].role === 'ga') continue;
+      if (isGaType(AIRCRAFT[t]) || isFreighter(AIRCRAFT[t])) continue;
       let lands = false;
       for (let r = 0; r < this.af.runways.length && !lands; r++) lands = checkLanding(AIRCRAFT[t], this.af.runways[r], 0.95).ok;
       if (!lands) continue;
@@ -434,6 +448,7 @@ export class Traffic {
     this.resetOwnership();
     for (let k = 0; k < this.count; k++) this.replan(this.activeList[k]);
     this.rebuildActive();
+    this.recountEntries();
     this.reclaimAll();
   }
 
@@ -751,6 +766,7 @@ export class Traffic {
     out.length = 0;
     for (let t = 0; t < AIRCRAFT.length; t++) {
       const a = AIRCRAFT[t];
+      if (isFreighter(a)) continue;
       let ok = false;
       for (const r of this.af.runways) {
         if (!checkLanding(a, r, 0.95).ok) continue;
@@ -780,7 +796,7 @@ export class Traffic {
   private gaTypesInto(out: number[]): void {
     out.length = 0;
     for (let t = 0; t < AIRCRAFT.length; t++) {
-      if (AIRCRAFT[t].role !== 'ga') continue;
+      if (!isGaType(AIRCRAFT[t])) continue;
       let lands = false;
       for (let r = 0; r < this.af.runways.length && !lands; r++) lands = checkLanding(AIRCRAFT[t], this.af.runways[r], 0.95).ok;
       if (!lands) continue;
@@ -1207,7 +1223,7 @@ export class Traffic {
       const ordered = viable.length > 0 ? viable : exits.slice(-1);
       if (ordered.length > 0) anyExit = true;
       for (const ex of ordered) {
-        if (this.exitQueued(ex.idx) || this.entryDeparting[ex.idx] > 0) continue;
+        if (this.exitQueued(ex.idx) || this.nodeDeparting(ex.idx)) continue;
         const s = this.pickStand(t, this.net.entryNode[ex.idx], f);
         if (s >= 0) {
           chosen = ex.idx;
@@ -1247,7 +1263,8 @@ export class Traffic {
     const rollTicks = Math.round(((2 * (sExit - TOUCHDOWN_M)) / (vTd + vExit)) * 10);
     const start = this.tick + approachTicks - 100;
     const end = this.tick + approachTicks + rollTicks + RUNWAY_OCCUPANCY.landingRollout * 2;
-    if (!this.slotFree(bestR, start, end, WAKE_OF[t])) {
+    // An arrival held on the runway at its exit keeps it closed to new landings until it vacates (T121).
+    if (this.rolloutHeld(bestR) || !this.slotFree(bestR, start, end, WAKE_OF[t])) {
       this.delay(f, 'runwayBusy');
       return;
     }
@@ -1299,6 +1316,23 @@ export class Traffic {
       const j = this.activeList[k];
       if (this.state[j] === AcState.Holding && this.rwyIdx[j] === r && this.tick - this.timer[j] > 1200) return true;
     }
+    return false;
+  }
+
+  /**
+   * True when an arrival is bound for an exit on the connector of the entry. The entries of both landing
+   * directions share one connector node, so a departure holding short for one blocks arrivals using the other (T121).
+   */
+  private nodeInbound(entry: number): boolean {
+    const node = this.net.entryNode[entry];
+    for (let e = 0; e < this.entryInbound.length; e++) if (this.entryInbound[e] > 0 && (e === entry || (node >= 0 && this.net.entryNode[e] === node))) return true;
+    return false;
+  }
+
+  /** True when a departure is bound for any entry on the connector of the entry (T121). */
+  private nodeDeparting(entry: number): boolean {
+    const node = this.net.entryNode[entry];
+    for (let e = 0; e < this.entryDeparting.length; e++) if (this.entryDeparting[e] > 0 && (e === entry || (node >= 0 && this.net.entryNode[e] === node))) return true;
     return false;
   }
 
@@ -1366,6 +1400,27 @@ export class Traffic {
     this.flight[i] = -1;
     this.standId[i] = -1;
     this.rebuildActive();
+  }
+
+  /**
+   * Counts every arrival bound for an exit and every departure bound for an entry again after the entries were
+   * renumbered. Without it an edit zeroed the counts, and a departure could hold short on the connector an
+   * arrival had already been cleared to vacate by, which locked both (T121).
+   */
+  private recountEntries(): void {
+    for (let k = 0; k < this.count; k++) {
+      const i = this.activeList[k];
+      const e = this.entryIdx[i];
+      if (e < 0 || e >= this.entryInbound.length) continue;
+      const st = this.state[i];
+      if (st === AcState.Approach || st === AcState.Rollout) {
+        this.entryInbound[e]++;
+        this.entryCounted[i] = 1;
+      } else if (st === AcState.Pushback || st === AcState.TaxiOut || st === AcState.Holding || st === AcState.LineUp) {
+        this.entryDeparting[e]++;
+        this.entryCounted[i] = 2;
+      }
+    }
   }
 
   private uncount(i: number): void {
@@ -1463,8 +1518,19 @@ export class Traffic {
       const remaining = Math.max(0, sExit - this.rwyS[i]);
       const limit = Math.sqrt(vExit * vExit + 2 * aEff * remaining);
       this.speed[i] = Math.max(vExit, Math.min(this.speed[i], limit));
+      // An arrival still on the runway ahead, short of this exit or waiting at it, is never rolled into: take a
+      // later exit, or stop behind it (T121).
+      const ahead = this.rolloutAhead(i);
+      if (ahead >= 0) {
+        const gapS = 0.5 * (a.dimensions.lengthM + AIRCRAFT[this.type[ahead]].dimensions.lengthM) + ROLLOUT_GAP_M;
+        if (this.rwyExitS[i] > this.rwyS[ahead] - gapS && this.entryIdx[i] === this.entryIdx[ahead]) this.replanExit(i);
+        const stopS = this.rwyS[ahead] - gapS;
+        if (this.rwyExitS[i] > stopS) {
+          this.speed[i] = Math.min(this.speed[i], Math.sqrt(2 * aEff * Math.max(0, stopS - this.rwyS[i])));
+        }
+      }
       this.rwyS[i] += this.speed[i] * DT;
-      if (this.rwyS[i] >= sExit) {
+      if (this.rwyS[i] >= this.rwyExitS[i]) {
         // Wait on the runway at the exit until the connector is clear of other aircraft.
         // A claim held the other way on the exit itself keeps the arrival on the runway too (T87). Held only
         // further on, the arrival vacates onto the exit and holds short at its first junction.
@@ -1479,7 +1545,7 @@ export class Traffic {
         }
         if (opposed < 0) this.stuckTicks[i] = 0;
         if (opposed >= 0 || this.connectorBusy(this.net.entryNode[this.entryIdx[i]], i)) {
-          this.rwyS[i] = sExit;
+          this.rwyS[i] = this.rwyExitS[i];
           this.speed[i] = 0;
           if (this.rwySlot[i] >= 0) this.rsvEnd[this.rwySlot[i]] = this.tick + 300;
         } else {
@@ -1489,6 +1555,27 @@ export class Traffic {
       }
     }
     this.placeOnRunway(i);
+  }
+
+  /** True when an arrival on runway r has stopped on it, waiting at its exit or behind another arrival. */
+  private rolloutHeld(r: number): boolean {
+    for (let k = 0; k < this.count; k++) {
+      const j = this.activeList[k];
+      if (this.state[j] === AcState.Rollout && this.rwyIdx[j] === r && this.speed[j] < 0.05) return true;
+    }
+    return false;
+  }
+
+  /** The nearest arrival rolling or waiting ahead of i on the same runway in the same direction, or -1. */
+  private rolloutAhead(i: number): number {
+    let best = -1;
+    for (let k = 0; k < this.count; k++) {
+      const j = this.activeList[k];
+      if (j === i || this.state[j] !== AcState.Rollout || this.rwyIdx[j] !== this.rwyIdx[i] || this.rwyDir[j] !== this.rwyDir[i]) continue;
+      if (this.rwyS[j] <= this.rwyS[i]) continue;
+      if (best < 0 || this.rwyS[j] < this.rwyS[best]) best = j;
+    }
+    return best;
   }
 
   /**
@@ -1546,7 +1633,8 @@ export class Traffic {
       if (j === self) continue;
       const s = this.state[j];
       if (s !== AcState.TaxiIn && s !== AcState.TaxiOut && s !== AcState.Pushback && s !== AcState.Holding && s !== AcState.LineUp && s !== AcState.TowBack) continue;
-      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) < 45) return true;
+      // The tail of a long aircraft still on the connector counts, not only its centre (T121).
+      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) - 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM < Math.max(45 - 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM, 0.5 * AIRCRAFT[this.type[self]].dimensions.lengthM + CONNECTOR_CLEAR_M + (this.speed[self] * this.speed[self]) / (2 * TAXI_DECEL))) return true;
     }
     return false;
   }
@@ -1702,9 +1790,13 @@ export class Traffic {
     }
     if (st === AcState.Pushback) {
       // Pushback needs the junction and its surroundings clear.
-      if (this.dist[i] < this.pushStartLimit(i, e, len) && !this.pushbackClear(i)) {
-        this.speed[i] = 0;
-        return;
+      if (this.dist[i] < this.pushStartLimit(i, e, len)) {
+        if (!this.pushbackClear(i)) {
+          this.speed[i] = 0;
+          return;
+        }
+        // Cleared to push: whoever it waited on before no longer holds it, so the deadlock check must not see a stale pair (T121).
+        if (this.oppWait[i] === 0) this.waitingFor[i] = -1;
       }
     }
     // Brake for the goal.
@@ -1713,7 +1805,8 @@ export class Traffic {
     // Keep a gap to the aircraft ahead.
     const gap = this.leaderLimit(i, e, dir, idx, last);
     if (gap < allowed) allowed = gap;
-    // Stopped by an aircraft coming the other way: name it, so the deadlock check sees the pair (T87).
+    // Stopped by an aircraft coming the other way (T87) or by the one ahead (T121): name it, so the deadlock
+    // check sees the pair, and a queue whose head waits on someone behind it is found as a cycle.
     if (this.oppBlocker >= 0 && allowed < 0.05) {
       if (this.waitingFor[i] < 0 || this.oppWait[i] === 1) {
         this.waitingFor[i] = this.oppBlocker;
@@ -1961,19 +2054,47 @@ export class Traffic {
       if (st !== AcState.TaxiIn && st !== AcState.TaxiOut && st !== AcState.Pushback && st !== AcState.Holding && st !== AcState.TowBack) continue;
       // Two aircraft held back by each other would deadlock: the lower index goes first, the other keeps waiting.
       if (this.waitingFor[j] === i && j > i) continue;
-      // An aircraft holding short of the node with no clearance into it is clear of whoever passes (T87).
-      if (this.holdingShort(j, node)) continue;
+      // An aircraft holding short of the node with no clearance into it is clear of whoever passes (T87),
+      // unless the turn i makes there curves toward it (T121).
+      if (this.holdingShort(j, node) && this.clearOfEdge(j, nextE, 0.5 * AIRCRAFT[this.type[i]].dimensions.wingspanM)) continue;
       const jk = j * MAX_ROUTE + this.routeIdx[j];
       const ej = this.routeEdge[jk];
       // The aircraft sweeps the end of the edge it is on as well as the start of the next one.
-      if (!this.edgesConflict(nextE, ej) && !this.edgesConflict(curE, ej)) continue;
+      if (!this.edgesConflict(nextE, ej) && !this.edgesConflict(curE, ej)) {
+        // Off the conflicting edges, an aircraft close by whose plan still overhangs the next edge, such as
+        // one turning off just past the junction, holds it too (T121). One on that edge is a leader instead.
+        // A push back does not move until it holds its own node, so it never overhangs anyone's way unseen.
+        if (ej === nextE || ej === curE || st === AcState.Pushback || Math.hypot(this.x[j] - nx, this.y[j] - ny) > NEARBY_M) continue;
+        if (!this.clearOfEdge(j, nextE, 0.5 * AIRCRAFT[this.type[i]].dimensions.wingspanM)) return j;
+        continue;
+      }
       // An aircraft that has left the node along its edge and cleared it with its tail no longer holds it.
       const leaving = this.routeDir[jk] === 1 ? net.edgeFrom[ej] === node : net.edgeTo[ej] === node;
-      if (leaving && this.dist[j] > AIRCRAFT[this.type[j]].dimensions.lengthM) continue;
+      // A turn off curves away slowly, so its tail must also be clear of the wing of whoever takes the next edge (T121).
+      if (leaving && this.dist[j] > AIRCRAFT[this.type[j]].dimensions.lengthM && this.clearOfEdge(j, nextE, 0.5 * AIRCRAFT[this.type[i]].dimensions.wingspanM)) continue;
+      // The nearest end of the aircraft counts, not its centre: a long fuselage still sweeps the junction (T121).
       const zone = Math.max(net.edgeZoneM[nextE], net.edgeZoneM[ej]);
-      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) < zone + CONFLICT_MARGIN_M) return j;
+      if (Math.hypot(this.x[j] - nx, this.y[j] - ny) - 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM < zone + CONFLICT_MARGIN_M) return j;
     }
     return -1;
+  }
+
+  /** True when the plan box of aircraft j (length by span) keeps the wingtip clearance from a wing of half span `half` driven along edge e. */
+  private clearOfEdge(j: number, e: number, half: number): boolean {
+    const net = this.net;
+    const d = AIRCRAFT[this.type[j]].dimensions;
+    const need = half + WINGTIP_CLEAR_M;
+    const c = cosLut(this.heading[j]);
+    const sn = sinLut(this.heading[j]);
+    const s0 = net.edgeSampleStart[e];
+    for (let s = s0; s < s0 + net.edgeSampleCount[e]; s++) {
+      const rx = net.sampleX[s] - this.x[j];
+      const ry = net.sampleY[s] - this.y[j];
+      const u = Math.max(0, Math.abs(rx * c + ry * sn) - 0.5 * d.lengthM);
+      const v = Math.max(0, Math.abs(-rx * sn + ry * c) - 0.5 * d.wingspanM);
+      if (u * u + v * v < need * need) return false;
+    }
+    return true;
   }
 
   private edgesConflict(e: number, f: number): boolean {
@@ -2059,6 +2180,8 @@ export class Traffic {
     const net = this.net;
     const myFlight = this.flight[i];
     const myStand = myFlight >= 0 ? this.fStand[myFlight] : -1;
+    const di = AIRCRAFT[this.type[i]].dimensions;
+    const reach = 0.5 * Math.max(di.lengthM, di.wingspanM) + WINGTIP_CLEAR_M;
     for (let k = 0; k < this.count; k++) {
       const j = this.activeList[k];
       if (j === i || this.waitingFor[j] === i) continue;
@@ -2074,6 +2197,8 @@ export class Traffic {
         if (ahead > PUSH_GIVE_WAY_M) break;
         const end = this.routeDir[base + q] === 1 ? net.edgeTo[e] : net.edgeFrom[e];
         if (end === node) return j;
+        // A turn off so close to the node that its wing would pass the pushed aircraft counts as well (T121).
+        if (Math.hypot(net.nodeX[end] - net.nodeX[node], net.nodeY[end] - net.nodeY[node]) < reach + 0.5 * AIRCRAFT[this.type[j]].dimensions.wingspanM) return j;
       }
     }
     return -1;
@@ -2147,7 +2272,15 @@ export class Traffic {
       const ry = this.y[j] - ny;
       const along = rx * ax + ry * ay;
       const lateral = Math.abs(-rx * ay + ry * ax);
-      if (along > 0 && along < PUSHBACK_EXTENSION_M && lateral < halfSpan + AIRCRAFT[this.type[j]].dimensions.wingspanM / 2) return j;
+      if (along <= 0) continue;
+      if (along < PUSHBACK_EXTENSION_M && lateral < halfSpan + AIRCRAFT[this.type[j]].dimensions.wingspanM / 2) return j;
+      // The pushed tail reaches half a length past the node, and the other aircraft, taken as a circle round its
+      // longer side, may not come within the wingtip clearance of it (T121). Once the node is held, traffic holds
+      // short clear of the tail instead, so the check would only deadlock the pair.
+      if (i < 0 || this.nodeOwner[node] === i) continue;
+      const dj = AIRCRAFT[this.type[j]].dimensions;
+      const r = 0.5 * Math.max(dj.lengthM, dj.wingspanM);
+      if (along - r < 0.5 * AIRCRAFT[this.type[i]].dimensions.lengthM + WINGTIP_CLEAR_M && lateral - r < halfSpan + WINGTIP_CLEAR_M) return j;
     }
     return -1;
   }
@@ -2188,6 +2321,9 @@ export class Traffic {
     const len = this.net.edgeLen[e];
     const nextE = last ? -1 : this.routeEdge[base + idx + 1];
     const nextD = last ? 0 : this.routeDir[base + idx + 1];
+    // Edges beyond the next one, while they start within reach, so a short edge does not hide the aircraft past it (T121).
+    const far = idx + 2;
+    const farStart = len - this.dist[i] + (nextE >= 0 ? this.net.edgeLen[nextE] : 0);
     for (let k = 0; k < this.count; k++) {
       const j = this.activeList[k];
       if (j === i) continue;
@@ -2206,19 +2342,50 @@ export class Traffic {
       } else if (nextE >= 0 && ej === nextE && dj === -nextD) {
         gap = len - this.dist[i] + this.net.edgeLen[nextE] - this.dist[j];
         opposite = true;
+      } else if (nextE >= 0) {
+        let start = farStart;
+        for (let q = far; q < this.routeLen[i] && start < LEADER_REACH_M; q++) {
+          const eq = this.routeEdge[base + q];
+          if (eq === ej) {
+            if (dj === this.routeDir[base + q]) gap = start + this.dist[j];
+            break;
+          }
+          start += this.net.edgeLen[eq];
+        }
       }
       if (gap < 0) continue;
       const need = opposite
         ? 10 + 0.5 * lenI + 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM
-        : 20 + 0.5 * span + 0.5 * AIRCRAFT[this.type[j]].dimensions.wingspanM + 2 * this.speed[i];
+        : Math.max(20 + 0.5 * span + 0.5 * AIRCRAFT[this.type[j]].dimensions.wingspanM, 15 + 0.5 * lenI + 0.5 * AIRCRAFT[this.type[j]].dimensions.lengthM) +
+          2 * this.speed[i] +
+          this.turnSwing(i, j);
       const vj = opposite ? 0 : this.speed[j];
       const v = Math.sqrt(vj * vj + 2 * TAXI_DECEL * Math.max(0, gap - need));
       if (v < limit) {
         limit = v;
-        this.oppBlocker = opposite ? j : -1;
+        this.oppBlocker = j;
       }
     }
     return limit;
+  }
+
+  /**
+   * Extra in trail gap behind a leader that turns, or is about to, away from the follower's line: part way
+   * through the turn its wing and tail sweep back toward the follower, up to half the diagonal of its plan
+   * less half its length (T121).
+   */
+  private turnSwing(i: number, j: number): number {
+    const d = AIRCRAFT[this.type[j]].dimensions;
+    let turn = Math.abs(sinLut(this.heading[j] - this.heading[i]));
+    const jb = j * MAX_ROUTE + this.routeIdx[j];
+    const ej = this.routeEdge[jb];
+    if (this.routeIdx[j] + 1 < this.routeLen[j] && this.net.edgeLen[ej] - this.dist[j] < 0.5 * d.lengthM + TURN_LOOKAHEAD_M) {
+      const e2 = this.routeEdge[jb + 1];
+      const s0 = this.net.edgeSampleStart[e2];
+      const h2 = this.routeDir[jb + 1] === 1 ? this.net.sampleH[s0] : this.net.sampleH[s0 + this.net.edgeSampleCount[e2] - 1] + PI;
+      turn = Math.max(turn, Math.abs(sinLut(h2 - this.heading[i])));
+    }
+    return turn > TURN_SWING_SIN ? 0.5 * (Math.hypot(d.lengthM, d.wingspanM) - d.lengthM) : 0;
   }
 
   // Turnaround and departure -----------------------------------------------
@@ -2292,7 +2459,7 @@ export class Traffic {
     let softFail = '';
     for (const h of this.net.holds) {
       // A queue of more than two departures per entry spills onto the taxiway and blocks arrivals.
-      if (this.entryInbound[h.entryIdx] > 0 || this.entryDeparting[h.entryIdx] >= 2) {
+      if (this.nodeInbound(h.entryIdx) || this.entryDeparting[h.entryIdx] >= 2) {
         waitedOnly = true;
         continue;
       }
@@ -2693,7 +2860,10 @@ export class Traffic {
    */
   private holdShortM(i: number, node: number): number {
     const d = AIRCRAFT[this.type[i]].dimensions;
-    return Math.max(d.wingspanM * 0.5 + 12, this.net.nodeHoldM[node] + d.lengthM * 0.5);
+    // A long aircraft holding the node, such as one just pushed back onto it, reaches past the holding position (T121).
+    const o = this.nodeOwner[node];
+    const nose = o >= 0 && o !== i ? Math.max(this.net.nodeHoldM[node], 0.5 * AIRCRAFT[this.type[o]].dimensions.lengthM + WINGTIP_CLEAR_M) : this.net.nodeHoldM[node];
+    return Math.max(d.wingspanM * 0.5 + 12, nose + d.lengthM * 0.5);
   }
 
   /**

@@ -165,6 +165,9 @@ describe('airlines and money', () => {
 
   it('a signed airline brings flights, fees and a daily ledger', () => {
     const { sim } = airportWithTerminal();
+    // The test terminal has no gate desk, so only a type below the terminal seat threshold carries passengers.
+    // Fleets are drawn per seed from every Phase 1 type (T105), so the first airline is pinned to the Cessna 208B.
+    sim.business.airlines[0]!.fleet = [AIRCRAFT.findIndex((a) => a.id === 'c208b')];
     run(sim, { type: 'signAirline', airlineId: 0, sign: true });
     run(sim, { type: 'signAirline', airlineId: 1, sign: true });
     const before = sim.cash;

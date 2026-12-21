@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { acr, AIRCRAFT, approachFromVref, codeFromSpan, SPRITE_BASES, wakeFromMtow, wakeSeparationSec } from '@data/aircraft';
+import { acr, AIRCRAFT, approachFromVref, codeFromSpan, wakeFromMtow, wakeSeparationSec } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
+import raw from '../src/data/aircraft/aircraft.mvp.json';
+
+const AIRCRAFT_FILE_ORDER: string[] = raw.aircraft.map((a) => a.id);
 
 describe('aircraft data', () => {
-  it('loads the 10 MVP 1 types', () => {
-    expect(AIRCRAFT.map((a) => a.id).sort()).toEqual(['a320neo', 'atr72_600', 'b737_800', 'b777_300er', 'b787_9', 'c172s', 'c208b', 'crj900', 'dash8_q400', 'kingair_360']);
+  it('loads the 10 MVP 1 types first in their saved order, then the 32 MVP 2 types in file order (T105)', () => {
+    expect(AIRCRAFT.slice(0, 10).map((a) => a.id)).toEqual(['b737_800', 'a320neo', 'b777_300er', 'b787_9', 'atr72_600', 'crj900', 'dash8_q400', 'c172s', 'c208b', 'kingair_360']);
+    expect(AIRCRAFT.length).toBe(42);
+    expect(AIRCRAFT.slice(10).every((a) => a.release === 'mvp2')).toBe(true);
+    const fileOrder = AIRCRAFT.slice(10).map((a) => a.id);
+    expect([...fileOrder].sort((p, q) => AIRCRAFT_FILE_ORDER.indexOf(p) - AIRCRAFT_FILE_ORDER.indexOf(q))).toEqual(fileOrder);
   });
 
   it('derived code, wake and approach category match the data file for every type', () => {
@@ -16,7 +24,7 @@ describe('aircraft data', () => {
 
   it('every type has a sprite base with matching length', () => {
     for (const a of AIRCRAFT) {
-      const base = SPRITE_BASES[a.sprite.base];
+      const base = spriteOf(a);
       expect(base, a.id).toBeDefined();
       expect(Math.abs(base.L - a.dimensions.lengthM) / a.dimensions.lengthM, a.id).toBeLessThan(0.05);
     }

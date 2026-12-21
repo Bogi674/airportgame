@@ -1,4 +1,5 @@
-import { SPRITE_BASES, standGeometry, type AircraftSpec } from '@data/aircraft';
+import { standGeometry, type AircraftSpec } from '@data/aircraft';
+import { spriteOf } from '@shared/aircraftVariant';
 import { STAND_MARKINGS, STAND_SIZES } from '@data/index';
 import type { Stand, StandSize } from '@shared/airfield';
 import type { Pt } from '@shared/geom';
@@ -56,9 +57,7 @@ export const toWorld = (l: Pick<StandLayout, 'origin' | 'axis' | 'right'>, x: nu
 
 /** Planform outline polygons of a type in stand local meters, nose at y = noseY pointing to +y. */
 export function typeOutlines(a: AircraftSpec, noseY: number): Pt[][] {
-  const base = SPRITE_BASES[a.sprite.base];
-  if (!base) return [];
-  const g = buildGeometry(base);
+  const g = buildGeometry(spriteOf(a));
   const map = (poly: readonly Pt2[]): Pt[] => poly.map((p) => ({ x: p.v, y: noseY - p.u }));
   const polys: Pt[][] = [map(g.fuselage), ...g.wings.map(map), ...g.stabilizers.map(map)];
   for (const e of g.engines) {

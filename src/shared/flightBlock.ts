@@ -30,7 +30,7 @@ export function blocksOverlap(a: BlockWindow, b: BlockWindow): boolean {
 }
 
 /** Why a flight cannot use a stand, named as the refusal code shown to the player. */
-export type StandRefusal = 'standSpan' | 'standSurfaceType' | 'standClosed' | 'standUsage' | 'standNoTerminal' | 'standNoLink' | 'standBusy';
+export type StandRefusal = 'standSpan' | 'standLength' | 'standSurfaceType' | 'standClosed' | 'standUsage' | 'standNoTerminal' | 'standNoLink' | 'standBusy';
 
 /** The stand properties the refusal rule reads, gathered once per stand. */
 export interface StandFacts {
@@ -61,10 +61,11 @@ export function standFacts(st: Stand, linked: boolean, contactOk: () => boolean)
   };
 }
 
-/** Wingspan within the stand size, then the stand surface on the type's list. */
-function refuseSpanSurface(f: Pick<StandFacts, 'size' | 'surface'>, spec: AircraftSpec): 'standSpan' | 'standSurfaceType' | null {
+/** Wingspan and length within the stand size, then the stand surface on the type's list. */
+function refuseSpanSurface(f: Pick<StandFacts, 'size' | 'surface'>, spec: AircraftSpec): 'standSpan' | 'standLength' | 'standSurfaceType' | null {
   const r = standRefusal(f, spec);
   if (r === 'span') return 'standSpan';
+  if (r === 'length') return 'standLength';
   if (r === 'surface') return 'standSurfaceType';
   return null;
 }
@@ -75,7 +76,7 @@ function refuseContact(f: StandFacts): 'standNoTerminal' | null {
 }
 
 /** Span and surface, then contact, for the physical fit of an aircraft type on a stand. Closed state and accepted categories are not part of it. */
-export function refuseFit(f: StandFacts, spec: AircraftSpec): 'standSpan' | 'standSurfaceType' | 'standNoTerminal' | null {
+export function refuseFit(f: StandFacts, spec: AircraftSpec): 'standSpan' | 'standLength' | 'standSurfaceType' | 'standNoTerminal' | null {
   return refuseSpanSurface(f, spec) ?? refuseContact(f);
 }
 
