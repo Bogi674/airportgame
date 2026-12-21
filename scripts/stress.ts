@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { Sim } from '../src/sim/sim';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { createSnapshotBuffer, createSnapshotViews } from '../src/shared/snapshot';
-import { bookBagFlights, buildBaggageTerminal, buildTestAirport } from '../tests/helpers';
+import { bookBagFlights, buildBaggageTerminal, buildTestAirport, CI_TIME_SLACK } from '../tests/helpers';
 import { GSE_INDEX } from '../src/data/index';
 import { buildWalkGraph, updateWalkGraph, type WalkGraph } from '../src/sim/terminal/walkGraph';
 import { originFor, type TerminalEdit } from '../src/shared/terminalOps';
@@ -386,7 +386,7 @@ function main(): void {
       console.error(`  PEOPLE TOO LOW: ${people.people} passengers, the scenario must reach ${s.minPeople}`);
       failed = true;
     }
-    if (r.total.mean > s.budgetMsPerTick) {
+    if (r.total.mean > s.budgetMsPerTick * CI_TIME_SLACK) {
       console.error(`  BUDGET BREACH: mean ${r.total.mean.toFixed(4)} ms exceeds ${s.budgetMsPerTick} ms`);
       failed = true;
     }
@@ -395,7 +395,7 @@ function main(): void {
       for (const [name, stat] of Object.entries(r)) {
         const b = base[name];
         if (!b) continue;
-        if (stat.mean > b.mean * 1.1 && stat.mean - b.mean > NOISE_FLOOR_MS) {
+        if (stat.mean > b.mean * 1.1 * CI_TIME_SLACK && stat.mean - b.mean > NOISE_FLOOR_MS) {
           console.error(`  REGRESSION: ${name} mean ${stat.mean.toFixed(5)} vs baseline ${b.mean.toFixed(5)}`);
           failed = true;
         }

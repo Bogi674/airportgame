@@ -8,5 +8,3 @@ Bugs passed with notice or skipped as minor (see the bug triage rule in `CLAUDE.
 * R6-09 (minor): the main menu has no What's new pill because no release notes exist. Implication: the pill from `Main.png` is omitted until release notes exist.
 * R6-10 (minor): the wizard shows difficulty, the optional rules, the logo mark and the start season disabled with an "Arrives later" chip, because none of those systems exist. Implication: the wizard matches the renders only in layout for those blocks.
 * R6-07b (minor): the Build mode has no build time bar, because no build time exists in the data. Implication: the render shows a time bar the game does not have.
-
-* R6-13 (minor): the map has no night tint, so the Gameplay-Bulldoze shot shows night only on the clock and the day phase icon, and the scenario reaches night through a 21 s timed wait after skip-day that a slow machine may cut short. Implication: the comparison with the render differs in map color at night.

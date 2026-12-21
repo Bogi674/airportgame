@@ -24,6 +24,8 @@
 //     { "shot": "name", "clip": { "w": 700, "h": 500 } },  clip is centered on the viewport
 //     { "shot": "name", "clip": { "x": 200, "y": 0, "w": 700, "h": 500 } },  with x and y the clip starts at that CSS pixel
 //     { "expect": { "path": "airfield.stands.0.size", "equals": "small" } }   fails the run when the store value differs
+//     { "waitFor": { "path": "tick", "atLeast": 48000, "timeoutMs": 60000 } }   waits until a numeric store value
+//       reaches atLeast, and fails the run after timeoutMs (60 s by default), so a slow machine still gets there
 //   ],
 //   "report": ["airfield.runways.length", "cash"]   values from the game store printed at the end
 // }
@@ -149,6 +151,20 @@ for (const a of sc.actions ?? []) {
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2, { steps: 6 });
   } else if (a.key) await page.keyboard.press(a.key);
   else if (a.wait) await page.waitForTimeout(a.wait);
+  else if (a.waitFor) {
+    const { path, atLeast, timeoutMs = 60_000 } = a.waitFor;
+    const until = Date.now() + timeoutMs;
+    let value = await readStore(path);
+    while (!(value >= atLeast) && Date.now() < until) {
+      await page.waitForTimeout(100);
+      value = await readStore(path);
+    }
+    if (!(value >= atLeast)) {
+      console.error(`waitFor failed: ${path} is ${JSON.stringify(value)} after ${timeoutMs} ms, expected at least ${atLeast}`);
+      await browser.close();
+      process.exit(1);
+    }
+  }
   else if (a.camera) {
     await setCamera(a.camera);
     await settle();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AirfieldPayload } from '@shared/airfield';
 import { buildPlan } from '@render/markings/taxiPlan';
-import { ownedSim, run } from './helpers';
+import { CI_TIME_SLACK, ownedSim, run } from './helpers';
 
 type Command = Parameters<typeof run>[1];
 
@@ -44,6 +44,6 @@ describe('taxi plan on a large airfield', () => {
       times.push(performance.now() - t0);
     }
     times.sort((a, b) => a - b);
-    expect(times[1]).toBeLessThan(100);
+    expect(times[1]).toBeLessThan(100 * CI_TIME_SLACK);
   });
 });

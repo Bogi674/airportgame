@@ -9,6 +9,12 @@ import { TENANT_CATEGORY_KEYS, type TenantCategory } from '@data/schemas/tenants
 
 export const OPTIONS = { preset: 'flatCoastal' } as const;
 
+/**
+ * Factor on wall clock budgets in tests and on the stress gate. Shared CI runners vary in speed from run to run,
+ * so CI allows 1.5 times the budget (owner, 2026-12-21); local runs keep the budgets as written.
+ */
+export const CI_TIME_SLACK = process.env.CI ? 1.5 : 1;
+
 /** A sim where the player owns the whole site, so tests can place anything on land. */
 export function ownedSim(seed = 'GOLDEN-0001'): Sim {
   const sim = new Sim(seed, OPTIONS);
