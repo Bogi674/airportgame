@@ -862,4 +862,5 @@ Context: after the combined codebase audit, the owner approved the 12 session re
 | ATC movement window (D1) | Option A: align runtime `MOVEMENT_WINDOW_TICKS` in `src/sim/ops/traffic.ts` to 1 game hour (`3000` ticks), matching `src/data/business.json` and the weekly planner |
 | Bag drop flow (D2) | Option A: kiosk passengers with bags (`bags > 0`) route to `bagDrop` before security, falling back to `checkIn` when no `bagDrop` exists |
 | Save version bump (D3) | One sim save format bump (`v54` to `v55`) in `AUD-02` for GSE `fromUnit` (and dropping dead `Journeys.spendBudget` in the same migration) |
+| In-place airfield mutations undo (AUD-02, 2026-12-22) | Clear airfield undoStack and redoStack (and drop airfield entries from shared History) on editTaxiway, reclassRunway, resizeRunway, reverseTaxiway, resurface, reclassTaxiway, turnPad |
 
