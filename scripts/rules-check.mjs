@@ -32,12 +32,69 @@ const SKIP = [/^node_modules\//, /^dist/, /^docs\/reference\//, /^docs\/art\//, 
 const findings = [];
 const add = (file, line, rule, text) => findings.push(`${file}:${line} ${rule}: ${text.trim().slice(0, 120)}`);
 
+function checkDuplicateJsonKeys(file, text) {
+  const stack = [];
+  let line = 1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\n') {
+      line++;
+      continue;
+    }
+    if (ch === '{') {
+      stack.push(new Set());
+      continue;
+    }
+    if (ch === '[') {
+      stack.push(null);
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      stack.pop();
+      continue;
+    }
+    if (ch !== '"') continue;
+    const start = i;
+    const keyLine = line;
+    i++;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '\\') {
+        if (text[i + 1] === '\n') line++;
+        i += 2;
+        continue;
+      }
+      if (c === '\n') line++;
+      if (c === '"') break;
+      i++;
+    }
+    const top = stack[stack.length - 1];
+    if (!top) continue;
+    let j = i + 1;
+    while (j < text.length && /\s/.test(text[j])) j++;
+    if (text[j] !== ':') continue;
+    let key;
+    try {
+      key = JSON.parse(text.slice(start, i + 1));
+    } catch {
+      key = text.slice(start + 1, i);
+    }
+    if (top.has(key)) add(file, keyLine, 'duplicate-json-key', key);
+    else top.add(key);
+  }
+}
+
 for (const file of files) {
-  if (!TEXT.test(file) || SKIP.some((r) => r.test(file))) continue;
-  const lines = readFileSync(file, 'utf8').split('\n');
+  const isWatchedJson = file === 'src/ui/strings/en.json' || (file.startsWith('src/data/') && file.endsWith('.json'));
+  const skip = !TEXT.test(file) || SKIP.some((r) => r.test(file));
+  if (!isWatchedJson && skip) continue;
+  const text = readFileSync(file, 'utf8');
+  if (isWatchedJson) checkDuplicateJsonKeys(file, text);
+  if (skip) continue;
+  const lines = text.split('\n');
   const isMd = file.endsWith('.md');
   const isCode = /\.(ts|tsx|mjs|cjs)$/.test(file);
-  const inSim = file.startsWith('src/sim/');
+  const inSimOrShared = file.startsWith('src/sim/') || file.startsWith('src/shared/');
   let fence = false;
   lines.forEach((raw, i) => {
     const n = i + 1;
@@ -60,14 +117,16 @@ for (const file of files) {
     // Definition of done: no any, no TODO without a roadmap entry.
     if (/(:\s*any\b|\bas any\b|<any>|any\[\])/.test(raw)) add(file, n, 'any', raw);
     if (/\b(TODO|FIXME|XXX)\b/.test(raw) && !/ROADMAP|M\d+/.test(raw)) add(file, n, 'todo', raw);
-    if (!inSim) return;
-    // Rule 2: determinism inside the sim.
-    if (/\bMath\.random\b|\bDate\.now\b|\bperformance\.now\b|\bnew Date\(/.test(raw)) add(file, n, 'determinism', raw);
-    if (/\bMath\.(sin|cos|tan|atan2|asin|acos)\(/.test(raw)) add(file, n, 'trig-lut', raw);
-    // Rule 1: the sim imports only shared and data.
+    if (!inSimOrShared) return;
+    const isComment = /^\s*(\/\/|\/?\*)/.test(raw);
+    // Rule 2: determinism inside sim and shared code.
+    if (!isComment && /\bMath\.random\b|\bDate\.now\b|\bperformance\.now\b|\bnew Date\(/.test(raw)) add(file, n, 'determinism', raw);
+    if (!isComment && /\bMath\.(sin|cos|tan|atan2|asin|acos)\(/.test(raw)) add(file, n, 'trig-lut', raw);
+    // Rule 1: the sim and shared modules import only shared and data.
     const imp = raw.match(/from ['"]([^'"]+)['"]/);
     if (imp && /^(@render|@ui|@worker)|\/(render|ui|worker)\//.test(imp[1])) add(file, n, 'sim-import', raw);
-    if (/\b(document|window|HTMLCanvasElement|OffscreenCanvas|requestAnimationFrame)\b/.test(raw) && !/^\s*(\/\/|\*)/.test(raw)) add(file, n, 'sim-dom', raw);
+    const domText = raw.replace(/'[^']*'|"[^"]*"/g, '');
+    if (!isComment && /(?<![.\w])(document|window|HTMLCanvasElement|OffscreenCanvas|requestAnimationFrame)\b(?!\s*\??:)/.test(domText)) add(file, n, 'sim-dom', raw);
   });
 }
 

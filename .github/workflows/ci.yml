@@ -12,6 +12,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node scripts/rules-check.mjs --all
+      - run: npx tsc --noEmit -p .
       - run: npm run lint
       - run: npm run test
       - run: npm run build:offline
