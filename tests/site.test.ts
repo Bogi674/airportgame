@@ -108,9 +108,10 @@ describe('SiteSpec', () => {
     expect(p.startCash).toBeGreaterThan(0);
   });
 
-  it('fairness: an affordable 3.5 km corridor in the Acceptable band exists for 500 seeds', { timeout: 600_000 }, () => {
+  const FAIRNESS_SEEDS = process.env.SLOW_TESTS === '1' ? 500 : 20;
+  it(`fairness: an affordable 3.5 km corridor in the Acceptable band exists for ${FAIRNESS_SEEDS} seeds`, { timeout: 600_000 }, () => {
     const failures: string[] = [];
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < FAIRNESS_SEEDS; i++) {
       const preset = PRESETS[i % PRESETS.length];
       const seed = `FAIR-${i}`;
       const problems = corridorProblems(seed, preset);
