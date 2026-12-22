@@ -57,7 +57,39 @@ export const marketSchema = z
     approach: z.object({ everyDays: z.number().int().positive(), chancePerStar: z.number().nonnegative() }).strict(),
     stars: z.object({ cuts: z.array(z.number()).min(1) }).strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.destinations.minKm > d.destinations.maxKm) {
+      ctx.addIssue({ code: 'custom', path: ['destinations', 'minKm'], message: 'minKm must not exceed maxKm' });
+    }
+    if (d.destinations.minSize > d.destinations.maxSize) {
+      ctx.addIssue({ code: 'custom', path: ['destinations', 'minSize'], message: 'minSize must not exceed maxSize' });
+    }
+    if (d.series.windowStartFirstMin > d.series.windowStartLastMin) {
+      ctx.addIssue({ code: 'custom', path: ['series', 'windowStartFirstMin'], message: 'windowStartFirstMin must not exceed windowStartLastMin' });
+    }
+    if (d.series.renewalWeeks >= d.series.contractWeeks) {
+      ctx.addIssue({ code: 'custom', path: ['series', 'renewalWeeks'], message: 'renewalWeeks must be less than contractWeeks' });
+    }
+    for (const scope of ['regional', 'national', 'international'] as const) {
+      const b = d.series.stageKm[scope];
+      if (b[0] > b[1]) {
+        ctx.addIssue({ code: 'custom', path: ['series', 'stageKm', scope], message: `stageKm.${scope} min exceeds max` });
+      }
+    }
+    const sat = d.satisfaction;
+    if (sat.min > sat.start || sat.start > sat.max) {
+      ctx.addIssue({ code: 'custom', path: ['satisfaction', 'start'], message: 'satisfaction start must lie between min and max' });
+    }
+    if (sat.endBelow > sat.cancelBelow) {
+      ctx.addIssue({ code: 'custom', path: ['satisfaction', 'endBelow'], message: 'endBelow must not exceed cancelBelow' });
+    }
+    for (let i = 1; i < d.stars.cuts.length; i++) {
+      if (d.stars.cuts[i] <= d.stars.cuts[i - 1]) {
+        ctx.addIssue({ code: 'custom', path: ['stars', 'cuts', i], message: 'stars.cuts must be strictly ascending' });
+      }
+    }
+  });
 
 export type MarketData = z.infer<typeof marketSchema>;
 export type SeriesPattern = MarketData['series']['patterns'][number]['id'];

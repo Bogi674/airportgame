@@ -25,11 +25,29 @@ const vehicleSchema = z.strictObject({
     dock: dockSchema.optional(),
 });
 
-export const gseSchema = z.strictObject({
-  version: z.literal(1),
-  units: z.literal('meters'),
-  note: z.string(),
-  vehicles: z.array(vehicleSchema).min(1),
-});
+export const gseSchema = z
+  .strictObject({
+    version: z.literal(1),
+    units: z.literal('meters'),
+    note: z.string(),
+    vehicles: z.array(vehicleSchema).min(1),
+  })
+  .superRefine((d, ctx) => {
+    const ids = new Set<string>();
+    for (let i = 0; i < d.vehicles.length; i++) {
+      const id = d.vehicles[i].id;
+      if (ids.has(id)) ctx.addIssue({ code: 'custom', path: ['vehicles', i, 'id'], message: `duplicate vehicle id ${id}` });
+      ids.add(id);
+    }
+    for (let i = 0; i < d.vehicles.length; i++) {
+      const v = d.vehicles[i];
+      if (v.towedBy === null) continue;
+      if (v.towedBy === v.id) {
+        ctx.addIssue({ code: 'custom', path: ['vehicles', i, 'towedBy'], message: `vehicle ${v.id} cannot tow itself` });
+      } else if (!ids.has(v.towedBy)) {
+        ctx.addIssue({ code: 'custom', path: ['vehicles', i, 'towedBy'], message: `unknown towedBy vehicle ${v.towedBy}` });
+      }
+    }
+  });
 
 export type GseData = z.infer<typeof gseSchema>;
