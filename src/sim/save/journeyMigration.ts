@@ -29,7 +29,7 @@ const COPIED: Record<string, Ctor> = {
   flight: Int16Array, profile: Uint8Array, stage: Uint8Array, node: Int32Array, timer: Int32Array, building: Uint8Array,
   walkFromX: Int16Array, walkFromY: Int16Array, walkToX: Int16Array, walkToY: Int16Array, walkStart: Int32Array,
   needTick: Int32Array, serial: Int32Array, born: Int32Array, waitStart: Int32Array, recipeSeed: Uint32Array,
-  flags: Uint8Array, bags: Uint8Array, spendBudget: Uint16Array, satisfaction: Uint8Array,
+  flags: Uint8Array, bags: Uint8Array, satisfaction: Uint8Array,
 };
 const NAMES = Object.keys(COPIED);
 /** Columns that start at -1 in a slot nobody uses. */
@@ -162,7 +162,6 @@ export function migrateJourneys54(save: unknown): void {
     for (const k of NAMES) out[k]![slot] = old[k]![j.c]!;
     out.satisfaction![slot] = j.sat;
     out.bags![slot] = share(old.bags![j.c]!, j.i, j.n);
-    out.spendBudget![slot] = share(old.spendBudget![j.c]!, j.i, j.n);
     if (j.spawned) {
       writeTraits(seed[slot]!, old.profile![j.c]!, traits);
       const flags = old.flags![j.c]! & ~FLAG_SLOW_BIT;
@@ -193,7 +192,7 @@ export function migrateJourneys54(save: unknown): void {
 
   const arrays: Record<string, string> = {};
   for (const [k, v] of Object.entries(co.arrays)) if (!(k in COPIED)) arrays[k] = v;
-  for (const k of ['size', 'pax', 'dwellMask', 'dwellX', 'dwellY', 'dwellWalk']) delete arrays[k];
+  for (const k of ['size', 'pax', 'dwellMask', 'dwellX', 'dwellY', 'dwellWalk', 'spendBudget']) delete arrays[k];
   for (const k of NAMES) arrays[k] = packTyped(out[k]!);
   arrays.next = packTyped(link);
   arrays.wheelHead = packTyped(wheel);

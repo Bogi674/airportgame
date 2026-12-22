@@ -310,7 +310,6 @@ export class Journeys {
   /** Wake tick. */
   timer = new Int32Array(this.cap);
   bags = new Uint8Array(this.cap);
-  spendBudget = new Uint16Array(this.cap);
   satisfaction = new Uint8Array(this.cap);
   recipeSeed = new Uint32Array(this.cap);
   flags = new Uint8Array(this.cap);
@@ -484,7 +483,6 @@ export class Journeys {
       this.profile[c] = p;
       this.building[c] = grid;
       this.bags[c] = Math.floor(row.bagsPerPax) + (bagsU < row.bagsPerPax - Math.floor(row.bagsPerPax) ? 1 : 0);
-      this.spendBudget[c] = row.spend;
       this.satisfaction[c] = PERCENT;
       this.recipeSeed[c] = Math.floor(this.rng.next() * RECIPE_RANGE);
       this.flags[c] = intl ? FLAG_INTL : 0;
@@ -533,7 +531,6 @@ export class Journeys {
       this.profile[c] = p;
       this.building[c] = g;
       this.bags[c] = Math.floor(row.bagsPerPax) + (bagsU < row.bagsPerPax - Math.floor(row.bagsPerPax) ? 1 : 0);
-      this.spendBudget[c] = 0;
       this.satisfaction[c] = PERCENT;
       this.recipeSeed[c] = Math.floor(this.arrRng.next() * RECIPE_RANGE);
       this.serial[c] = serial;
@@ -2559,7 +2556,7 @@ export class Journeys {
   private slotArrays(): Record<string, SlotArray> {
     return {
       flight: this.flight, profile: this.profile, stage: this.stage, node: this.node, timer: this.timer,
-      bags: this.bags, spendBudget: this.spendBudget, satisfaction: this.satisfaction, recipeSeed: this.recipeSeed,
+      bags: this.bags, satisfaction: this.satisfaction, recipeSeed: this.recipeSeed,
       flags: this.flags, building: this.building, next: this.next,
       walkFromX: this.walkFromX, walkFromY: this.walkFromY, walkToX: this.walkToX, walkToY: this.walkToY, walkStart: this.walkStart,
       needTick: this.needTick, waitStart: this.waitStart, serial: this.serial, born: this.born,

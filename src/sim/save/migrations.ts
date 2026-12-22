@@ -21,9 +21,10 @@ import type { LegacyServiceSave } from './legacyService';
 import { TRAIT, TRAIT_COUNT, memberSeedOf, writeTraits } from '../passengers/traits';
 import { migratePassengers49 } from './paxMigration';
 import { migrateJourneys54 } from './journeyMigration';
+import { MAX_VEHICLES } from '../vehicles/gse';
 
 /** Bump on every change to the saved shape and add a migration for the old version. */
-export const SAVE_VERSION = 54;
+export const SAVE_VERSION = 55;
 
 /** Member block size of saves before version 54, frozen. */
 const OLD_MAX_GROUP = 6;
@@ -597,6 +598,26 @@ export function migrate(raw: unknown): SaveData {
     migrateJourneys54(save);
     renameJourneyKeys54(save);
     save.version = 54;
+  }
+  // Version 54 to 55: populate gse.fromUnit from rStand >= nS and drop unused journeys.spendBudget.
+  if (save.version < 55) {
+    const journeysArrays = (save as { journeys?: { arrays?: Record<string, unknown> } }).journeys?.arrays;
+    if (journeysArrays) delete journeysArrays.spendBudget;
+    const vehicles = (save as { vehicles?: { arrays?: Record<string, unknown> } }).vehicles;
+    if (vehicles?.arrays && vehicles.arrays.fromUnit === undefined) {
+      const fromUnit = new Uint8Array(MAX_VEHICLES);
+      const stands = (save as { airfield?: { stands?: unknown[] } }).airfield?.stands;
+      if (typeof vehicles.arrays.rStand === 'string' && Array.isArray(stands) && stands.length > 0) {
+        const nS = stands.length;
+        const rStand = unpackTyped(vehicles.arrays.rStand, Int32Array);
+        const len = Math.min(fromUnit.length, rStand.length);
+        for (let v = 0; v < len; v++) {
+          fromUnit[v] = rStand[v]! >= nS && rStand[v]! < 2 * nS ? 1 : 0;
+        }
+      }
+      vehicles.arrays.fromUnit = packTyped(fromUnit);
+    }
+    save.version = 55;
   }
   return save as SaveData;
 }
