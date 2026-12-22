@@ -215,6 +215,8 @@ export class Gse {
   /** Vehicles of each kind out of their depot, and catering trucks out of the catering units. */
   private readonly out = new Int32Array(KINDS);
   private outUnit = 0;
+  /** 1 when the vehicle spawned from a catering unit rather than a depot. */
+  private readonly fromUnit = new Uint8Array(MAX_VEHICLES);
   /** Flight the aircraft slot was serviced for, so a turnaround spawns its crew once. */
   private readonly served = new Int32Array(MAX_AIRCRAFT).fill(-1);
   /** 1 once an aircraft's crew was sent away ahead of the end of its turnaround. */
@@ -282,6 +284,7 @@ export class Gse {
     this.held.fill(-1);
     this.out.fill(0);
     this.outUnit = 0;
+    this.fromUnit.fill(0);
     this.count = 0;
     this.dockedMask.fill(0);
     this.counted.fill(0);
@@ -358,7 +361,7 @@ export class Gse {
       outN: this.outN, dockHead: this.dockHead, lf: this.lf, rStand: this.rStand, ri: this.ri, held: this.held, waited: this.waited,
       ahead: this.ahead, turnBack: this.turnBack, out: this.out, served: this.served, cleared: this.cleared, turnAt: this.turnAt,
       front: this.front, tugged: this.tugged, pending: this.pending, waiting: this.waiting, last: this.last, prev: this.prev,
-      dockedMask: this.dockedMask, counted: this.counted,
+      dockedMask: this.dockedMask, counted: this.counted, fromUnit: this.fromUnit,
       trip: this.trip, tripLeg: this.tripLeg, tripSer: this.tripSer, tripBay: this.tripBay, slot: this.slot, tripT: this.tripT, depSent: this.depSent, arrPending: this.arrPending,
     };
   }
@@ -440,8 +443,29 @@ export class Gse {
         this.abortTrip(v);
         continue;
       }
-      if (this.state[v] === RoadIn) this.reachStand(v);
-      else if (this.state[v] === RoadOut) this.free(v);
+      if (this.state[v] === RoadIn) {
+        this.rStand[v] = -1;
+        this.rVer[v] = -1;
+        if (this.turnBack[v] === 1) {
+          this.turnBack[v] = 0;
+          this.outN[v] = 0;
+          this.free(v);
+          continue;
+        }
+        if (!this.reachStand(v)) {
+          this.dropHeld(v);
+          if (this.wpN[v] < 2) {
+            this.free(v);
+            continue;
+          }
+          const k = v * MAX_WP;
+          this.x[v] = this.wpX[k];
+          this.y[v] = this.wpY[k];
+          this.heading[v] = atan2Det(this.wpY[k + 1] - this.y[v], this.wpX[k + 1] - this.x[v]);
+          this.ti[v] = 1;
+          this.state[v] = Drive;
+        }
+      } else if (this.state[v] === RoadOut) this.free(v);
     }
   }
 
@@ -456,12 +480,14 @@ export class Gse {
         this.spawnCrew(a);
       } else if (st !== AcState.Turnaround && this.served[a] !== -1) {
         this.served[a] = -1;
+        this.depSent[a] = -1;
         if (this.cleared[a] === 0) this.release(a, false);
         this.cleared[a] = 0;
       } else if (st === AcState.Turnaround && this.cleared[a] === 0 && this.crewDone(a)) {
         this.cleared[a] = 1;
         this.release(a, false);
       }
+      if (st !== AcState.Turnaround && this.depSent[a] !== -1) this.depSent[a] = -1;
       if (this.served[a] !== -1) {
         for (let side = SIDE_R; side <= SIDE_L; side++) if (this.waiting[a * 2 + side] === 1) this.advance(a, side);
         if (st === AcState.Turnaround && f >= 0 && this.depSent[a] !== f && t.tasked[a] === 1 && this.host?.trips && this.cleared[a] === 0 && this.sendDeparture(a)) this.depSent[a] = f;
@@ -681,6 +707,7 @@ export class Gse {
     this.dropHeld(v);
     if (this.turnBack[v] === 1) {
       this.turnBack[v] = 0;
+      this.outN[v] = 0;
       this.ti[v] = 0;
       this.state[v] = Leave;
       this.endLeave(v);
@@ -789,11 +816,12 @@ export class Gse {
     this.sendPrev(v);
     for (let c = v; c >= 0; ) {
       const next = this.tail[c];
-      const unit = this.host !== null && this.host.roads.isUnitRoute(this.rStand[c]);
+      const unit = this.fromUnit[c] === 1;
       if (this.state[c] === Work && this.owner[c] >= 0) this.dockedMask[this.owner[c]] &= ~(1 << this.kind[c]);
       if (unit && this.outUnit > 0) this.outUnit--;
       else if (this.counted[c] === 1 && this.out[this.kind[c]] > 0) this.out[this.kind[c]]--;
       this.counted[c] = 0;
+      this.fromUnit[c] = 0;
       this.active[c] = 0;
       this.owner[c] = -1;
       this.lead[c] = -1;
@@ -882,6 +910,7 @@ export class Gse {
         this.outN[v] = 0;
         this.turnBack[v] = 0;
         this.counted[v] = 0;
+        this.fromUnit[v] = 0;
         this.ahead[v] = -1;
         this.waited[v] = 0;
         this.trip[v] = 0;
@@ -942,7 +971,10 @@ export class Gse {
     if (routed) {
       this.rStand[v] = r;
       this.rVer[v] = roads!.version;
-      if (fromUnit) this.outUnit++;
+      if (fromUnit) {
+        this.outUnit++;
+        this.fromUnit[v] = 1;
+      }
       // The vehicle, and its train, start just outside the depot door, so no part of them is in the building.
       const trainM = GSE[kind].lengthM + carts * (GSE[CART].lengthM + GROUND.train.hitchGapM);
       this.placeAlong(v, roads!, roads!.inStart[r], roads!.inStart[r] + roads!.inLen[r], trainM);
@@ -1420,6 +1452,7 @@ export class Gse {
   private spawnCrew(a: number): void {
     this.pending[a] = this.crewAt(a) & ~(1 << CART);
     this.arrPending[a] = 0;
+    this.depSent[a] = -1;
     this.last[a * 2 + SIDE_R] = -1;
     this.last[a * 2 + SIDE_L] = -1;
     this.advance(a, SIDE_R);
