@@ -2,6 +2,7 @@ import { AIRFIELD } from '@data/index';
 import { compassVector, type Taxiway } from '../airfield';
 import type { Pt } from '../geom';
 import { taxiGraph } from './fromAirfield';
+import { atan2Det, PI } from '../trig';
 
 /**
  * Taxiway tool snapping (docs/DESIGN_REVISION_2.md section 2.2). The UI preview and the sim use the
@@ -124,9 +125,9 @@ export function alignSegmentHit(hit: SnapHit, taxiways: readonly Taxiway[], node
   const b = t.points[hit.index + 1];
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const drawn = (Math.atan2(hit.p.x - prev.x, -(hit.p.y - prev.y)) * 180) / Math.PI;
+  const drawn = (atan2Det(hit.p.x - prev.x, -(hit.p.y - prev.y)) * 180) / PI;
   const diff = (h: number): number => Math.abs(((drawn - h + 540) % 360) - 180);
-  const segHdg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+  const segHdg = (atan2Det(dx, -dy) * 180) / PI;
   const tries: { h: number; square: boolean; tol: number }[] = [segHdg + 90, segHdg - 90].map((h) => ({ h, square: true, tol: TAXI_TOOL.squareTolDeg }));
   const steps: { h: number; square: boolean; tol: number }[] = [];
   for (const f of frames) for (let k = 0; k < 360 / TAXI_TOOL.angleStepDeg; k++) steps.push({ h: f + k * TAXI_TOOL.angleStepDeg, square: false, tol: TAXI_TOOL.angleTolDeg });

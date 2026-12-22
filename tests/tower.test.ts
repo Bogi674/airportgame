@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import businessJson from '../src/data/business.json';
-import { BUSINESS } from '@data/index';
+import { BUSINESS, STAND_SIZES } from '@data/index';
 import { businessSchema } from '../src/data/schemas';
 import { Sim } from '@sim/sim';
 import type { Command } from '@sim/commands';
 import { levelForRunways, movementsPerHour, runwayCapOf, towerBuildCost, towerCapacity, towerLevelOf } from '@shared/towerBudget';
 import { pickObject } from '@shared/airfieldGeom';
-import { EMPTY_AIRFIELD, type AirfieldPayload, type Apron } from '@shared/airfield';
+import { EMPTY_AIRFIELD, towerRect, type AirfieldPayload, type Apron } from '@shared/airfield';
+import { standSlot } from '@shared/standGeom';
+import { towerBlocked } from '@shared/towerGeom';
 import { migrate, SAVE_VERSION } from '@sim/save/migrations';
 import { AcState } from '@sim/ops/traffic';
 import { buildTestAirport, ownedSim, run, OPTIONS } from './helpers';
@@ -282,6 +284,42 @@ describe('tower placement clears pavement', () => {
   it('allows a tower on clear grass', () => {
     const sim = ownedSim();
     expect(build(sim)).toEqual([]);
+  });
+
+  it('uses the stand slot [slot.near, slot.far] rather than a centered box', () => {
+    const slot = standSlot('medium');
+    expect(slot).not.toBeNull();
+    if (!slot) return;
+    const halfDepth = STAND_SIZES.medium.depthM / 2;
+    const stand = { id: 1, cost: 0, number: '1', x: 1000, y: 1000, headingDeg: 0, type: 'remote' as const, size: 'medium' as const, code: 'C' as const, surface: 'asphalt' as const, pushback: 'auto' as const, accepts: 1 };
+    const af: AirfieldPayload = { ...EMPTY_AIRFIELD, stands: [stand] };
+    // Facing north (heading 0): +along is -y, -along is +y.
+    const halfTower = BUSINESS.tower.footprintM / 2;
+    // Top edge sits 0.5 m inside slot.near, while the whole footprint stays beyond depthM / 2 behind (s.x, s.y).
+    const rearCenterY = 1000 - slot.near + halfTower - 0.5;
+    expect(slot.near + 0.5).toBeLessThan(-halfDepth);
+    expect(towerBlocked(af, towerRect(1000, rearCenterY, BUSINESS.tower.footprintM))).toBe(true);
+    // Bottom edge sits 0.5 m ahead of slot.far, still within depthM / 2 ahead of (s.x, s.y).
+    const aheadCenterY = 1000 - slot.far - halfTower - 0.5;
+    expect(slot.far + 0.5).toBeLessThan(halfDepth);
+    expect(towerBlocked(af, towerRect(1000, aheadCenterY, BUSINESS.tower.footprintM))).toBe(false);
+  });
+
+  it('stays deterministic over 2000 ticks with a tower and stand', () => {
+    const make = () => {
+      const sim = ownedSim('TOWER-DET-01');
+      buildTestAirport(sim, { standsPerRow: 2 });
+      expect(build(sim)).toEqual([]);
+      run(sim, { type: 'setTestTraffic', perHour: 60, turnScale: 0.1 });
+      return sim;
+    };
+    const a = make();
+    const b = make();
+    for (let k = 0; k < 2000; k++) {
+      a.step();
+      b.step();
+    }
+    expect(a.stateHash()).toBe(b.stateHash());
   });
 });
 

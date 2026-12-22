@@ -2,6 +2,7 @@ import { AIRFIELD } from '@data/index';
 import type { PadSide, Runway } from './airfield';
 import { runwayUnitCost } from './surfaceRules';
 import type { Pt } from './geom';
+import { atan2Det, cosLut, PI, sinLut, TWO_PI } from './trig';
 
 /**
  * Runway end turn pads (docs/GAME_DESIGN.md section 6, prefab pieces): paved ground beyond the runway
@@ -82,32 +83,32 @@ export function padCurve(r: Runway, end: 'a' | 'b', side: PadSide): Pt[] {
   const d = Math.hypot(cs, cl);
   // The threshold is outside the loop for every code. The clamp only guards the tangent math.
   const radius = Math.min(wantRadius, d - 1);
-  const phi = Math.atan2(cl, cs);
-  const alpha = Math.asin(radius / d);
+  const phi = atan2Det(cl, cs);
   const reach = Math.sqrt(d * d - radius * radius);
+  const alpha = atan2Det(radius, reach);
   // The two tangents from the threshold: the shallow one leaves the marking along the centerline,
   // the steep one is the straight return diagonal.
-  const upper = { s: reach * Math.cos(phi - alpha), l: reach * Math.sin(phi - alpha) };
-  const lower = { s: reach * Math.cos(phi + alpha), l: reach * Math.sin(phi + alpha) };
-  const beta1 = Math.atan2(upper.l - cl, upper.s - cs);
-  const beta2 = Math.atan2(lower.l - cl, lower.s - cs);
+  const upper = { s: reach * cosLut(phi - alpha), l: reach * sinLut(phi - alpha) };
+  const lower = { s: reach * cosLut(phi + alpha), l: reach * sinLut(phi + alpha) };
+  const beta1 = atan2Det(upper.l - cl, upper.s - cs);
+  const beta2 = atan2Det(lower.l - cl, lower.s - cs);
   // The loop travels the long way round: over the far side of the circle and back along the pad side.
-  const span = (beta2 - beta1 + 2 * Math.PI) % (2 * Math.PI);
+  const span = (beta2 - beta1 + TWO_PI) % TWO_PI;
   const local: Pt[] = [{ x: 0, y: 0 }];
   // The curved branch starts along the runway centerline and meets the circle tangentially.
   const k = reach / 3;
   bezier(
     local[0],
     { x: k, y: 0 },
-    { x: upper.s + k * Math.sin(beta1), y: upper.l - k * Math.cos(beta1) },
+    { x: upper.s + k * sinLut(beta1), y: upper.l - k * cosLut(beta1) },
     { x: upper.s, y: upper.l },
     16,
     local,
   );
-  const steps = Math.max(2, Math.ceil(span / (Math.PI / 36)));
+  const steps = Math.max(2, Math.ceil(span / (PI / 36)));
   for (let j = 1; j < steps; j++) {
     const beta = beta1 + (span * j) / steps;
-    local.push({ x: cs + radius * Math.cos(beta), y: cl + radius * Math.sin(beta) });
+    local.push({ x: cs + radius * cosLut(beta), y: cl + radius * sinLut(beta) });
   }
   // The straight diagonal back to the threshold closes the marking.
   local.push({ x: lower.s, y: lower.l }, { x: 0, y: 0 });
