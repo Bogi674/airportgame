@@ -236,6 +236,7 @@ function buildNode(n: PaveNode, armsIn: readonly ArmGeom[], k: number): NodeGeom
     const f = fillet(n.x, n.y, A.angle, B.angle, 0, r);
     // Aircraft drive a bend on the smaller code's radius (`cornerPose`), so the paint follows that curve.
     const line = arms.length === 2 && code !== smallerCode(A.code, B.code) ? fillet(n.x, n.y, A.angle, B.angle, 0, AIRFIELD.codes[smallerCode(A.code, B.code)].turnRadiusM * k) : f;
+    if (!f || !line) return;
     g.fillets.push({ f, line, armA: i, armB: j, hw, code });
   };
   if (arms.length === 2) {

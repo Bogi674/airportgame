@@ -277,6 +277,10 @@ function buildJunctions(af: AirfieldPayload): JunctionDetail[] {
         continue;
       }
       const f = fillet(nx, ny, a, b, half, GROUND.road.kerbRadiusM);
+      if (!f) {
+        fill.push({ x: nx, y: ny });
+        continue;
+      }
       fill.push(...arcPoints(f.cx, f.cy, f.r, f.a0, f.sweep, ARC_STEP_M));
       kerbLines.push(arcPoints(f.cx, f.cy, f.r + PAINT.road.edgeInsetM, f.a0, f.sweep, ARC_STEP_M));
       const ta = { x: f.px + cosLut(a) * f.td, y: f.py + sinLut(a) * f.td };

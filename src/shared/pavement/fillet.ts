@@ -31,7 +31,7 @@ export function wrapAngle(a: number): number {
  * Fillet in the sector turning from ray angle `a` to ray angle `b` in the positive direction,
  * with both lines offset `off` into the sector and radius `r`.
  */
-export function fillet(nx: number, ny: number, a: number, b: number, off: number, r: number): Fillet {
+export function fillet(nx: number, ny: number, a: number, b: number, off: number, r: number): Fillet | null {
   const th = wrapAngle(b - a);
   const dax = cosLut(a);
   const day = sinLut(a);
@@ -40,10 +40,13 @@ export function fillet(nx: number, ny: number, a: number, b: number, off: number
   let bx = dax + dbx;
   let by = day + dby;
   const bl = Math.sqrt(bx * bx + by * by);
-  bx /= bl;
-  by /= bl;
   const sh = sinLut(th / 2);
   const ch = cosLut(th / 2);
+  if (!Number.isFinite(bl) || bl < 1e-4 || !Number.isFinite(sh) || Math.abs(sh) < 1e-4 || !Number.isFinite(r) || !Number.isFinite(off)) {
+    return null;
+  }
+  bx /= bl;
+  by /= bl;
   const px = nx + (bx * off) / sh;
   const py = ny + (by * off) / sh;
   const td = (r * ch) / sh;
@@ -63,6 +66,7 @@ export function fillet(nx: number, ny: number, a: number, b: number, off: number
 
 /** Points on an arc, at most `stepM` apart along a circle of radius `r`, endpoints included. */
 export function arcPoints(cx: number, cy: number, r: number, a0: number, sweep: number, stepM: number): Pt[] {
+  if (r <= 0 || !Number.isFinite(r) || !Number.isFinite(sweep)) return [{ x: cx, y: cy }];
   const n = Math.max(4, Math.ceil((Math.abs(sweep) * r) / stepM));
   const out: Pt[] = [];
   for (let i = 0; i <= n; i++) {
@@ -110,14 +114,20 @@ export function roundCornersDetailed(pts: readonly Pt[], r: number, stepM: numbe
     const a = wrapAngle(atan2Det(pts[i - 1].y - v.y, pts[i - 1].x - v.x));
     const b = wrapAngle(atan2Det(pts[i + 1].y - v.y, pts[i + 1].x - v.x));
     const th = wrapAngle(b - a);
-    if (Math.abs(th - PI) < STRAIGHT_TOL) {
+    if (th < STRAIGHT_TOL || th > TWO_PI - STRAIGHT_TOL || Math.abs(th - PI) < STRAIGHT_TOL) {
       full.push(null);
       flip.push(false);
       continue;
     }
     // The fillet turns in the positive direction from its first ray, so a turn the other way swaps them.
     const swap = th >= PI;
-    full.push(swap ? fillet(v.x, v.y, b, a, 0, r) : fillet(v.x, v.y, a, b, 0, r));
+    const f = swap ? fillet(v.x, v.y, b, a, 0, r) : fillet(v.x, v.y, a, b, 0, r);
+    if (!f) {
+      full.push(null);
+      flip.push(false);
+      continue;
+    }
+    full.push(f);
     flip.push(swap);
   }
   full.push(null);
@@ -141,6 +151,10 @@ export function roundCornersDetailed(pts: readonly Pt[], r: number, stepM: numbe
     const a = wrapAngle(atan2Det(pts[i - 1].y - v.y, pts[i - 1].x - v.x));
     const b = wrapAngle(atan2Det(pts[i + 1].y - v.y, pts[i + 1].x - v.x));
     const f = scale[i] < 1 ? (flip[i] ? fillet(v.x, v.y, b, a, 0, r * scale[i]) : fillet(v.x, v.y, a, b, 0, r * scale[i])) : f0;
+    if (!f) {
+      out.push({ x: pts[i].x, y: pts[i].y });
+      continue;
+    }
     const arc = arcPoints(f.cx, f.cy, f.r, f.a0, f.sweep, stepM);
     if (flip[i]) arc.reverse();
     arcs.push({ cx: f.cx, cy: f.cy, r: f.r, first: out.length, last: out.length + arc.length - 1 });

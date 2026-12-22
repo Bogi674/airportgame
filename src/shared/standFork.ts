@@ -237,6 +237,7 @@ export function standFork(s: Pick<Stand, 'x' | 'y' | 'headingDeg' | 'size'>, lin
     const aDir = atan2Det(dirY, dirX);
     const ccw = wrapAngle(aDir - aAxis) < Math.PI;
     const f = ccw ? fillet(hit.x, hit.y, aAxis, aDir, 0, radius) : fillet(hit.x, hit.y, aDir, aAxis, 0, radius);
+    if (!f) return { pts: [hit], td: 0 };
     const pts = arcPoints(f.cx, f.cy, f.r, f.a0, f.sweep, ARC_STEP_M);
     // Start at the stand centerline, end on the taxilane.
     return { pts: ccw ? pts : pts.reverse(), td: f.td };
