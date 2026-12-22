@@ -753,7 +753,9 @@ export class Sim {
         break;
       default: {
         const depth = this.airfield.undoDepth;
+        const resetBefore = this.airfield.undoResetVersion;
         const r = this.airfieldCommand(cmd);
+        if (r === null && this.airfield.undoResetVersion !== resetBefore) this.history.dropAirfield();
         if (r === null && this.airfield.undoDepth > depth) this.history.push({ k: 'airfield' });
         else if (r !== null) this.report(r);
       }

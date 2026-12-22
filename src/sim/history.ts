@@ -61,6 +61,15 @@ export class History {
     this.version++;
   }
 
+  /** Drops all airfield entries from past and future after an in-place airfield edit invalidated the airfield stack. */
+  dropAirfield(): void {
+    const pastLen = this.past.length;
+    const futureLen = this.future.length;
+    this.past = this.past.filter((s) => s.k !== 'airfield');
+    this.future = this.future.filter((s) => s.k !== 'airfield');
+    if (this.past.length !== pastLen || this.future.length !== futureLen) this.version++;
+  }
+
   /** Undoes the last step. Returns a problem code, or null when it was undone. */
   undo(host: HistoryHost): string | null {
     const step = this.past[this.past.length - 1];

@@ -34,7 +34,7 @@ import { towerBlocked, towersOverlap } from '@shared/towerGeom';
 import { closestOnSegment, segmentIntersection, type Pt } from '@shared/geom';
 import { arcLengthAt, cutPolyline } from '@shared/polylineCut';
 import { checkPolygon, checkStrip, endpoint, polygonArea, stripGradingCost, type BuildContext, type Problem } from '@shared/validate';
-import { excludedType, isPaved, polylineLength, resurfaceCost, runwayReclassNet, runwayUnitCost, runwayWorksDays, surfaceAllowsCode, surfaceChange, surfaceRank, tierOf, worksTicks, type RunwayEdit } from '@shared/surfaceRules';
+import { excludedType, isPaved, polylineLength, resurfaceCost, runwayReclassNet, runwayUnitCost, runwayWorksDays, surfaceAllowsCode, surfaceChange, surfaceRank, taxiwayArea, tierOf, worksTicks, type RunwayEdit } from '@shared/surfaceRules';
 import { snapPolyline, TAXI_TOOL, type SnapHit } from '@shared/pavement/snap';
 import { crossingTooClose, sectionPolylines } from '@shared/pavement/sections';
 import { apronArea, apronContains, type ApronShape, overlaps, touches } from '@shared/apronGeom';
@@ -169,6 +169,8 @@ export class Airfield {
   towersVersion = 0;
   /** Bumped when a service road or depot is built or removed (T60). They sit off the taxi network, so this never rebuilds it. */
   groundVersion = 0;
+  /** Bumped when an in-place edit invalidates the airfield undo and redo stacks. */
+  undoResetVersion = 0;
 
   get version(): number {
     return this.data.version;
@@ -190,6 +192,14 @@ export class Airfield {
   /** Steps on the undo stack, so the shared history (T85) sees when an airfield command recorded one. */
   get undoDepth(): number {
     return this.undoStack.length;
+  }
+
+  private clearUndo(): void {
+    if (this.undoStack.length > 0 || this.redoStack.length > 0) {
+      this.undoStack.length = 0;
+      this.redoStack.length = 0;
+      this.undoResetVersion++;
+    }
   }
 
   private list(type: ObjType): { id: number }[] {
@@ -246,8 +256,9 @@ export class Airfield {
 
   /** Rebuilds the taxi network, unless the items are towers only, which never touch it. */
   private refreshFor(items: Item[]): void {
-    if (items.length > 0 && items.every((it) => it.type === 'tower')) this.towersVersion++;
-    else if (items.length > 0 && items.every((it) => it.type === 'road' || it.type === 'depot' || it.type === 'building')) this.groundVersion++;
+    if (items.length === 0) return;
+    if (items.every((it) => it.type === 'tower')) this.towersVersion++;
+    else if (items.every((it) => it.type === 'road' || it.type === 'depot' || it.type === 'building')) this.groundVersion++;
     else this.refresh();
   }
 
@@ -264,6 +275,16 @@ export class Airfield {
       if (i >= 0) l.splice(i, 1);
     }
     this.refreshFor(items);
+  }
+
+  private swapItems(remove: Item[], add: Item[]): void {
+    for (const it of remove) {
+      const l = this.list(it.type);
+      const i = l.findIndex((o) => o.id === it.obj.id);
+      if (i >= 0) l.splice(i, 1);
+    }
+    for (const it of add) this.list(it.type).push(it.type === 'taxiway' ? structuredClone(it.obj) : it.obj);
+    this.refreshFor([...remove, ...add]);
   }
 
   private record(items: Item[], added: boolean, cashDelta: number): BuildResult {
@@ -331,6 +352,7 @@ export class Airfield {
         if (!t) return { code: 'nothingThere' };
         t.points = t.points.slice().reverse();
         if (t.preferred) t.preferred = -t.preferred;
+        this.clearUndo();
         this.refresh();
         return { cashDelta: 0 };
       }
@@ -449,9 +471,8 @@ export class Airfield {
     const problem = checkStrip(ctx, points, width);
     if (problem) return problem;
     const { pcr, factor } = tierOf(surface, tier);
-    let len = 0;
-    for (let i = 1; i < points.length; i++) len += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    const cost = Math.round(len * width * SURFACE_SPEC[surface].costPerM2 * factor) + stripGradingCost(ctx, points, width);
+    const area = taxiwayArea({ points, widthM: width, code }, surface);
+    const cost = Math.round(area * SURFACE_SPEC[surface].costPerM2 * factor) + stripGradingCost(ctx, points, width);
     return {
       id: this.nextId++,
       cost,
@@ -670,8 +691,7 @@ export class Airfield {
       },
     }));
     const replaced: Item[] = absorbed.map((a) => ({ type: 'apron', obj: a }));
-    this.removeItems(replaced);
-    this.addItems(items);
+    this.swapItems(replaced, items);
     this.undoStack.push({ items, added: true, cashDelta: -cost, replaced });
     this.redoStack.length = 0;
     return { cashDelta: -cost };
@@ -703,8 +723,7 @@ export class Airfield {
       );
     }
     if (replaced.length === 0) return { code: 'nothingThere' };
-    this.removeItems(replaced);
-    this.addItems(items);
+    this.swapItems(replaced, items);
     const cashDelta = Math.round(plan.refund);
     this.undoStack.push({ items, added: true, cashDelta, replaced });
     this.redoStack.length = 0;
@@ -858,8 +877,7 @@ export class Airfield {
     const replaced: Item[] = this.data.aprons.filter((a) => !paved.aprons.includes(a)).map((a) => ({ type: 'apron', obj: a }));
     const created: Item[] = paved.aprons.filter((a) => !existing.has(a)).map((a) => ({ type: 'apron', obj: a }));
     const items: Item[] = [...stands.map((st): Item => ({ type: 'stand', obj: st })), ...created];
-    this.removeItems(replaced);
-    this.addItems(items);
+    this.swapItems(replaced, items);
     this.undoStack.push({ items, added: true, cashDelta: -total, replaced });
     this.redoStack.length = 0;
     return { cashDelta: -total };
@@ -1088,7 +1106,7 @@ export class Airfield {
     }
     const net = change.cashDelta - extraCost;
     if (-net > cash) return { code: 'insufficientFunds', args: { cost: -net } };
-    const area = polylineLength(t.points) * t.widthM;
+    const area = taxiwayArea(t, surface);
     t.works = { surface, pcr, cost: Math.round(area * SURFACE_SPEC[surface].costPerM2 * factor), doneTick: env.tick + (env.instant ? 0 : worksTicks(change.days)) };
     this.refresh();
     return { cashDelta: net };
@@ -1141,7 +1159,9 @@ export class Airfield {
     if (cmd.kind === 'taxiway') {
       const t = this.data.taxiways.find((x) => x.id === cmd.id);
       if (!t) return { code: 'nothingThere' };
-      return this.startWorks(t, cmd.surface, cmd.tier, cash, env);
+      const r = this.startWorks(t, cmd.surface, cmd.tier, cash, env);
+      if (!isProblem(r)) this.clearUndo();
+      return r;
     }
     const obj = cmd.kind === 'runway' ? this.data.runways.find((x) => x.id === cmd.id) : this.data.aprons.find((x) => x.id === cmd.id);
     if (!obj) return { code: 'nothingThere' };
@@ -1155,6 +1175,7 @@ export class Airfield {
     o.surface = cmd.surface;
     o.pcr = pcr;
     o.condition = 100;
+    this.clearUndo();
     this.refresh();
     return { cashDelta: -cost };
   }
@@ -1182,8 +1203,12 @@ export class Airfield {
     t.userMaxCode = cmd.code;
     t.cost = Math.max(0, t.cost + Math.round(Math.max(0, delta)));
     const r = this.startWorks(t, cmd.surface, cmd.tier, cash, env, widthCost);
-    if (isProblem(r)) Object.assign(t, before);
-    this.refresh();
+    if (isProblem(r)) {
+      Object.assign(t, before);
+      return r;
+    }
+    this.clearUndo();
+    if (!t.works) this.refresh();
     return r;
   }
 
@@ -1201,18 +1226,25 @@ export class Airfield {
     if (d > min + MAX_HOLD_EXTRA_M) return { code: 'holdTooFar', args: { max: min + MAX_HOLD_EXTRA_M } };
     const side = cmd.side === 1 ? 1 : -1;
     const before = structuredClone(t);
-    const list = (t.holds ?? []).filter((h) => !(h.runwayId === r.id && h.side === side));
+    const cand = structuredClone(t);
+    const list = (cand.holds ?? []).filter((h) => !(h.runwayId === r.id && h.side === side));
     if (d > min) list.push({ runwayId: r.id, side, distM: d });
     list.sort((p, q) => p.runwayId - q.runwayId || p.side - q.side);
-    if (list.length > 0) t.holds = list;
+    if (list.length > 0) cand.holds = list;
+    else delete cand.holds;
+    const probe: AirfieldPayload = {
+      ...this.data,
+      runways: this.data.runways.map((x) => ({ ...x })),
+      taxiways: this.data.taxiways.map((x) => (x.id === t.id ? cand : structuredClone(x))),
+      holding: [],
+      entries: [],
+    };
+    deriveNetwork(probe);
+    const placed = probe.holding.some((h) => h.runwayId === r.id && h.taxiwayId === t.id && h.side === side && Math.abs(h.distM - d) <= 2);
+    if (!placed) return { code: 'holdBeyondTaxiway' };
+    if (cand.holds) t.holds = cand.holds;
     else delete t.holds;
     this.refresh();
-    const placed = this.data.holding.some((h) => h.runwayId === r.id && h.taxiwayId === t.id && h.side === side && Math.abs(h.distM - d) <= 2);
-    if (!placed) {
-      this.applySwaps([before]);
-      this.refresh();
-      return { code: 'holdBeyondTaxiway' };
-    }
     this.undoStack.push({ items: [], added: true, cashDelta: 0, swaps: [{ before, after: structuredClone(t) }] });
     this.redoStack.length = 0;
     return { cashDelta: 0 };
@@ -1235,6 +1267,7 @@ export class Airfield {
       if (pads.a || pads.b) r.pads = pads;
       else delete r.pads;
       r.cost = Math.max(0, r.cost - value);
+      this.clearUndo();
       this.refresh();
       return { cashDelta: Math.round(value * REFUND_SHARE) };
     }
@@ -1248,6 +1281,7 @@ export class Airfield {
     this.closeForWorks(r, { ...r }, { areaM2: padArea(r) }, env);
     r.pads = { ...r.pads, [end]: side };
     if (!current) r.cost += value;
+    this.clearUndo();
     this.refresh();
     return { cashDelta: -cost };
   }
@@ -1287,6 +1321,7 @@ export class Airfield {
       r.lengthM = newLen;
       r.cost += cost;
       this.closeForWorks(r, before, { lengthDeltaM: delta }, env);
+      this.clearUndo();
       this.refresh();
       return { cashDelta: -cost };
     }
@@ -1312,6 +1347,7 @@ export class Airfield {
     r.lengthM = newLen;
     r.cost = Math.max(0, r.cost - Math.round(cut * fullW * unit));
     this.closeForWorks(r, before, { lengthDeltaM: delta }, env);
+    this.clearUndo();
     this.refresh();
     return { cashDelta: refund };
   }
@@ -1367,6 +1403,7 @@ export class Airfield {
     r.approach = cmd.approach;
     r.cost = Math.max(0, r.cost + Math.round(areaCost > 0 ? areaCost : 0));
     this.closeForWorks(r, before, { code: cmd.code, approach: cmd.approach }, env);
+    this.clearUndo();
     this.refresh();
     return { cashDelta: -net };
   }
@@ -1399,6 +1436,7 @@ export class Airfield {
       t.points = next;
       t.cost += cost;
       this.sectionize([t.id], [t.id], () => undefined);
+      this.clearUndo();
       this.refresh();
       return { cashDelta: -cost };
     }
@@ -1456,6 +1494,7 @@ export class Airfield {
       const removed = total - lenOf(keep);
       t.points = keep;
       t.cost = Math.max(0, Math.round(t.cost - perM * removed));
+      this.clearUndo();
       this.refresh();
       return { cashDelta: Math.round(perM * removed * REFUND_SHARE) };
     }
@@ -1480,6 +1519,7 @@ export class Airfield {
       t.points = keepFirst ? first : last;
       t.cost = Math.round(perM * kept);
     }
+    this.clearUndo();
     this.refresh();
     return { cashDelta: refund };
   }
@@ -1506,8 +1546,7 @@ export class Airfield {
     }
     const refund = Math.round(perM * cut.removedM * REFUND_SHARE);
     const replaced: Item[] = [{ type: 'road', obj: road }];
-    this.removeItems(replaced);
-    this.addItems(pieces);
+    this.swapItems(replaced, pieces);
     this.undoStack.push({ items: pieces, added: true, cashDelta: refund, replaced });
     this.redoStack.length = 0;
     return { cashDelta: refund };
@@ -1527,11 +1566,14 @@ export class Airfield {
       const i = this.towerList.findIndex((x) => x.id === st.id);
       if (i >= 0) this.towerList[i] = { ...st };
     }
+    this.towersVersion++;
   }
 
   private undo(cash: number): BuildResult {
     const op = this.undoStack[this.undoStack.length - 1];
     if (!op) return { code: 'nothingToUndo' };
+    // Undoing an addition refunds it. Undoing a demolition re-adds it and takes the refund back.
+    if (-op.cashDelta < 0 && cash < op.cashDelta) return { code: 'insufficientFunds', args: { cost: op.cashDelta } };
     // An upgrade changes a tower in place and has no items, so it only swaps the level back.
     if (op.items.length === 0 && op.towerSwaps) {
       this.undoStack.pop();
@@ -1539,13 +1581,12 @@ export class Airfield {
       this.redoStack.push(op);
       return { cashDelta: -op.cashDelta };
     }
-    // Undoing an addition refunds it. Undoing a demolition re-adds it and takes the refund back.
-    if (-op.cashDelta < 0 && cash < op.cashDelta) return { code: 'insufficientFunds', args: { cost: op.cashDelta } };
     this.undoStack.pop();
     if (op.swaps) this.applySwaps(op.swaps.map((w) => w.before));
-    if (op.added) this.removeItems(op.items);
-    else this.addItems(op.items);
-    if (op.replaced) this.addItems(op.replaced);
+    const remove = op.added ? op.items : [];
+    const add = [...(op.added ? [] : op.items), ...(op.replaced ?? [])];
+    this.swapItems(remove, add);
+    if (op.swaps && op.swaps.length > 0 && remove.length === 0 && add.length === 0) this.refresh();
     this.redoStack.push(op);
     return { cashDelta: -op.cashDelta };
   }
@@ -1553,18 +1594,19 @@ export class Airfield {
   private redo(cash: number): BuildResult {
     const op = this.redoStack[this.redoStack.length - 1];
     if (!op) return { code: 'nothingToRedo' };
+    if (op.cashDelta < 0 && cash < -op.cashDelta) return { code: 'insufficientFunds', args: { cost: -op.cashDelta } };
     if (op.items.length === 0 && op.towerSwaps) {
       this.redoStack.pop();
       this.applyTowerSwaps(op.towerSwaps.map((w) => w.after));
       this.undoStack.push(op);
       return { cashDelta: op.cashDelta };
     }
-    if (op.cashDelta < 0 && cash < -op.cashDelta) return { code: 'insufficientFunds', args: { cost: -op.cashDelta } };
     this.redoStack.pop();
     if (op.swaps) this.applySwaps(op.swaps.map((w) => w.after));
-    if (op.replaced) this.removeItems(op.replaced);
-    if (op.added) this.addItems(op.items);
-    else this.removeItems(op.items);
+    const remove = [...(op.replaced ?? []), ...(op.added ? [] : op.items)];
+    const add = op.added ? op.items : [];
+    this.swapItems(remove, add);
+    if (op.swaps && op.swaps.length > 0 && remove.length === 0 && add.length === 0) this.refresh();
     this.undoStack.push(op);
     return { cashDelta: op.cashDelta };
   }
