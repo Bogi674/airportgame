@@ -615,20 +615,29 @@ export class TaxiNetwork {
         // Direction of travel toward the runway: arrive at `node`.
         const dir = this.adjDir[p] === 1 ? -1 : 1;
         if (dir === -1 && this.edgeOneWay[e] === 1) continue;
-        // A taxiway that meets the runway twice has a holding point per entry: take the nearest one.
-        let holdAt: (typeof af.holding)[number] | undefined;
-        let holdBest = Infinity;
+        // Match the holding point on the same side of the runway as edge e; fall back to nearest overall.
+        const other = this.edgeFrom[e] === node ? this.edgeTo[e] : this.edgeFrom[e];
+        const vx = this.nodeX[other] - en.x;
+        const vy = this.nodeY[other] - en.y;
+        let sideAt: (typeof af.holding)[number] | undefined;
+        let sideBest = Infinity;
+        let anyAt: (typeof af.holding)[number] | undefined;
+        let anyBest = Infinity;
         for (const h of af.holding) {
           if (h.runwayId !== en.runwayId || h.taxiwayId !== en.taxiwayId) continue;
           const d = Math.hypot(h.x - en.x, h.y - en.y);
-          if (d < holdBest) {
-            holdBest = d;
-            holdAt = h;
+          if (d < anyBest) {
+            anyBest = d;
+            anyAt = h;
+          }
+          if ((h.x - en.x) * vx + (h.y - en.y) * vy > 0 && d < sideBest) {
+            sideBest = d;
+            sideAt = h;
           }
         }
+        const holdAt = sideAt ?? anyAt;
         const holdD = holdAt ? Math.hypot(holdAt.x - en.x, holdAt.y - en.y) : 0;
         this.holds.push({ entryIdx: i, node, edge: e, dir, dist: Math.max(0, this.edgeLen[e] - holdD), holdDist: holdD });
-        break;
       }
     });
 
@@ -800,7 +809,7 @@ export class TaxiNetwork {
    * too narrow and too weak edges, and never crossing a runway. Writes edges and directions into the
    * output arrays and returns the number of edges, or -1 when there is no route.
    */
-  route(from: number, to: number, code: CodeLetter, maxAcr: number, surfaceMask: number, outEdge: Int32Array, outDir: Int8Array, maxLen: number): number {
+  route(from: number, to: number, code: CodeLetter, maxAcr: number, surfaceMask: number, outEdge: Int32Array, outDir: Int8Array, maxLen: number, maxAcrRigid = maxAcr): number {
     if (from === to) return 0;
     const codeIdx = codeIndex(code);
     this.g.fill(Infinity);
@@ -828,7 +837,8 @@ export class TaxiNetwork {
         if (this.edgeClosed[e] === 1) continue;
         if (this.edgeOneWay[e] === 1 && dir === -1) continue;
         if (this.edgeMaxCode[e] < codeIdx) continue;
-        if (this.edgePcr[e] * 1.1 < maxAcr) continue;
+        const reqAcr = this.edgeSurface[e] === SURFACE_INDEX.concrete ? maxAcrRigid : maxAcr;
+        if (this.edgePcr[e] * 1.1 < reqAcr) continue;
         if (((surfaceMask >> this.edgeSurface[e]) & 1) === 0) continue;
         const m = dir === 1 ? this.edgeTo[e] : this.edgeFrom[e];
         if (this.closed[m] === 1) continue;

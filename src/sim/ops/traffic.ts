@@ -1,5 +1,5 @@
-import { AIRCRAFT, RUNWAY_OCCUPANCY, wakeSeparationSec, WAKE_ORDER, type AircraftSpec } from '@data/aircraft';
-import { ACCEPT_GA, CODES, compassVector, STAND_SIZES_ORDER, type AirfieldPayload, type CodeLetter, type FlightCategory, type Runway, type Stand } from '@shared/airfield';
+import { acr, AIRCRAFT, RUNWAY_OCCUPANCY, wakeSeparationSec, WAKE_ORDER, type AircraftSpec } from '@data/aircraft';
+import { ACCEPT_GA, codeIndex, CODES, compassVector, STAND_SIZES_ORDER, type AirfieldPayload, type CodeLetter, type FlightCategory, type Runway, type Stand } from '@shared/airfield';
 import { SnapHeader, type SnapshotViews } from '@shared/snapshot';
 import { SEASONS, WIND_BINS, windBand, type Climate } from '@shared/site';
 import { atan2Det, cosLut, PI, sinLut, TWO_PI } from '@shared/trig';
@@ -109,11 +109,8 @@ const MAX_TAN_HALF = sinLut((85 * PI) / 180) / cosLut((85 * PI) / 180);
 /** Flight category of traffic without a flight record, such as test traffic: GA types count as GA. */
 const CAT_OF: FlightCategory[] = AIRCRAFT.map((a) => (a.role === 'ga' ? 'ga' : 'commercial'));
 const WAKE_OF = AIRCRAFT.map((a) => WAKE_ORDER.indexOf(a.derivedForReading.wake));
-const ACR_OF = AIRCRAFT.map((a) => {
-  const gear = a.weights.mtowKg < 7000 ? 1 : a.weights.mtowKg < 100000 ? 0.8 : a.weights.mtowKg < 280000 ? 0.65 : 0.55;
-  const wheels = a.weights.mtowKg < 7000 ? 2 : a.weights.mtowKg < 100000 ? 4 : a.weights.mtowKg < 280000 ? 8 : 12;
-  return ((a.weights.mtowKg / 1000) * gear) / Math.sqrt(wheels) * 1.1;
-});
+const ACR_FLEX = AIRCRAFT.map((a) => acr(a, 'asphalt'));
+const ACR_RIGID = AIRCRAFT.map((a) => acr(a, 'concrete'));
 
 const turnWrap = (a: number): number => {
   let d = a;
@@ -497,7 +494,7 @@ export class Traffic {
           entry = idx;
         }
       });
-      const n = entry < 0 ? -1 : this.net.route(this.net.entryNode[entry], this.net.standNode[sIdx], CODES_OF[this.type[i]], ACR_OF[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+      const n = entry < 0 ? -1 : this.net.route(this.net.entryNode[entry], this.net.standNode[sIdx], CODES_OF[this.type[i]], ACR_FLEX[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[this.type[i]]);
       if (n < 0) {
         this.removeAircraft(i, 'lost');
         return;
@@ -536,7 +533,7 @@ export class Traffic {
       this.removeAircraft(i, 'lost');
       return;
     }
-    const n = this.net.route(from, goal, CODES_OF[this.type[i]], ACR_OF[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+    const n = this.net.route(from, goal, CODES_OF[this.type[i]], ACR_FLEX[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[this.type[i]]);
     if (n < 0) {
       this.removeAircraft(i, 'lost');
       return;
@@ -653,7 +650,7 @@ export class Traffic {
     if (goal < 0) return false;
     let n = 0;
     if (end !== goal) {
-      n = net.route(end, goal, CODES_OF[this.type[i]], ACR_OF[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE - 1);
+      n = net.route(end, goal, CODES_OF[this.type[i]], ACR_FLEX[this.type[i]], MASKS[this.type[i]], this.tmpEdge, this.tmpDir, MAX_ROUTE - 1, ACR_RIGID[this.type[i]]);
       if (n < 0) return false;
     }
     const base = i * MAX_ROUTE;
@@ -1021,7 +1018,7 @@ export class Traffic {
     for (let s = 0; s < this.af.stands.length; s++) {
       if (this.net.standNode[s] < 0 || !this.standFits(t, s) || !this.standAllows(t, s, f)) continue;
       if (f >= 0 && this.fStand[f] >= 0 && this.af.stands[s].id !== this.fStand[f]) continue;
-      if (this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE) >= 0) return true;
+      if (this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]) >= 0) return true;
     }
     return false;
   }
@@ -1032,7 +1029,7 @@ export class Traffic {
       // A flight with a stand set waits for that stand and never takes another one (T41 R22).
       const s = this.standIndexOf(this.fStand[f]);
       if (s >= 0 && this.standOwner[s] === -1 && this.net.standNode[s] >= 0 && this.standFits(t, s) && this.standAllows(t, s, f)) {
-        const n = this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+        const n = this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]);
         if (n >= 0) return s;
       }
       return -1;
@@ -1046,7 +1043,7 @@ export class Traffic {
       // Own size first, then the next larger (user, 2026-11-17). standFits already bars smaller sizes.
       const score = sizeGap(this.af.stands[s].size, AIRCRAFT[t]) * 100 + s * 0.01;
       if (score >= bestScore) continue;
-      const n = this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+      const n = this.net.route(fromNode, this.net.standNode[s], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]);
       if (n < 0) continue;
       bestScore = score;
       best = s;
@@ -1323,7 +1320,7 @@ export class Traffic {
       return;
     }
     // Route from the exit to the chosen stand.
-    const n = this.net.route(this.net.entryNode[chosen], this.net.standNode[stand], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+    const n = this.net.route(this.net.entryNode[chosen], this.net.standNode[stand], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]);
     for (let k = 0; k < n; k++) {
       this.routeEdge[ac * MAX_ROUTE + k] = this.tmpEdge[k];
       this.routeDir[ac * MAX_ROUTE + k] = this.tmpDir[k];
@@ -1580,13 +1577,13 @@ export class Traffic {
       const s = dir === 1 ? along : rw.lengthM - along;
       if (s <= this.rwyExitS[i] + 1 || s >= bestS) continue;
       if (this.exitQueued(idx) || this.entryDeparting[idx] > 0) continue;
-      if (this.net.route(this.net.entryNode[idx], this.net.standNode[sIdx], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE) < 0) continue;
+      if (this.net.route(this.net.entryNode[idx], this.net.standNode[sIdx], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]) < 0) continue;
       best = idx;
       bestS = s;
     }
     if (best < 0) return false;
     // Routed again because the search loop leaves the last candidate's route in the buffers.
-    const n = this.net.route(this.net.entryNode[best], this.net.standNode[sIdx], CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+    const n = this.net.route(this.net.entryNode[best], this.net.standNode[sIdx], CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]);
     for (let k = 0; k < n; k++) {
       this.routeEdge[i * MAX_ROUTE + k] = this.tmpEdge[k];
       this.routeDir[i * MAX_ROUTE + k] = this.tmpDir[k];
@@ -1779,6 +1776,12 @@ export class Traffic {
     // Brake for the goal.
     const toGoal = Math.max(0, goal - this.dist[i]);
     let allowed = Math.min(vmax, Math.sqrt(2 * TAXI_DECEL * Math.max(0, toGoal - 0.1)));
+    if (st === AcState.TaxiOut && !last && idx === this.routeLen[i] - 2) {
+      const nextE = this.routeEdge[base + idx + 1];
+      const holdOnLast = Math.max(0, net.edgeLen[nextE] - this.holdDistFor(i));
+      const distToHold = (len - this.dist[i]) + holdOnLast;
+      allowed = Math.min(allowed, Math.sqrt(2 * TAXI_DECEL * Math.max(0, distToHold - 0.1)));
+    }
     // Keep a gap to the aircraft ahead.
     const gap = this.leaderLimit(i, e, dir, idx, last);
     if (gap < allowed) allowed = gap;
@@ -1860,8 +1863,14 @@ export class Traffic {
   private holdDistFor(i: number): number {
     const idx = this.entryIdx[i];
     const half = AIRCRAFT[this.type[i]].dimensions.lengthM * 0.5;
-    for (const h of this.net.holds) if (h.entryIdx === idx) return h.holdDist + half;
-    return 60 + half;
+    const lastEdge = this.routeLen[i] > 0 ? this.routeEdge[i * MAX_ROUTE + this.routeLen[i] - 1] : -1;
+    let fallback: number | undefined;
+    for (const h of this.net.holds) {
+      if (h.entryIdx !== idx) continue;
+      if (h.edge === lastEdge) return h.holdDist + half;
+      if (fallback === undefined) fallback = h.holdDist;
+    }
+    return (fallback ?? 60) + half;
   }
 
   private checkArrivedAtEnd(i: number, len: number, goal: number): void {
@@ -2176,7 +2185,7 @@ export class Traffic {
     const lastE = this.routeEdge[base + this.routeLen[i] - 1];
     const goal = this.routeDir[base + this.routeLen[i] - 1] === 1 ? this.net.edgeTo[lastE] : this.net.edgeFrom[lastE];
     const t = this.type[i];
-    const m = this.net.route(this.net.edgeFrom[arc], goal, CODES_OF[t], ACR_OF[t], MASKS[t], this.tailEdge, this.tailDir, MAX_ROUTE);
+    const m = this.net.route(this.net.edgeFrom[arc], goal, CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tailEdge, this.tailDir, MAX_ROUTE, ACR_RIGID[t]);
     if (m < 0 || k - base + 1 + m > MAX_ROUTE) return false;
     this.routeEdge[k] = arc;
     this.routeDir[k] = -1;
@@ -2394,7 +2403,7 @@ export class Traffic {
           softFail = softFail || 'crosswind';
           continue;
         }
-        const n = this.net.route(from, h.node, CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE);
+        const n = this.net.route(from, h.node, CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]);
         if (n < 0) {
           softFail = 'noRouteOut';
           continue;
@@ -2437,7 +2446,7 @@ export class Traffic {
       this.depRetryAt[i] = this.tick + RETRY_TICKS;
       return;
     }
-    let bestN = this.forkPushback(s, this.net.route(from, hold.node, CODES_OF[t], ACR_OF[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE), hold.node, t);
+    let bestN = this.forkPushback(s, this.net.route(from, hold.node, CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tmpEdge, this.tmpDir, MAX_ROUTE, ACR_RIGID[t]), hold.node, t);
     // A pass through stand is left forward (T72): the aircraft first drives the rest of its lead in, from
     // its stop bar to the stand point, and then the lead out.
     const forward = bestN > 0 && bestN < MAX_ROUTE && this.net.edgeKind[this.tmpEdge[0]] === EdgeKind.StandLeadOut;
@@ -2505,7 +2514,7 @@ export class Traffic {
     if (pref === 'auto' && this.forkStretchBusy(s, away) && !this.forkStretchBusy(s, 1 - away)) side = 1 - away;
     const arc = net.forkEdge[s * 2 + side];
     if (arc < 0) return n;
-    const m = net.route(net.edgeFrom[arc], goal, CODES_OF[t], ACR_OF[t], MASKS[t], this.tailEdge, this.tailDir, MAX_ROUTE);
+    const m = net.route(net.edgeFrom[arc], goal, CODES_OF[t], ACR_FLEX[t], MASKS[t], this.tailEdge, this.tailDir, MAX_ROUTE, ACR_RIGID[t]);
     if (m < 0 || m + 2 > MAX_ROUTE) return n;
     this.tmpEdge[1] = arc;
     this.tmpDir[1] = -1;
@@ -2842,13 +2851,16 @@ export class Traffic {
     let best = -1;
     let bestDir = 0;
     let bestDot = 0;
+    const acCodeIdx = codeIndex(CODES_OF[this.type[i]]);
     for (let p = net.adjStart[start]; p < net.adjStart[start + 1]; p++) {
       const f = net.adjEdge[p];
       if (f === e0 || !isTaxiEdge(net.edgeKind[f])) continue;
+      if (net.edgeClosed[f] === 1 || net.edgeMaxCode[f] < acCodeIdx) continue;
       // Driven forward it must lead into `start`.
       const dir = net.edgeTo[f] === start ? 1 : -1;
       if (dir === -1 && net.edgeOneWay[f] === 1) continue;
       const other = dir === 1 ? net.edgeFrom[f] : net.edgeTo[f];
+      if (net.nodeOnRunway[other] === 1) continue;
       const ox = net.nodeX[other] - net.nodeX[start];
       const oy = net.nodeY[other] - net.nodeY[start];
       const dot = (ox * bx + oy * by) / (Math.sqrt((ox * ox + oy * oy) * (bx * bx + by * by)) || 1);
@@ -3052,6 +3064,7 @@ export class Traffic {
   }
 
   private detectDeadlocks(): void {
+    const maxHops = this.count;
     for (let k = 0; k < this.count; k++) {
       const i = this.activeList[k];
       if (this.waitingFor[i] < 0) continue;
@@ -3061,17 +3074,24 @@ export class Traffic {
         continue;
       }
       let steps = 0;
-      while (j >= 0 && steps < 10 && j !== i) {
+      while (j >= 0 && steps < maxHops && j !== i) {
         j = this.waitingFor[j];
         steps++;
       }
       if (j === i) {
+        // Mark the whole cycle for the debug overlay before startTow/releaseAll clears waitingFor.
+        let w = i;
+        for (let n = 0; n < maxHops && w >= 0; n++) {
+          this.deadlockUntil[w] = this.tick + 600;
+          w = this.waitingFor[w];
+          if (w === i) break;
+        }
         // A wait cycle: the lowest priority aircraft in it, preferring departures, drops its
         // reservations and holds back for a while so the others can pass.
         let victim = i;
         let score = -1;
         let m = i;
-        for (let n = 0; n < 10; n++) {
+        for (let n = 0; n < maxHops; n++) {
           const st = this.state[m];
           // An aircraft with no claim stands where it has no right to be, so it gives way first.
           const sc = (st === AcState.TaxiOut || st === AcState.Pushback ? 1000 : 0) + (this.claimTo[m] < 0 ? 2000 : 0) + m;
@@ -3086,15 +3106,15 @@ export class Traffic {
         // that stretch (T87); anywhere else letting go of its reservations is enough.
         let towed = false;
         let m2 = this.waitingFor[victim];
-        for (let n = 0; n < 10 && m2 >= 0 && m2 !== victim && !towed; n++) {
+        for (let n = 0; n < maxHops && m2 >= 0 && m2 !== victim && !towed; n++) {
           towed = this.startTow(victim, m2);
           m2 = this.waitingFor[m2];
         }
         // The victim cannot back off (an arrival whose route starts on the runway): another member that can is towed instead (T91).
         let c = this.waitingFor[victim];
-        for (let n = 0; n < 10 && c >= 0 && c !== victim && !towed; n++) {
+        for (let n = 0; n < maxHops && c >= 0 && c !== victim && !towed; n++) {
           let o = this.waitingFor[c];
-          for (let q = 0; q < 10 && o >= 0 && o !== c && !towed; q++) {
+          for (let q = 0; q < maxHops && o >= 0 && o !== c && !towed; q++) {
             towed = this.startTow(c, o);
             o = this.waitingFor[o];
           }
@@ -3105,15 +3125,7 @@ export class Traffic {
           this.yieldUntil[victim] = this.tick + 400;
         }
         this.deadlocks++;
-        // Mark the whole cycle for the debug overlay.
-        let w = i;
-        for (let n = 0; n < 10 && w >= 0; n++) {
-          this.deadlockUntil[w] = this.tick + 600;
-          w = this.waitingFor[w];
-          if (w === i) break;
-        }
         this.emit('deadlock');
-        return;
       }
     }
     // Aircraft stuck for a long time behind a closed loop of followers are also nudged.
