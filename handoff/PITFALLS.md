@@ -13,7 +13,7 @@ Mistakes that already cost time on this project. Read before writing code.
 
 ## Determinism
 
-7. **`Math.sin`, `Math.cos` and `Math.atan2` differ between engines.** In sim code use `sinLut`, `cosLut`, `atan2Det` from `src/shared/trig.ts`. Pure render code may use `Math`. `compassVector` in `src/shared/airfield.ts` uses `Math.sin`; it is tolerated in existing sim code for headings in whole degrees, but do not spread it into new state math.
+7. **`Math.sin`, `Math.cos` and `Math.atan2` differ between engines.** In `src/sim` and `src/shared` code use `sinLut`, `cosLut`, `atan2Det` from `src/shared/trig.ts` (enforced by `rules-check.mjs` and ESLint). Pure render code may use `Math`.
 8. **Map and Set iteration** follows insertion order, which is fine only when insertion order is itself deterministic. Sort by id when in doubt.
 9. **`structuredClone`** is fine in commands, never in a tick loop (allocation).
 
