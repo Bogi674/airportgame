@@ -175,7 +175,6 @@ export class Traffic {
   readonly reqTick = new Int32Array(MAX_AIRCRAFT);
   /** Priority class of the open request: 0 arrival on its first edge, 1 other arrival, 2 departure or other, 3 push back. Lower wins. */
   readonly reqClass = new Uint8Array(MAX_AIRCRAFT);
-  readonly ignoreLocks = new Int32Array(MAX_AIRCRAFT);
   readonly yieldUntil = new Int32Array(MAX_AIRCRAFT);
   /** Until this tick the aircraft shows in the deadlock overlay. Not saved, it only feeds the overlay. */
   private readonly deadlockUntil = new Int32Array(MAX_AIRCRAFT);
@@ -203,6 +202,7 @@ export class Traffic {
   readonly goalY = new Float64Array(MAX_AIRCRAFT);
   count = 0;
   private readonly activeList = new Int32Array(MAX_AIRCRAFT);
+  private readonly stepList = new Int32Array(MAX_AIRCRAFT);
 
   // Flights
   readonly fState = new Uint8Array(MAX_FLIGHTS);
@@ -432,7 +432,12 @@ export class Traffic {
     this.entryDeparting = new Int32Array(af.entries.length);
     this.entryCounted.fill(0);
     this.resetOwnership();
-    for (let k = 0; k < this.count; k++) this.replan(this.activeList[k]);
+    const n = this.count;
+    for (let k = 0; k < n; k++) this.stepList[k] = this.activeList[k];
+    for (let k = 0; k < n; k++) {
+      const i = this.stepList[k];
+      if (this.active[i] === 1) this.replan(i);
+    }
     this.rebuildActive();
     this.reclaimAll();
   }
@@ -504,6 +509,8 @@ export class Traffic {
       this.routeLen[i] = n;
       this.routeIdx[i] = 0;
       this.entryIdx[i] = entry;
+      this.entryInbound[entry]++;
+      this.entryCounted[i] = 1;
       this.standOwner[sIdx] = i;
       return;
     }
@@ -512,7 +519,17 @@ export class Traffic {
       this.state[i] = this.towState[i];
       this.towIdx[i] = -1;
     }
-    if (this.placeOnNetwork(i)) return;
+    const curSt = this.state[i];
+    if (curSt === AcState.Pushback || curSt === AcState.TaxiOut || curSt === AcState.Holding || curSt === AcState.LineUp) {
+      if (this.rwyIdx[i] < 0 || this.rwyIdx[i] >= this.af.runways.length) {
+        this.removeAircraft(i, 'lost');
+        return;
+      }
+    }
+    if (this.placeOnNetwork(i)) {
+      this.restoreEntryCount(i);
+      return;
+    }
     const from = this.nearestNode(this.x[i], this.y[i]);
     const goal = this.goalNode(i);
     if (from < 0 || goal < 0) {
@@ -534,19 +551,61 @@ export class Traffic {
     this.speed[i] = 0;
     if (st === AcState.Holding || st === AcState.LineUp || st === AcState.Pushback) this.state[i] = AcState.TaxiOut;
     this.afterReplan(i);
+    this.restoreEntryCount(i);
+  }
+
+  /** Restores entryInbound/entryDeparting and entryCounted after setAirfield resets them. */
+  private restoreEntryCount(i: number): void {
+    if (this.active[i] !== 1 || this.entryCounted[i] !== 0) return;
+    const st = this.state[i];
+    if (st === AcState.TaxiIn) {
+      if (this.routeIdx[i] === 0 && this.routeLen[i] > 0) {
+        const e0 = this.routeEdge[i * MAX_ROUTE];
+        const startNode = this.routeDir[i * MAX_ROUTE] === 1 ? this.net.edgeFrom[e0] : this.net.edgeTo[e0];
+        for (let e = 0; e < this.af.entries.length; e++) {
+          if (this.net.entryNode[e] === startNode) {
+            this.entryIdx[i] = e;
+            this.entryInbound[e]++;
+            this.entryCounted[i] = 1;
+            break;
+          }
+        }
+      }
+    } else if (st === AcState.Pushback || st === AcState.TaxiOut || st === AcState.Holding || st === AcState.LineUp) {
+      if (this.entryIdx[i] >= 0 && this.entryIdx[i] < this.entryDeparting.length) {
+        this.entryDeparting[this.entryIdx[i]]++;
+        this.entryCounted[i] = 2;
+      }
+    }
   }
 
   /** A departure finds the entry it was heading for again and lets go of the stand it has left. */
   private afterReplan(i: number): void {
-    if (this.state[i] === AcState.TaxiOut) {
+    const st = this.state[i];
+    if (st === AcState.TaxiOut || st === AcState.Pushback) {
+      if (this.rwyIdx[i] < 0 || this.rwyIdx[i] >= this.af.runways.length) {
+        this.removeAircraft(i, 'lost');
+        return;
+      }
+      const rwId = this.af.runways[this.rwyIdx[i]].id;
       // Entry indexes change with the airfield, so find the entry this aircraft was heading for again.
       this.entryIdx[i] = -1;
       for (let e = 0; e < this.af.entries.length; e++) {
-        if (Math.hypot(this.af.entries[e].x - this.goalX[i], this.af.entries[e].y - this.goalY[i]) < 15) this.entryIdx[i] = e;
+        const en = this.af.entries[e];
+        if (en.runwayId === rwId && Math.hypot(en.x - this.goalX[i], en.y - this.goalY[i]) < 15) {
+          this.entryIdx[i] = e;
+          break;
+        }
       }
-      const sIdx = this.af.stands.findIndex((x) => x.id === this.standId[i]);
-      if (sIdx >= 0 && this.standOwner[sIdx] === i) this.standOwner[sIdx] = -1;
-      this.standId[i] = -1;
+      if (this.entryIdx[i] < 0) {
+        this.removeAircraft(i, 'lost');
+        return;
+      }
+      if (st === AcState.TaxiOut) {
+        const sIdx = this.af.stands.findIndex((x) => x.id === this.standId[i]);
+        if (sIdx >= 0 && this.standOwner[sIdx] === i) this.standOwner[sIdx] = -1;
+        this.standId[i] = -1;
+      }
     }
   }
 
@@ -608,7 +667,7 @@ export class Traffic {
     this.routeIdx[i] = 0;
     this.dist[i] = bestDir === 1 ? bestC : net.edgeLen[bestE] - bestC;
     if (st === AcState.Holding || st === AcState.LineUp || (st === AcState.Pushback && isTaxiEdge(net.edgeKind[bestE]))) this.state[i] = AcState.TaxiOut;
-    if (this.state[i] === AcState.TaxiOut) this.afterReplan(i);
+    this.afterReplan(i);
     return true;
   }
 
@@ -1259,6 +1318,7 @@ export class Traffic {
     }
     const ac = this.allocAircraft();
     if (ac < 0) {
+      if (slot >= 0 && slot < this.rsvCat.length) this.rsvCat[slot] = -1;
       this.delay(f, 'noAircraftSlot');
       return;
     }
@@ -1327,7 +1387,6 @@ export class Traffic {
         this.nextAcq[i] = -1;
         this.waitingFor[i] = -1;
         this.reqNode[i] = -1;
-        this.ignoreLocks[i] = 0;
         this.yieldUntil[i] = 0;
         this.stuckTicks[i] = 0;
         this.rwySlot[i] = -1;
@@ -1349,6 +1408,8 @@ export class Traffic {
   private removeAircraft(i: number, why: string): void {
     this.uncount(i);
     this.releaseAll(i);
+    if (this.rwySlot[i] >= 0 && this.rwySlot[i] < this.rsvCat.length) this.rsvCat[this.rwySlot[i]] = -1;
+    this.rwySlot[i] = -1;
     const f = this.flight[i];
     if (f >= 0) {
       this.fState[f] = FlState.Done;
@@ -1414,8 +1475,10 @@ export class Traffic {
   // hot
   update(tick: number): void {
     this.tick = tick;
-    for (let k = 0; k < this.count; k++) {
-      const i = this.activeList[k];
+    const n = this.count;
+    for (let k = 0; k < n; k++) this.stepList[k] = this.activeList[k];
+    for (let k = 0; k < n; k++) {
+      const i = this.stepList[k];
       if (this.active[i] === 0) continue;
       switch (this.state[i]) {
         case AcState.Approach:
@@ -1734,12 +1797,11 @@ export class Traffic {
     this.dist[i] += this.speed[i] * DT;
     if (this.speed[i] < 0.05) this.stuckTicks[i]++;
     else this.stuckTicks[i] = 0;
-    if (this.ignoreLocks[i] > 0) this.ignoreLocks[i]--;
 
     if (!last && this.dist[i] >= len - 0.35) {
       // Cross into the next edge only once the junction is reserved.
       const nextE = this.routeEdge[base + idx + 1];
-      if (this.nextAcq[i] === nextE || this.ignoreLocks[i] > 0) {
+      if (this.nextAcq[i] === nextE) {
         this.nextAcq[i] = -1;
         this.routeIdx[i] = idx + 1;
         if (st === AcState.TaxiIn && this.entryCounted[i] === 1) this.uncount(i);
@@ -1858,16 +1920,13 @@ export class Traffic {
    */
   private entryBlocker(i: number, node: number, nextE: number): number {
     const net = this.net;
-    const ignore = this.ignoreLocks[i] > 0;
     const owner = this.nodeOwner[node];
-    if (owner !== -1 && owner !== i && !ignore) return owner;
-    if (!ignore) {
-      const j = this.conflictHolder(i, node, nextE);
-      if (j >= 0) return j;
-    }
+    if (owner !== -1 && owner !== i) return owner;
+    const conflict = this.conflictHolder(i, node, nextE);
+    if (conflict >= 0) return conflict;
     // Two way pavement ahead is claimed as a whole run, up to where the route leaves it (T87).
     const k0 = this.routeIdx[i] + 1;
-    if (!ignore && net.edgeBlock[nextE] >= 0 && !this.inClaim(i, k0)) {
+    if (net.edgeBlock[nextE] >= 0 && !this.inClaim(i, k0)) {
       const j = this.claimBlocker(i, k0, this.runEnd(i, k0));
       if (j >= 0) return j;
     }
@@ -1933,12 +1992,10 @@ export class Traffic {
       if (b >= 0) this.waitingFor[i] = b;
       return false;
     }
-    if (this.ignoreLocks[i] <= 0) {
-      const p = this.priorityHolder(i, node);
-      if (p >= 0) {
-        this.waitingFor[i] = p;
-        return false;
-      }
+    const p = this.priorityHolder(i, node);
+    if (p >= 0) {
+      this.waitingFor[i] = p;
+      return false;
     }
     const k0 = this.routeIdx[i] + 1;
     if (net.edgeBlock[nextE] >= 0 && !this.inClaim(i, k0)) this.grantClaim(i, k0, this.runEnd(i, k0));
@@ -2468,7 +2525,10 @@ export class Traffic {
 
   private tryClearDeparture(i: number): void {
     const r = this.rwyIdx[i];
-    if (r < 0) return;
+    if (r < 0 || r >= this.af.runways.length || this.entryIdx[i] < 0 || this.entryIdx[i] >= this.af.entries.length) {
+      this.removeAircraft(i, 'lost');
+      return;
+    }
     const t = this.type[i];
     const a = AIRCRAFT[t];
     const rw = this.af.runways[r];
@@ -2490,6 +2550,10 @@ export class Traffic {
   private beginTakeoff(i: number): void {
     const en = this.af.entries[this.entryIdx[i]];
     const rw = this.af.runways[this.rwyIdx[i]];
+    if (!en || !rw) {
+      this.removeAircraft(i, 'lost');
+      return;
+    }
     const along = Math.hypot(en.x - rw.x1, en.y - rw.y1);
     const dir = this.rwyDir[i];
     this.rwyS[i] = dir === 1 ? along : rw.lengthM - along;
@@ -2990,7 +3054,7 @@ export class Traffic {
   private detectDeadlocks(): void {
     for (let k = 0; k < this.count; k++) {
       const i = this.activeList[k];
-      if (this.waitingFor[i] < 0 || this.ignoreLocks[i] > 0) continue;
+      if (this.waitingFor[i] < 0) continue;
       let j = this.waitingFor[i];
       if (j === i) {
         this.waitingFor[i] = -1;
@@ -3055,7 +3119,7 @@ export class Traffic {
     // Aircraft stuck for a long time behind a closed loop of followers are also nudged.
     for (let k = 0; k < this.count; k++) {
       const i = this.activeList[k];
-      if (this.stuckTicks[i] > 9000 && this.ignoreLocks[i] <= 0 && this.state[i] !== AcState.TowBack) {
+      if (this.stuckTicks[i] > 9000 && this.state[i] !== AcState.TowBack) {
         this.releaseAll(i);
         this.yieldUntil[i] = this.tick + 400;
         this.deadlocks++;
@@ -3078,7 +3142,7 @@ export class Traffic {
       heading: this.heading, speed: this.speed, dist: this.dist, routeLen: this.routeLen, routeIdx: this.routeIdx,
       routeEdge: this.routeEdge, routeDir: this.routeDir, heldNode: this.heldNode, claimFrom: this.claimFrom, claimTo: this.claimTo,
       oppWait: this.oppWait, towIdx: this.towIdx, towClearM: this.towClearM, towState: this.towState, nextAcq: this.nextAcq, waitingFor: this.waitingFor, reqNode: this.reqNode, reqTick: this.reqTick, reqClass: this.reqClass,
-      ignoreLocks: this.ignoreLocks, yieldUntil: this.yieldUntil,
+      yieldUntil: this.yieldUntil,
       standId: this.standId, rwyIdx: this.rwyIdx, rwyDir: this.rwyDir, rwyS: this.rwyS, rwyExitS: this.rwyExitS, rwyBack: this.rwyBack, rwySlot: this.rwySlot,
       entryIdx: this.entryIdx, timer: this.timer, stuckTicks: this.stuckTicks, goalX: this.goalX, goalY: this.goalY,
       entryCounted: this.entryCounted, fState: this.fState, fType: this.fType, fLivery: this.fLivery, fEta: this.fEta,
