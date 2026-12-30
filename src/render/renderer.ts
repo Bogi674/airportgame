@@ -12,7 +12,8 @@ const STAND_BADGE_PX = 9;
 const BADGE_RED = '#ff3b30';
 const BADGE_AMBER = '#ffb020';
 import type { Ghost, GhostShape, MarkerShape } from '@shared/ghost';
-import { TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
+import { minuteOfDay, TERMINAL_CELL_M, type TerminalGrid } from '@shared/business';
+import { nightStrength, paintNightTint } from './nightTint';
 import type { ConstructionGrid } from '@shared/constructionGrid';
 import { OVERLAY_MAX, type OverlayData, type OverlayKind } from '@shared/overlay';
 import type { WalkGraphView } from '@shared/protocol';
@@ -551,6 +552,9 @@ export class Renderer {
 
     if (!this.site) return;
     this.drawChunks(z * c, z * s, -z * s, z * c, e, f);
+    // The night tint covers the ground and the built airfield only. Overlays, highlights and the ghost stay
+    // in their day colors so they read the same at any hour, and aircraft, vehicles and people stay lit.
+    if (curr) paintNightTint(ctx, nightStrength(minuteOfDay(curr.header[SnapHeader.Tick])), this.canvas.width, this.canvas.height);
     if (this.overlay) {
       this.overlay.draw(ctx, { a: z * c, b: z * s, c: -z * s, d: z * c, e, f }, cam.zoom, this.showParcels);
     }

@@ -22,7 +22,11 @@ export default defineConfig({
     ...(process.env.E2E_ALL
       ? [
           { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-          { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+          // WebKit on the CI runner renders in software and runs the same steps about three times slower than
+          // Chromium, so its tests get more time; the steps and the checks stay the same. It also fails a different
+          // handful of tests on every run, some by crashing, so it runs one worker at a time and retries a failed test
+          // up to twice (owner, 2026-12-30). A test that needs a retry is reported as flaky.
+          { name: 'webkit', use: { ...devices['Desktop Safari'] }, timeout: 90_000, expect: { timeout: 15_000 }, workers: 1, retries: 2 },
         ]
       : []),
   ],

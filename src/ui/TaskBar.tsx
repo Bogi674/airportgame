@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useGameStore, type Sheet } from './stores/gameStore';
 import { useToolStore } from './stores/toolStore';
 import { CATEGORIES, openCategory } from './BuildMenu';
@@ -13,6 +14,33 @@ export const NARROW_PX = 1360;
  * The active item is a mini primary button. A sheet opens from the left and hides the build flyout.
  */
 export function TaskBar() {
+  const bar = useRef<HTMLDivElement>(null);
+  // Labels also fold into tooltips whenever they do not fit, which the width rule alone misses at a raised UI
+  // scale or with a wider system font: measure with the labels shown and fold them only if the bar overflows.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const fit = (): void => {
+      el.classList.remove('compact');
+      el.classList.toggle('compact', el.scrollWidth > el.clientWidth + 1);
+    };
+    // Measured in the next frame, not inside the observer callback: folding the labels resizes the bar, and a
+    // resize inside the callback makes the browser report a ResizeObserver loop.
+    let frame = 0;
+    const later = (): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    fit();
+    const ro = new ResizeObserver(later);
+    ro.observe(el);
+    window.addEventListener('resize', later);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      window.removeEventListener('resize', later);
+    };
+  }, []);
   const tool = useToolStore();
   const g = useGameStore();
   const building = tool.tool !== 'select' && tool.tool !== 'demolish';
@@ -32,7 +60,7 @@ export function TaskBar() {
       g.setSheet(g.sheet === id ? null : id);
     });
   return (
-    <div class="pn taskbar z-task" data-testid="task-bar" role="toolbar" aria-label={t('task.label')}>
+    <div ref={bar} class="pn taskbar z-task" data-testid="task-bar" role="toolbar" aria-label={t('task.label')}>
       {item('select', 'select', 'task.select', mode === 'select', () => {
         leaveLand();
         g.setSheet(null);

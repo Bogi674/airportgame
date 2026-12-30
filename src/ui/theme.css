@@ -181,6 +181,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .taskbar button.tb.on, .taskbar button.tb.on:hover:not(:disabled) { background: var(--accent); color: #fff; box-shadow: var(--lip-btn); }
 .tb-sep { width: 1.5px; height: 24px; background: var(--line-soft); margin: 0 4px; flex: none; }
 @media (max-width: 1359px) { .taskbar .tb-l { display: none; } .taskbar button.tb { padding: 0 9px; } }
+.taskbar.compact .tb-l { display: none; }
+.taskbar.compact button.tb { padding: 0 9px; }
 
 /* Top bar (UI revision 6 section 5.3). */
 .topbar { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 7px; z-index: 7; white-space: nowrap; }
