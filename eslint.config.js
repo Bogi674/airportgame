@@ -28,6 +28,12 @@ export default tseslint.config(
         { object: 'Math', property: 'random', message: 'Use the seeded Rng.' },
         { object: 'Date', property: 'now', message: 'Use the tick counter.' },
         { object: 'performance', property: 'now', message: 'Use the tick counter.' },
+        { object: 'Math', property: 'sin', message: 'Use sinLut from @shared/trig.' },
+        { object: 'Math', property: 'cos', message: 'Use cosLut from @shared/trig.' },
+        { object: 'Math', property: 'tan', message: 'State affecting trigonometry uses lookup tables.' },
+        { object: 'Math', property: 'atan2', message: 'Use atan2Det from @shared/trig.' },
+        { object: 'Math', property: 'asin', message: 'State affecting trigonometry uses lookup tables.' },
+        { object: 'Math', property: 'acos', message: 'State affecting trigonometry uses lookup tables.' },
       ],
       'no-restricted-syntax': [
         'error',
@@ -45,21 +51,6 @@ export default tseslint.config(
             { group: ['@render/*', '@ui/*', '**/render/*', '**/ui/*', '**/worker/*'], message: 'Sim imports only shared and data.' },
           ],
         },
-      ],
-    },
-  },
-  {
-    // Trig used for state must go through shared/trig.ts.
-    files: ['src/sim/**/*.ts'],
-    rules: {
-      'no-restricted-properties': [
-        'error',
-        { object: 'Math', property: 'random', message: 'Use the seeded Rng.' },
-        { object: 'Date', property: 'now', message: 'Use the tick counter.' },
-        { object: 'performance', property: 'now', message: 'Use the tick counter.' },
-        { object: 'Math', property: 'sin', message: 'Use sinLut from @shared/trig.' },
-        { object: 'Math', property: 'cos', message: 'Use cosLut from @shared/trig.' },
-        { object: 'Math', property: 'atan2', message: 'State affecting trigonometry uses lookup tables.' },
       ],
     },
   },

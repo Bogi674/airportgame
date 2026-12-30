@@ -13,7 +13,7 @@ run() {
   echo "=== $name: $*"
   if "$@"; then results+=("PASS  $name"); else results+=("FAIL  $name"); fail=1; fi
 }
-run rules node scripts/rules-check.mjs
+run rules node scripts/rules-check.mjs --all
 run types npx tsc --noEmit -p .
 run lint npm run lint --silent
 run tests npm run test --silent

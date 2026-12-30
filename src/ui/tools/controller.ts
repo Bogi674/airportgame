@@ -3245,7 +3245,7 @@ export class ToolController {
       out.push({ k: 'zoneTag', x: c.x, y: c.y, text, zone, dx: t.x - o.x, dy: t.y - o.y });
     };
     side(pads.intake, pads.from, 0, tFormat('ghost.intake', { zone: tDynamic(`zone.${pads.from}`) }));
-    side(pads.exit, pads.to, over, tFormat('ghost.exit', { zone: tDynamic(`zone.${pads.to}`) }));
+    side(pads.exit, pads.to, over, tFormat('ghost.zoneExit', { zone: tDynamic(`zone.${pads.to}`) }));
     return out;
   }
 

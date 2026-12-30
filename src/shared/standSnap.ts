@@ -4,6 +4,7 @@ import { closestOnSegment, segmentIntersection, type Pt } from './geom';
 import { standHeading } from './apronPricing';
 import { REACH_M } from './standFork';
 import { leadInTargetGapM, standSlot } from './standGeom';
+import { atan2Det, PI } from './trig';
 
 /**
  * Lead in snapping of a single stand (docs/DESIGN_REVISION_4.md section 2.2, D3 and D4). The stand
@@ -26,7 +27,7 @@ export interface StandSnap {
 
 /** Compass degrees of a direction in screen axes (y down), the inverse of `compassVector`. */
 function compassOf(x: number, y: number): number {
-  return (Math.atan2(x, -y) * 180) / Math.PI;
+  return (atan2Det(x, -y) * 180) / PI;
 }
 
 /**

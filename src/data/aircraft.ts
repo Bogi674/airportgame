@@ -4,7 +4,40 @@ import wakeJson from './wake.json';
 
 const surface = z.enum(['asphalt', 'concrete', 'gravel', 'grass', 'dirt']);
 
-const aircraftSchema = z.object({
+const spriteOverrideSchema = z.strictObject({
+  base: z.string().min(1),
+  calibration: z.string().optional(),
+  plugFwd: z.number().optional(),
+  plugAft: z.number().optional(),
+  winglet: z.string().optional(),
+  ext: z.number().optional(),
+  span: z.number().positive().optional(),
+  upperEnd: z.number().positive().optional(),
+  windows: z.boolean().optional(),
+  rake: z.number().nonnegative().optional(),
+  ttail: z.boolean().optional(),
+  engine: z
+    .strictObject({
+      len: z.number().positive().optional(),
+      d: z.number().positive().optional(),
+      chevrons: z.boolean().optional(),
+      fan_end: z.number().positive().optional(),
+      flow: z.enum(['separate', 'longduct']).optional(),
+      blades: z.number().int().positive().optional(),
+      prop_d: z.number().positive().optional(),
+    })
+    .optional(),
+  wing: z
+    .strictObject({
+      c: z.number().positive().optional(),
+      sb: z.number().positive().optional(),
+      kink: z.number().positive().optional(),
+      tip: z.number().positive().optional(),
+    })
+    .optional(),
+});
+
+const aircraftSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   family: z.string(),
@@ -13,7 +46,7 @@ const aircraftSchema = z.object({
   role: z.string(),
   icaoType: z.string(),
   generation: z.enum(['classic', 'mature', 'modern']),
-  dimensions: z.object({
+  dimensions: z.strictObject({
     lengthM: z.number().positive(),
     wingspanM: z.number().positive(),
     heightM: z.number().positive(),
@@ -21,10 +54,10 @@ const aircraftSchema = z.object({
     wheelbaseM: z.number().positive(),
     mainGearTrackM: z.number().positive(),
   }),
-  weights: z.object({ mtowKg: z.number().positive(), mlwKg: z.number().positive(), oewKg: z.number().positive() }),
-  capacity: z.object({ seatsTypical: z.number().int().nonnegative(), seatsMax: z.number().int().nonnegative() }),
-  engines: z.object({ count: z.number().int().positive(), type: z.enum(['piston', 'turboprop', 'turbofan']) }),
-  performance: z.object({
+  weights: z.strictObject({ mtowKg: z.number().positive(), mlwKg: z.number().positive(), oewKg: z.number().positive() }),
+  capacity: z.strictObject({ seatsTypical: z.number().int().nonnegative(), seatsMax: z.number().int().nonnegative(), maxPayloadKg: z.number().positive().optional() }),
+  engines: z.strictObject({ count: z.number().int().positive(), type: z.enum(['piston', 'turboprop', 'turbofan']), model: z.string().optional(), thrustKN: z.number().positive().optional(), powerKW: z.number().positive().optional() }),
+  performance: z.strictObject({
     rangeKm: z.number().positive(),
     cruiseKmh: z.number().positive(),
     ceilingM: z.number().positive(),
@@ -35,14 +68,14 @@ const aircraftSchema = z.object({
   surfaces: z.array(surface).min(1),
   /** Stand geometry in meters from the nose tip: nose gear, door stations for jet bridges, fuel coupling (v to the right). */
   stand: z
-    .object({
+    .strictObject({
       noseGearM: z.number().positive(),
       doorStationsM: z.array(z.number().positive()),
-      fuelCouplingM: z.object({ u: z.number().positive(), v: z.number().positive() }),
+      fuelCouplingM: z.strictObject({ u: z.number().positive(), v: z.number().positive() }),
     })
     .optional(),
-  sprite: z.object({ base: z.string() }).passthrough(),
-  derivedForReading: z.object({ code: z.enum(['A', 'B', 'C', 'D', 'E', 'F']), wake: z.enum(['L', 'M', 'H', 'J']), approachCategory: z.enum(['A', 'B', 'C', 'D', 'E']) }),
+  sprite: spriteOverrideSchema,
+  derivedForReading: z.strictObject({ code: z.enum(['A', 'B', 'C', 'D', 'E', 'F']), wake: z.enum(['L', 'M', 'H', 'J']), approachCategory: z.enum(['A', 'B', 'C', 'D', 'E']) }),
 });
 
 export type AircraftSpec = z.infer<typeof aircraftSchema>;
@@ -59,7 +92,8 @@ export function codeFromSpan(spanM: number): 'A' | 'B' | 'C' | 'D' | 'E' | 'F' {
   return 'F';
 }
 
-export function wakeFromMtow(mtowKg: number): WakeCat {
+export function wakeFromMtow(mtowKg: number, icaoType?: string): WakeCat {
+  if (icaoType === 'A388' || icaoType === 'A225' || mtowKg > 500000) return 'J';
   if (mtowKg <= 7000) return 'L';
   if (mtowKg <= 136000) return 'M';
   return 'H';
@@ -95,9 +129,117 @@ export function acr(a: AircraftSpec, surface: 'asphalt' | 'concrete' | 'gravel' 
   return ((a.weights.mtowKg / 1000) * gearFactor(a)) / Math.sqrt(mainWheelCount(a)) * (surface === 'concrete' ? 1.1 : 1.0);
 }
 
-const file = z.object({
-  aircraft: z.array(aircraftSchema).refine((l) => l.every((a) => a.release !== 'mvp1' || a.stand !== undefined), { message: 'every released type needs stand geometry' }),
+const spriteEngineSchema = z.strictObject({
+  kind: z.enum(['fan', 'rear', 'prop']),
+  y: z.number(),
+  x: z.number(),
+  len: z.number(),
+  d: z.number(),
+  flow: z.enum(['separate', 'longduct']).optional(),
+  fan_end: z.number().optional(),
+  core_r: z.number().optional(),
+  chevrons: z.boolean().optional(),
+  aft_fairing: z.boolean().optional(),
+  fair_len: z.number().optional(),
+  stage: z.string().optional(),
+  prop_d: z.number().optional(),
+  blades: z.number().optional(),
+  phase: z.number().optional(),
 });
+
+const spriteBaseSchema = z.strictObject({
+  name: z.string(),
+  L: z.number(),
+  span: z.number(),
+  fw: z.number(),
+  nose: z.number(),
+  nose_n: z.number(),
+  nose_m: z.number(),
+  tail: z.number(),
+  tail_end: z.number(),
+  tail_p: z.number().optional(),
+  wing: z.strictObject({
+    x: z.number(),
+    c: z.number(),
+    sweep: z.number(),
+    kink: z.number(),
+    tip: z.number(),
+    sb: z.number(),
+    te_in: z.number().optional(),
+    winglet: z.string().optional(),
+    ext: z.number().optional(),
+    high: z.boolean().optional(),
+    root_y: z.number().optional(),
+    rake: z.number().optional(),
+    rake_extra: z.number().optional(),
+    kink_round: z.number().optional(),
+    aileron: z.number().optional(),
+    tracks: z.array(z.number()).optional(),
+    track_len: z.number().optional(),
+    track_w: z.number().optional(),
+  }),
+  hstab: z.strictObject({
+    x: z.number(),
+    c: z.number(),
+    sweep: z.number(),
+    span: z.number(),
+    tip: z.number(),
+    ttail: z.boolean().optional(),
+  }),
+  fin: z.strictObject({ x0: z.number(), x1: z.number(), w: z.number(), dorsal: z.number().optional() }).optional(),
+  engines: z.array(spriteEngineSchema).optional(),
+  nose_prop: z.strictObject({ d: z.number(), blades: z.number(), spinner: z.number().optional(), phase: z.number().optional() }).optional(),
+  ws: z
+    .strictObject({
+      y: z.number(),
+      d: z.number(),
+      c: z.number(),
+      style: z.string().optional(),
+      wf: z.number().optional(),
+      k: z.number().optional(),
+      kb: z.number().optional(),
+      side: z.number().optional(),
+      divs: z.array(z.number()).optional(),
+    })
+    .optional(),
+  doors: z.array(z.number()).optional(),
+  door_len: z.number().optional(),
+  door_inset: z.number().optional(),
+  door_w: z.number().optional(),
+  overwing: z.array(z.number()).optional(),
+  windows: z.array(z.number()).nullable().optional(),
+  win_r: z.number().optional(),
+  win_inset: z.number().optional(),
+  rear_window: z.array(z.number()).optional(),
+  upper: z.strictObject({ y0: z.number(), y1: z.number(), w: z.number(), win: z.array(z.number()) }).optional(),
+  sponsons: z.array(z.array(z.number())).optional(),
+  tail_color: z.string().optional(),
+  gear: z.strictObject({ nose: z.number().positive(), wheelbase: z.number().positive(), track: z.number().positive() }).optional(),
+  heights: z.strictObject({ wing: z.number().positive(), stab: z.number().positive() }).optional(),
+});
+
+export type SpriteEngine = z.infer<typeof spriteEngineSchema>;
+export type SpriteBase = z.infer<typeof spriteBaseSchema>;
+
+export const aircraftFileSchema = z
+  .strictObject({
+    version: z.literal(1),
+    units: z.string(),
+    note: z.string(),
+    aircraft: z.array(aircraftSchema).min(1),
+    spriteBases: z.record(z.string(), spriteBaseSchema),
+  })
+  .superRefine((data, ctx) => {
+    for (let i = 0; i < data.aircraft.length; i++) {
+      const a = data.aircraft[i];
+      if (a.release === 'mvp1' && a.stand === undefined) {
+        ctx.addIssue({ code: 'custom', path: ['aircraft', i, 'stand'], message: 'every released type needs stand geometry' });
+      }
+      if (!Object.hasOwn(data.spriteBases, a.sprite.base)) {
+        ctx.addIssue({ code: 'custom', path: ['aircraft', i, 'sprite', 'base'], message: `unknown sprite base ${a.sprite.base}` });
+      }
+    }
+  });
 
 /** Stand geometry of a released type. Every released type has it, the schema checks that. */
 export function standGeometry(a: AircraftSpec): NonNullable<AircraftSpec['stand']> {
@@ -105,82 +247,26 @@ export function standGeometry(a: AircraftSpec): NonNullable<AircraftSpec['stand'
   return a.stand;
 }
 
+const parsedAircraftFile = aircraftFileSchema.parse(raw);
+
 /** Aircraft released in MVP 1, validated once at load. Index in this array is the type index used by the sim. */
-export const AIRCRAFT: readonly AircraftSpec[] = file.parse(raw).aircraft.filter((a) => a.release === 'mvp1');
+export const AIRCRAFT: readonly AircraftSpec[] = parsedAircraftFile.aircraft.filter((a) => a.release === 'mvp1');
 
-export const SPRITE_BASES = (raw as { spriteBases: Record<string, SpriteBase> }).spriteBases;
+export const SPRITE_BASES: Record<string, SpriteBase> = parsedAircraftFile.spriteBases;
 
-export interface SpriteEngine {
-  kind: 'fan' | 'rear' | 'prop';
-  /** Lateral offset of the right engine centre. */
-  y: number;
-  /** Longitudinal position of the nacelle front, nose at 0. */
-  x: number;
-  len: number;
-  d: number;
-  flow?: 'separate' | 'longduct';
-  fan_end?: number;
-  core_r?: number;
-  chevrons?: boolean;
-  aft_fairing?: boolean;
-  fair_len?: number;
-  stage?: string;
-  prop_d?: number;
-  blades?: number;
-  phase?: number;
-}
+export const wakeSchema = z.strictObject({
+  version: z.literal(1),
+  note: z.string(),
+  order: z.tuple([z.literal('L'), z.literal('M'), z.literal('H'), z.literal('J')]),
+  minSeparationSec: z.array(z.array(z.number().nonnegative()).length(4)).length(4),
+  runwayOccupancySec: z.strictObject({
+    landingRollout: z.number().positive(),
+    lineUp: z.number().positive(),
+    crossing: z.number().positive(),
+  }),
+});
 
-export interface SpriteBase {
-  name: string;
-  L: number;
-  span: number;
-  fw: number;
-  nose: number;
-  nose_n: number;
-  nose_m: number;
-  tail: number;
-  tail_end: number;
-  tail_p?: number;
-  wing: {
-    x: number;
-    c: number;
-    sweep: number;
-    kink: number;
-    tip: number;
-    sb: number;
-    te_in?: number;
-    winglet?: string;
-    ext?: number;
-    high?: boolean;
-    root_y?: number;
-    rake?: number;
-    rake_extra?: number;
-    kink_round?: number;
-    aileron?: number;
-    tracks?: number[];
-    track_len?: number;
-    track_w?: number;
-  };
-  hstab: { x: number; c: number; sweep: number; span: number; tip: number; ttail?: boolean };
-  fin?: { x0: number; x1: number; w: number; dorsal?: number };
-  engines?: SpriteEngine[];
-  nose_prop?: { d: number; blades: number; spinner?: number; phase?: number };
-  ws?: { y: number; d: number; c: number; style?: string; wf?: number; k?: number; kb?: number; side?: number; divs?: number[] };
-  doors?: number[];
-  door_len?: number;
-  door_inset?: number;
-  door_w?: number;
-  overwing?: number[];
-  windows?: number[] | null;
-  win_r?: number;
-  win_inset?: number;
-  rear_window?: number[];
-  upper?: { y0: number; y1: number; w: number; win: number[] };
-  sponsons?: number[][];
-  tail_color?: string;
-}
-
-const wake = wakeJson as { order: string[]; minSeparationSec: number[][]; runwayOccupancySec: { landingRollout: number; lineUp: number; crossing: number } };
+const wake = wakeSchema.parse(wakeJson);
 
 /** Minimum seconds between two runway uses by leader and follower wake categories. */
 export function wakeSeparationSec(leader: WakeCat, follower: WakeCat): number {

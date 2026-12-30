@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
-const module = z.object({
+const module = z.strictObject({
   cost: z.number().nonnegative(),
   capacityPerHour: z.number().nonnegative(),
   staff: z.number().nonnegative(),
   servers: z.number().int().positive().optional(),
   serviceSeconds: z.number().positive().optional(),
 });
-const shop = z.object({ cost: z.number().positive(), rentPerDay: z.number().positive(), spendPerPax: z.number().positive(), minRating: z.number().min(0).max(100) });
+const shop = z.strictObject({ cost: z.number().positive(), rentPerDay: z.number().positive(), spendPerPax: z.number().positive(), minRating: z.number().min(0).max(100) });
 
 const towerLevel = z.strictObject({
   movementsPerHour: z.number().int().positive(),
@@ -42,13 +42,13 @@ const fixtureLevel = z
     }
   });
 
-export const businessSchema = z.object({
+export const businessSchema = z.strictObject({
   version: z.literal(1),
   note: z.string(),
   sandboxCash: z.number().positive(),
-  skipDay: z.object({ note: z.string(), realSeconds: z.number().positive(), untilMinute: z.number().int().min(0).max(1439) }),
-  gse: z.record(z.string(), z.object({ price: z.number().nonnegative(), start: z.number().int().nonnegative() })),
-  fees: z.object({
+  skipDay: z.strictObject({ note: z.string(), realSeconds: z.number().positive(), untilMinute: z.number().int().min(0).max(1439) }),
+  gse: z.record(z.string(), z.strictObject({ price: z.number().nonnegative(), start: z.number().int().nonnegative() })),
+  fees: z.strictObject({
     landingPerTonne: z.number().positive(),
     passengerDeparting: z.number().positive(),
     passengerArriving: z.number().positive(),
@@ -59,8 +59,8 @@ export const businessSchema = z.object({
     loanMax: z.number().positive(),
     loanTermDays: z.number().int().positive(),
   }),
-  terminal: z.object({ foundationPerCell: z.number().positive(), tilePerCell: z.number().nonnegative(), carpetPerCell: z.number().nonnegative(), wallPerEdge: z.number().nonnegative(), glassPerEdge: z.number().nonnegative(), doorPerEdge: z.number().nonnegative(), staffDoorPerEdge: z.number().nonnegative(), openingCost: z.record(z.string(), z.number().positive()), atcRangeM: z.number().positive(), transitionPadCells: z.number().int().nonnegative(), airsideProbeM: z.number().positive(), airsideProbeStepM: z.number().positive(), fixtureNameMax: z.number().int().positive(), walk: z.object({ latticeCells: z.number().int().positive(), dirtyMarginCells: z.number().int().positive(), cacheSources: z.number().int().positive(), travelatorRefWalkMps: z.number().positive() }), service: z.strictObject({ cv: z.number().positive().max(1), queueDensityPerM2: z.number().positive(), queueReachCells: z.number().int().positive(), queueSlots: z.number().int().positive() }) }),
-  modules: z.object({ checkIn: module, security: module, belt: module, seating: module, toilet: module, atc: module, kiosk: module, bagDrop: module, passport: module, gateDesk: module }),
+  terminal: z.strictObject({ foundationPerCell: z.number().positive(), tilePerCell: z.number().nonnegative(), carpetPerCell: z.number().nonnegative(), wallPerEdge: z.number().nonnegative(), glassPerEdge: z.number().nonnegative(), doorPerEdge: z.number().nonnegative(), staffDoorPerEdge: z.number().nonnegative(), openingCost: z.record(z.string(), z.number().positive()), atcRangeM: z.number().positive(), transitionPadCells: z.number().int().nonnegative(), airsideProbeM: z.number().positive(), airsideProbeStepM: z.number().positive(), fixtureNameMax: z.number().int().positive(), walk: z.strictObject({ latticeCells: z.number().int().positive(), dirtyMarginCells: z.number().int().positive(), cacheSources: z.number().int().positive(), travelatorRefWalkMps: z.number().positive() }), service: z.strictObject({ cv: z.number().positive().max(1), queueDensityPerM2: z.number().positive(), queueReachCells: z.number().int().positive(), queueSlots: z.number().int().positive() }) }),
+  modules: z.strictObject({ checkIn: module, security: module, belt: module, seating: module, toilet: module, atc: module, kiosk: module, bagDrop: module, passport: module, gateDesk: module }),
   fixtureCosts: z.strictObject({
     note: z.string(),
     'securityExit.staffed': z.number().nonnegative(),
@@ -113,7 +113,7 @@ export const businessSchema = z.object({
     wayfindingAreaM2: z.number().positive(),
   }),
   tower,
-  shops: z.object({ convenience: shop, quickFood: shop, cafe: shop, dutyFree: shop, booksGifts: shop, pharmacy: shop }),
+  shops: z.strictObject({ convenience: shop, quickFood: shop, cafe: shop, dutyFree: shop, booksGifts: shop, pharmacy: shop }),
   queueLine: z.strictObject({
     note: z.string(),
     pricePerM: z.number().nonnegative(),
@@ -140,7 +140,7 @@ export const businessSchema = z.object({
       backOfHouse: z.number().nonnegative(),
     }),
   }),
-  airlines: z.object({ regionalNames: z.array(z.string()).min(4), nationalNames: z.array(z.string()).min(4), suffixes: z.array(z.string()).min(2) }),
+  airlines: z.strictObject({ regionalNames: z.array(z.string()).min(4), nationalNames: z.array(z.string()).min(4), suffixes: z.array(z.string()).min(2) }),
 });
 
 export type BusinessData = z.infer<typeof businessSchema>;

@@ -5,7 +5,7 @@ import { compassVector, towerRect, type AirfieldPayload, type Runway } from './a
 import { standBox } from './clearance';
 import { closestOnSegment, distToSegment, pointInPolygon, type Pt } from './geom';
 import { standSlot } from './standGeom';
-import { cosLut, sinLut } from './trig';
+import { cosLut, PI, sinLut } from './trig';
 
 const round05 = (v: number): number => Math.round(v * 2) / 2;
 
@@ -193,7 +193,7 @@ export interface GuideHit {
 }
 
 /** Guides closer than this many degrees to parallel never make a crossing. */
-const CROSS_MIN_SIN = Math.sin((10 * Math.PI) / 180);
+const CROSS_MIN_SIN = sinLut((10 * PI) / 180);
 /** A guide does not snap within this distance of its own anchor, where every line would pass. */
 const GUIDE_MIN_ALONG_M = 20;
 /** A gesture point this close to a taxiway centerline or apron edge lies on it. */

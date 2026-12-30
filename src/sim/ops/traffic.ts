@@ -1396,10 +1396,16 @@ export class Traffic {
     const dir = this.rwyDir[i];
     const bx = dir === 1 ? r.x1 : r.x2;
     const by = dir === 1 ? r.y1 : r.y2;
-    const d = compassVector(dir === 1 ? r.headingDeg : (r.headingDeg + 180) % 360);
-    this.x[i] = bx + d.x * this.rwyS[i];
-    this.y[i] = by + d.y * this.rwyS[i];
-    this.heading[i] = atan2Det(d.y, d.x);
+    const deg = dir === 1 ? r.headingDeg : (r.headingDeg + 180) % 360;
+    const a = (deg * PI) / 180;
+    const sx = sinLut(a);
+    const cy = -cosLut(a);
+    const len = Math.sqrt(sx * sx + cy * cy);
+    const dx = sx / len;
+    const dy = cy / len;
+    this.x[i] = bx + dx * this.rwyS[i];
+    this.y[i] = by + dy * this.rwyS[i];
+    this.heading[i] = atan2Det(dy, dx);
   }
 
   // Per tick ---------------------------------------------------------------

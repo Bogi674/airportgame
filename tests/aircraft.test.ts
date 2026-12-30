@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { acr, AIRCRAFT, approachFromVref, codeFromSpan, SPRITE_BASES, wakeFromMtow, wakeSeparationSec } from '@data/aircraft';
+import { acr, AIRCRAFT, aircraftFileSchema, approachFromVref, codeFromSpan, SPRITE_BASES, wakeFromMtow, wakeSchema, wakeSeparationSec } from '@data/aircraft';
+import raw from '../src/data/aircraft/aircraft.mvp.json';
+import wakeJson from '../src/data/wake.json';
 
 describe('aircraft data', () => {
   it('loads the 10 MVP 1 types', () => {
@@ -32,5 +34,47 @@ describe('aircraft data', () => {
   it('wake separation grows with the leader category', () => {
     expect(wakeSeparationSec('H', 'L')).toBeGreaterThan(wakeSeparationSec('M', 'L'));
     expect(wakeSeparationSec('L', 'H')).toBe(0);
+  });
+
+  it('classifies superheavy wake category J by MTOW or ICAO type', () => {
+    expect(wakeFromMtow(575000)).toBe('J');
+    expect(wakeFromMtow(447700)).toBe('H');
+    expect(wakeFromMtow(400000, 'A388')).toBe('J');
+  });
+
+  it('aircraftFileSchema rejects unknown sprite keys, unknown spriteBases keys, and missing sprite.base', () => {
+    expect(aircraftFileSchema.safeParse(raw).success).toBe(true);
+
+    const badSprite = structuredClone(raw) as { aircraft: { sprite: Record<string, unknown> }[] };
+    badSprite.aircraft[0].sprite.unknownField = 1;
+    expect(aircraftFileSchema.safeParse(badSprite).success).toBe(false);
+
+    const badBaseEntry = structuredClone(raw) as { spriteBases: Record<string, Record<string, unknown>> };
+    const firstKey = Object.keys(badBaseEntry.spriteBases)[0];
+    badBaseEntry.spriteBases[firstKey].unknownBaseField = true;
+    expect(aircraftFileSchema.safeParse(badBaseEntry).success).toBe(false);
+
+    const missingBase = structuredClone(raw) as { aircraft: { sprite: { base: string } }[] };
+    missingBase.aircraft[0].sprite.base = 'nonexistent_base_key';
+    expect(aircraftFileSchema.safeParse(missingBase).success).toBe(false);
+  });
+
+  it('wakeSchema rejects unknown keys, negative separation, and wrong matrix length', () => {
+    expect(wakeSchema.safeParse(wakeJson).success).toBe(true);
+
+    const badKey = { ...structuredClone(wakeJson), extra: 1 };
+    expect(wakeSchema.safeParse(badKey).success).toBe(false);
+
+    const badNeg = structuredClone(wakeJson);
+    badNeg.minSeparationSec[0][0] = -1;
+    expect(wakeSchema.safeParse(badNeg).success).toBe(false);
+
+    const badRows = structuredClone(wakeJson);
+    badRows.minSeparationSec.pop();
+    expect(wakeSchema.safeParse(badRows).success).toBe(false);
+
+    const badCols = structuredClone(wakeJson);
+    badCols.minSeparationSec[0].pop();
+    expect(wakeSchema.safeParse(badCols).success).toBe(false);
   });
 });

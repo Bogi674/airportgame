@@ -288,6 +288,9 @@ export const EMPTY_AIRFIELD: AirfieldPayload = { version: 0, runways: [], taxiwa
 
 /** Compass heading to a unit vector in world space. North is -y. */
 export function compassVector(deg: number): Pt {
-  const a = (deg * Math.PI) / 180;
-  return { x: Math.sin(a), y: -Math.cos(a) };
+  const a = (deg * PI) / 180;
+  const sx = sinLut(a);
+  const cy = -cosLut(a);
+  const len = Math.sqrt(sx * sx + cy * cy);
+  return { x: sx / len, y: cy / len };
 }

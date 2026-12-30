@@ -17,8 +17,11 @@ const codeRow = z.strictObject({
   taxiObjectM: z.number().positive(),
 });
 
-const perCode = z.strictObject({ A: z.number(), B: z.number(), C: z.number(), D: z.number(), E: z.number(), F: z.number() });
-const perApproach = z.strictObject({ visual: z.number(), nonPrecision: z.number(), precision: z.number() });
+const pos = z.number().positive();
+const perCode = z.strictObject({ A: pos, B: pos, C: pos, D: pos, E: pos, F: pos });
+const perApproach = z.strictObject({ visual: pos, nonPrecision: pos, precision: pos });
+const nonneg = z.number().nonnegative();
+const perApproachNonneg = z.strictObject({ visual: nonneg, nonPrecision: nonneg, precision: nonneg });
 
 const obstacleSurface = z.strictObject({
   innerEdgeM: z.number().positive(),
@@ -48,7 +51,7 @@ export const airfieldCodesSchema = z
       turnSeconds: z.number().positive(),
     }),
     /** Runway works durations (docs/GAME_DESIGN.md section 6, runway tool). */
-    runwayWorks: z.strictObject({ note: z.string(), areaFactor: z.number().positive(), approachDays: perApproach }),
+    runwayWorks: z.strictObject({ note: z.string(), areaFactor: z.number().positive(), approachDays: perApproachNonneg }),
     /** Taxiway tool snapping (docs/DESIGN_REVISION_2.md section 2.2). */
     taxiwayTool: z.strictObject({ snapRadiusM: z.number().positive(), minNodeGapM: z.number().positive(), angleStepDeg: z.number().positive(), angleTolDeg: z.number().positive(), squareTolDeg: z.number().positive() }),
     /** Snapping of the other drawing tools and the drag threshold (task T70). */
